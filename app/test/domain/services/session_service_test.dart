@@ -1,0 +1,274 @@
+import 'package:cotisation/domain/errors.dart';
+import 'package:cotisation/domain/models/session.dart';
+import 'package:cotisation/domain/models/session_mois.dart';
+import 'package:cotisation/domain/repositories/session_repository.dart';
+import 'package:cotisation/domain/services/session_service.dart';
+import 'package:cotisation/domain/values/statuts.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Double de test 100 % domaine : le service se teste sans base (stratégie
+/// « unit tests domaine/logique uniquement »).
+class FakeSessionRepository implements SessionRepository {
+  final Map<int, Session> sessions = {};
+  final Map<int, List<SessionMois>> echeanciers = {};
+  int _prochainId = 1;
+
+  @override
+  Future<int> inserer(Session session) async {
+    final id = _prochainId++;
+    sessions[id] = session.copyWith(id: id);
+    return id;
+  }
+
+  @override
+  Future<void> maj(Session session) async {
+    sessions[session.id!] = session;
+  }
+
+  @override
+  Future<Session?> parId(int id) async => sessions[id];
+
+  @override
+  Future<List<Session>> chevauchant(
+    DateTime debut,
+    DateTime fin, {
+    int? excludeId,
+  }) async => sessions.values
+      .where(
+        (s) =>
+            s.statut != StatutSession.brouillon &&
+            s.id != excludeId &&
+            !s.dateDebut.isAfter(fin) &&
+            !s.dateFin.isBefore(debut),
+      )
+      .toList();
+
+  @override
+  Future<void> syncEcheancier(
+    int sessionId,
+    DateTime dateDebut,
+    int nbMois,
+  ) async {
+    echeanciers[sessionId] = [
+      for (var seq = 1; seq <= nbMois; seq++)
+        SessionMois.creer(
+          sessionId: sessionId,
+          sequence: seq,
+          debut: DateTime(dateDebut.year, dateDebut.month + seq - 1),
+        ),
+    ];
+  }
+
+  @override
+  Future<List<SessionMois>> moisDe(int sessionId) async =>
+      echeanciers[sessionId] ?? const [];
+
+  @override
+  Future<List<Session>> tout() async => sessions.values.toList();
+
+  @override
+  Stream<List<Session>> watchTout() => Stream.value(sessions.values.toList());
+}
+
+void main() {
+  late FakeSessionRepository repo;
+  late SessionService service;
+
+  setUp(() {
+    repo = FakeSessionRepository();
+    service = SessionService(repo);
+  });
+
+  Future<int> creerSession2026() async => (await service.creerSession(
+    libelle: 'S1 2026',
+    dateDebut: DateTime(2026, 1, 1),
+    dateFin: DateTime(2026, 12, 31),
+    nbMois: 12,
+  )).id!;
+
+  group('CreateSession (règle 1, §4.1)', () {
+    test('brouillon + échéancier 12 mois séquentés', () async {
+      final id = await creerSession2026();
+      final session = repo.sessions[id]!;
+      expect(session.statut, StatutSession.brouillon);
+
+      final mois = await service.echeancier(id);
+      expect(mois, hasLength(12));
+      expect(mois.first.sequence, 1);
+      expect(mois.first.debut, DateTime(2026, 1, 1));
+      expect(mois.last.sequence, 12);
+      expect(mois.last.debut, DateTime(2026, 12, 1));
+      expect(mois.last.fin, DateTime(2026, 12, 31));
+      expect(mois.every((m) => !m.estOuvert), isTrue);
+    });
+
+    test('dates/nb_mois incohérents → refus avant toute écriture', () async {
+      await expectLater(
+        service.creerSession(
+          libelle: 'X',
+          dateDebut: DateTime(2026, 1, 1),
+          dateFin: DateTime(2026, 12, 31),
+          nbMois: 6,
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+      expect(repo.sessions, isEmpty);
+    });
+  });
+
+  group('UpdateSessionDraft (règle 1 : brouillon seulement)', () {
+    test('raccourcir un brouillon recale l\'échéancier', () async {
+      final id = await creerSession2026();
+      await service.modifierBrouillon(
+        id,
+        dateFin: DateTime(2026, 6, 30),
+        nbMois: 6,
+      );
+      final mois = await service.echeancier(id);
+      expect(mois, hasLength(6));
+      expect(mois.last.debut, DateTime(2026, 6, 1));
+    });
+
+    test('dates figées hors brouillon → refus', () async {
+      final id = await creerSession2026();
+      await service.validerSession(id);
+      expect(
+        () => service.modifierBrouillon(id, libelle: 'triché'),
+        throwsA(isA<IllegalTransitionError>()),
+      );
+    });
+  });
+
+  group('ValidateSession + règle 3 (chevauchement)', () {
+    test('brouillon → active', () async {
+      final id = await creerSession2026();
+      final validee = await service.validerSession(id);
+      expect(validee.statut, StatutSession.active);
+    });
+
+    test(
+      'S2 [06/2026..05/2027] chevauche S1 [01/2026..12/2026] → refus',
+      () async {
+        await creerSession2026();
+        await service.validerSession(1);
+
+        final s2 = await service.creerSession(
+          libelle: 'S2',
+          dateDebut: DateTime(2026, 6, 1),
+          dateFin: DateTime(2027, 5, 31),
+          nbMois: 12,
+        );
+        await expectLater(
+          service.validerSession(s2.id!),
+          throwsA(isA<OverlapError>()),
+        );
+        expect(
+          repo.sessions[s2.id!]!.statut,
+          StatutSession.brouillon,
+          reason: 'le refus laisse le brouillon intact',
+        );
+      },
+    );
+
+    test('sessions adjacentes sans recoupement → OK', () async {
+      await creerSession2026();
+      await service.validerSession(1);
+      final s2 = await service.creerSession(
+        libelle: 'S2 2027',
+        dateDebut: DateTime(2027, 1, 1),
+        dateFin: DateTime(2027, 12, 31),
+        nbMois: 12,
+      );
+      expect(
+        (await service.validerSession(s2.id!)).statut,
+        StatutSession.active,
+      );
+    });
+
+    test('double validation → transition illégale', () async {
+      final id = await creerSession2026();
+      await service.validerSession(id);
+      expect(
+        () => service.validerSession(id),
+        throwsA(isA<IllegalTransitionError>()),
+      );
+    });
+  });
+
+  group('CloseSession (§4.1, idempotent)', () {
+    test('active → cloturee ; reclôture sans effet', () async {
+      final id = await creerSession2026();
+      await service.validerSession(id);
+      expect(
+        (await service.cloturerSession(id))!.statut,
+        StatutSession.cloturee,
+      );
+      expect(
+        (await service.cloturerSession(id))!.statut,
+        StatutSession.cloturee,
+      );
+    });
+
+    test(
+      'clôtures automatiques : uniquement les actives dont dateFin est passée',
+      () async {
+        final id = await creerSession2026();
+        await service.validerSession(id);
+        // brouillon dont la dateFin est passée : ne se clôture pas tout seul.
+        await service.creerSession(
+          libelle: 'Vieux brouillon',
+          dateDebut: DateTime(2025, 1, 1),
+          dateFin: DateTime(2025, 12, 31),
+          nbMois: 12,
+        );
+
+        final closes = await service.cloturerSessionsEchues(
+          DateTime(2027, 1, 15),
+        );
+        expect(closes.map((s) => s.id), [id]);
+        expect(repo.sessions[2]!.statut, StatutSession.brouillon);
+      },
+    );
+
+    test('session inconnue → erreur explicite', () async {
+      expect(
+        () => service.cloturerSession(999),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+  });
+
+  group('Gardes exposées à la couche UI', () {
+    test('watchSessions : flux des sessions (début croissant)', () async {
+      final s = await service.creerSession(
+        libelle: 'S1',
+        dateDebut: DateTime(2026, 1, 1),
+        dateFin: DateTime(2026, 6, 30),
+        nbMois: 6,
+      );
+      final sessions = await service.watchSessions().first;
+      expect(sessions.map((x) => x.id), contains(s.id));
+    });
+
+    test(
+      'verifierChevauchement : avertit avant même de créer (règle 3)',
+      () async {
+        await creerSession2026();
+        await service.validerSession(1);
+
+        await expectLater(
+          service.verifierChevauchement(
+            DateTime(2026, 6, 15),
+            DateTime(2027, 6, 14),
+          ),
+          throwsA(isA<OverlapError>()),
+        );
+        // période libre → aucune erreur
+        await service.verifierChevauchement(
+          DateTime(2027, 1, 1),
+          DateTime(2027, 12, 31),
+        );
+      },
+    );
+  });
+}

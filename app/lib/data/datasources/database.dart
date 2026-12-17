@@ -332,6 +332,7 @@ class AppDatabase extends _$AppDatabase {
       'journal_audits',
     ];
     for (final table in tables) {
+      if (table == 'session_mois') continue; // exception justifiée ci-dessous
       await customStatement('''
         CREATE TRIGGER trg_${table}_pas_de_delete
         BEFORE DELETE ON $table
@@ -340,6 +341,21 @@ class AppDatabase extends _$AppDatabase {
         END
       ''');
     }
+    // session_mois : régime spécial — les mois d'un **brouillon** sont
+    // régénérables (tâche 1.1, correction avant validation). Dès que la
+    // session quitte le brouillon, plus aucun DELETE (D19).
+    await customStatement('''
+      CREATE TRIGGER trg_session_mois_pas_de_delete
+      BEFORE DELETE ON session_mois
+      FOR EACH ROW
+      WHEN NOT EXISTS (
+        SELECT 1 FROM sessions s
+        WHERE s.id = OLD.session_id AND s.statut = 'brouillon'
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
+      END
+    ''');
     // Chevauchement de sessions interdit (rÃ¨gle 3, D10) â€” garde base ;
     // les brouillons sont exclus (la commande tranche avant validation).
     await customStatement('''

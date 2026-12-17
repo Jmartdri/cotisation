@@ -28,6 +28,18 @@ void main() {
       );
     });
 
+    test('date_fin antérieure à date_debut → refus', () {
+      expect(
+        () => Session.brouillon(
+          libelle: 'X',
+          dateDebut: DateTime(2026, 12, 31),
+          dateFin: DateTime(2026, 1, 1),
+          nbMois: 12,
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+
     test('libellé vide → refus', () {
       expect(
         () => Session.brouillon(
@@ -59,6 +71,18 @@ void main() {
         throwsA(isA<IllegalTransitionError>()),
       );
     });
+
+    test(
+      'modifier seulement le libellé conserve dates et nb_mois (règle 1)',
+      () {
+        final modifiee = brouillon().modifierBrouillon(libelle: 'Renommé');
+        expect(modifiee.libelle, 'Renommé');
+        expect(modifiee.dateDebut, DateTime(2026, 1, 1));
+        expect(modifiee.dateFin, DateTime(2026, 12, 31));
+        expect(modifiee.nbMois, 12);
+        expect(modifiee.id, isNull);
+      },
+    );
 
     test('dates modifiables en brouillon seulement (règle 1)', () {
       final modifiee = brouillon().modifierBrouillon(

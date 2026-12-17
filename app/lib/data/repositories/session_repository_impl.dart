@@ -1,0 +1,159 @@
+import 'package:drift/drift.dart';
+
+import '../../domain/models/session.dart';
+import '../../domain/models/session_mois.dart';
+import '../../domain/repositories/session_repository.dart';
+import '../../domain/values/statuts.dart';
+// `SessionMois` désigne la TABLE drift ; l'entité domaine est seule visible ici.
+import '../datasources/database.dart' hide SessionMois;
+
+class SessionRepositoryImpl implements SessionRepository {
+  SessionRepositoryImpl(this._db);
+
+  final AppDatabase _db;
+
+  @override
+  Future<int> inserer(Session session) =>
+      _db.into(_db.sessions).insert(_companion(session));
+
+  @override
+  Future<void> maj(Session session) async {
+    final id = session.id;
+    if (id == null) {
+      throw ArgumentError('maj exige une session persistée (id null).');
+    }
+    await (_db.update(
+      _db.sessions,
+    )..where((t) => t.id.equals(id))).write(_companion(session));
+  }
+
+  @override
+  Future<Session?> parId(int id) async {
+    final row = await (_db.select(
+      _db.sessions,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    return row == null ? null : _toDomain(row);
+  }
+
+  @override
+  Future<List<Session>> chevauchant(
+    DateTime debut,
+    DateTime fin, {
+    int? excludeId,
+  }) async {
+    final q = _db.select(_db.sessions)
+      ..where(
+        (t) =>
+            t.statut.equalsValue(StatutSession.brouillon).not() &
+            t.dateDebut.isSmallerOrEqualValue(fin) &
+            t.dateFin.isBiggerOrEqualValue(debut),
+      );
+    if (excludeId != null) {
+      q.where((t) => t.id.equals(excludeId).not());
+    }
+    return (await q.get()).map(_toDomain).toList(growable: false);
+  }
+
+  @override
+  Future<void> syncEcheancier(int sessionId, DateTime dateDebut, int nbMois) =>
+      _db.transaction(() async {
+        final existants = {
+          for (final r in await (_db.select(
+            _db.sessionMois,
+          )..where((t) => t.sessionId.equals(sessionId))).get())
+            r.sequence: r,
+        };
+        for (var seq = 1; seq <= nbMois; seq++) {
+          final debut = DateTime(dateDebut.year, dateDebut.month + seq - 1);
+          final mois = SessionMois.creer(
+            sessionId: sessionId,
+            sequence: seq,
+            debut: debut,
+          );
+          final existant = existants[seq];
+          if (existant == null) {
+            await _db
+                .into(_db.sessionMois)
+                .insert(
+                  SessionMoisCompanion.insert(
+                    sessionId: sessionId,
+                    sequence: seq,
+                    mois: mois.mois,
+                    debut: mois.debut,
+                    fin: mois.fin,
+                    statut: mois.statut,
+                  ),
+                );
+          } else {
+            await (_db.update(
+              _db.sessionMois,
+            )..where((t) => t.id.equals(existant.id))).write(
+              SessionMoisCompanion(
+                mois: Value(mois.mois),
+                debut: Value(mois.debut),
+                fin: Value(mois.fin),
+                statut: const Value(StatutSessionMois.aVenir),
+                ouvertLe: const Value(null),
+              ),
+            );
+          }
+        }
+        // Surplus : légal uniquement car la session est brouillon (trigger).
+        await (_db.delete(_db.sessionMois)..where(
+              (t) =>
+                  t.sessionId.equals(sessionId) &
+                  t.sequence.isBiggerThanValue(nbMois),
+            ))
+            .go();
+      });
+
+  @override
+  Future<List<SessionMois>> moisDe(int sessionId) async {
+    final q = _db.select(_db.sessionMois)
+      ..where((t) => t.sessionId.equals(sessionId))
+      ..orderBy([(t) => OrderingTerm.asc(t.sequence)]);
+    return (await q.get()).map(_moisToDomain).toList(growable: false);
+  }
+
+  @override
+  Future<List<Session>> tout() async {
+    final q = _db.select(_db.sessions)
+      ..orderBy([(t) => OrderingTerm.asc(t.dateDebut)]);
+    return (await q.get()).map(_toDomain).toList(growable: false);
+  }
+
+  @override
+  Stream<List<Session>> watchTout() {
+    final q = _db.select(_db.sessions)
+      ..orderBy([(t) => OrderingTerm.asc(t.dateDebut)]);
+    return q.watch().map((rows) => rows.map(_toDomain).toList(growable: false));
+  }
+
+  SessionsCompanion _companion(Session s) => SessionsCompanion(
+    libelle: Value(s.libelle),
+    dateDebut: Value(s.dateDebut),
+    dateFin: Value(s.dateFin),
+    nbMois: Value(s.nbMois),
+    statut: Value(s.statut),
+  );
+
+  Session _toDomain(SessionRow row) => Session(
+    id: row.id,
+    libelle: row.libelle,
+    dateDebut: row.dateDebut,
+    dateFin: row.dateFin,
+    nbMois: row.nbMois,
+    statut: row.statut,
+  );
+
+  SessionMois _moisToDomain(SessionMoisRow row) => SessionMois(
+    id: row.id,
+    sessionId: row.sessionId,
+    sequence: row.sequence,
+    mois: row.mois,
+    debut: row.debut,
+    fin: row.fin,
+    statut: row.statut,
+    ouvertLe: row.ouvertLe,
+  );
+}

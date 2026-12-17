@@ -1,0 +1,27 @@
+import '../models/session.dart';
+import '../models/session_mois.dart';
+
+/// Port de persistance des sessions (DDD : le domaine définit, le data implémente).
+abstract interface class SessionRepository {
+  Future<int> inserer(Session session);
+  Future<void> maj(Session session);
+  Future<Session?> parId(int id);
+
+  /// Sessions **non brouillon** dont la période [debut, fin] recoupe la période donnée.
+  Future<List<Session>> chevauchant(
+    DateTime debut,
+    DateTime fin, {
+    int? excludeId,
+  });
+
+  /// Règle l'échéancier d'un **brouillon** : met à jour/insère les séquences
+  /// 1..nbMois, supprime les surplus (autorisé tant que la session est brouillon).
+  Future<void> syncEcheancier(int sessionId, DateTime dateDebut, int nbMois);
+
+  Future<List<SessionMois>> moisDe(int sessionId);
+
+  Future<List<Session>> tout();
+
+  /// Flux réactif de toutes les sessions (début croissant).
+  Stream<List<Session>> watchTout();
+}
