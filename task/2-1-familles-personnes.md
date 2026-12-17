@@ -15,16 +15,16 @@
 
 ## Travaux
 
-- [ ] `CreatePersonne(nom, prenom)` — une Personne existe sans famille
-- [ ] `CreateFamille(nom, membresInitiaux[])` → crée `Famille (statut active)` + `AdhesionCotisation(famille, sessionActive, debutEffet = 1er mois couvert)` + `AdhesionFamille` pour chaque membre initial (`debutEffet` = mois d'effet)
-- [ ] **Une seule AdhesionCotisation ACTIVE par famille** (règle 3, D10) — garde commande + index partiel
-- [ ] Queries : `watchFamilles(sessionId)`, `watchFamille(id)` (historique complet : adhésions, membres passés), `searchPersonnes(terme)`
-- [ ] Toute modification directe (nom famille, personne) → tracée dans `JournalAudit` (règle 31)
+- [x] `CreatePersonne(nom, prenom)` — une Personne existe sans famille
+- [x] `CreateFamille(nom, membresInitiaux[])` → crée `Famille (statut active)` + `AdhesionCotisation(famille, sessionActive, debutEffet = 1er mois couvert)` + `AdhesionFamille` pour chaque membre initial (`debutEffet` = mois d'effet)
+- [x] **Une seule AdhesionCotisation ACTIVE par famille** (règle 3, D10) — garde commande + index partiel
+- [x] Queries : `watchFamilles(sessionId)`, `watchFamille(id)` (historique complet : adhésions, membres passés), `searchPersonnes(terme)`
+- [x] Toute modification directe (nom famille, personne) → tracée dans `JournalAudit` (règle 31)
 
 ## Critères d'acceptation (DoD)
 
-- [ ] Une Personne peut exister sans aucune adhésion.
-- [ ] Deux adhésions `active` pour la même famille → refus.
-- [ ] Famille sortie : toujours consultable avec tout son historique ; aucune suppression physique.
-- [ ] Modification du nom d'une famille → ligne `JournalAudit` (avant/après/auteur).
-- [ ] Couverture unit tests : 100 %.
+- [x] Une Personne peut exister sans aucune adhésion.
+- [x] Deux adhésions `active` pour la même famille → refus.
+- [x] Famille sortie : toujours consultable avec tout son historique ; aucune suppression physique.
+- [x] Modification du nom d'une famille → ligne `JournalAudit` (avant/après/auteur).
+- [x] Couverture unit tests : 100 %.

@@ -236,6 +236,67 @@ void main() {
         throwsA(isA<ValidationError>()),
       );
     });
+
+    test(
+      'changerNomPersonne journalise avant/après/auteur (règle 31)',
+      () async {
+        final id = await personne(nom: 'Rakoto', prenom: 'Jean');
+        await service.changerNomPersonne(
+          personneId: id,
+          nouveauNom: 'Rasoa',
+          nouveauPrenom: 'Marie',
+          auteur: 1,
+          date: DateTime(2026, 3, 4),
+        );
+
+        final trouvee = (await service.searchPersonnes('Rasoa')).single;
+        expect(trouvee.nomComplet, 'Marie Rasoa');
+        final traces = familles.journal.where((j) => j.objet == 'Personne');
+        expect(traces, hasLength(2));
+        expect(
+          traces.map((j) => '${j.champ}:${j.valeurAvant}->${j.valeurApres}'),
+          containsAll(['nom:Rakoto->Rasoa', 'prenom:Jean->Marie']),
+        );
+        expect(traces.every((j) => j.auteur == 1), isTrue);
+      },
+    );
+
+    test('changerNomPersonne sans changement → aucune écriture', () async {
+      final id = await personne(nom: 'Rakoto', prenom: 'Jean');
+      await service.changerNomPersonne(
+        personneId: id,
+        nouveauNom: ' Rakoto ',
+        nouveauPrenom: 'Jean',
+        auteur: 1,
+        date: DateTime(2026, 3, 4),
+      );
+      expect(familles.journal.where((j) => j.objet == 'Personne'), isEmpty);
+    });
+
+    test('changerNomPersonne nom vide → refus', () async {
+      final id = await personne(nom: 'Rakoto');
+      await expectLater(
+        service.changerNomPersonne(
+          personneId: id,
+          nouveauNom: '  ',
+          auteur: 1,
+          date: DateTime(2026, 3, 4),
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+
+    test('changerNomPersonne inconnue → erreur explicite', () async {
+      await expectLater(
+        service.changerNomPersonne(
+          personneId: 999,
+          nouveauNom: 'X',
+          auteur: 1,
+          date: DateTime(2026, 3, 4),
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+    });
   });
 
   group('Consultation éternelle (D19, règle 30)', () {

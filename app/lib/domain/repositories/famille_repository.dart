@@ -16,6 +16,8 @@ abstract interface class FamilleRepository {
   Future<Famille?> familleParId(int id);
 
   Future<int> insererPersonne(Personne personne);
+  Future<void> majPersonne(Personne personne);
+  Future<Personne?> personneParId(int id);
   Future<List<Personne>> rechercherPersonnes(String terme);
 
   Future<int> insererAdhesionCotisation(AdhesionCotisation adhesion);

@@ -93,6 +93,16 @@ class FakeFamilleRepository implements FamilleRepository {
   }
 
   @override
+  Future<Personne?> personneParId(int id) async =>
+      annuaire.where((p) => p.id == id).firstOrNull;
+
+  @override
+  Future<void> majPersonne(Personne personne) async {
+    final i = annuaire.indexWhere((p) => p.id == personne.id);
+    annuaire[i] = personne;
+  }
+
+  @override
   Future<List<Personne>> rechercherPersonnes(String terme) async {
     final t = terme.trim().toLowerCase();
     return annuaire

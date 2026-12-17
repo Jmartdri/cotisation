@@ -136,6 +136,27 @@ void main() {
     );
   });
 
+  test('renommage personne tracé en base (règle 31)', () async {
+    final id = await personne(nom: 'Rakoto', prenom: 'Jean');
+    await service.changerNomPersonne(
+      personneId: id,
+      nouveauNom: 'Rasoa',
+      nouveauPrenom: 'Marie',
+      auteur: 1,
+      date: DateTime(2026, 3, 4),
+    );
+
+    final traces = await (db.select(
+      db.journalAudits,
+    )..where((t) => t.objet.equals('Personne'))).get();
+    expect(traces, hasLength(2));
+    expect(traces.every((j) => j.objetId == id && j.auteur == 1), isTrue);
+    expect(
+      (await service.searchPersonnes('rasoa')).single.nomComplet,
+      'Marie Rasoa',
+    );
+  });
+
   test('famille sortie : toujours en base (soft delete, D19)', () async {
     final f = await service.creerFamille(nom: 'F', membres: const []);
     await service.marquerFamilleSortie(f.famille.id!);

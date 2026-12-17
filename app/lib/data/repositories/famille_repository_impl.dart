@@ -35,6 +35,25 @@ class FamilleRepositoryImpl implements FamilleRepository {
       );
 
   @override
+  Future<Personne?> personneParId(int id) async {
+    final row = await (_db.select(
+      _db.personnes,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    return row == null ? null : _personne(row);
+  }
+
+  @override
+  Future<void> majPersonne(Personne personne) =>
+      (_db.update(
+        _db.personnes,
+      )..where((t) => t.id.equals(personne.id!))).write(
+        PersonnesCompanion(
+          nom: Value(personne.nom),
+          prenom: Value(personne.prenom),
+        ),
+      );
+
+  @override
   Future<List<Personne>> rechercherPersonnes(String terme) async {
     final motif = '%${terme.trim()}%';
     final q = _db.select(_db.personnes)

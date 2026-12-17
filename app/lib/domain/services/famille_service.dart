@@ -144,6 +144,51 @@ class FamilleService {
     return maj;
   }
 
+  /// Renommage tracé d'une personne (règle 31) : une ligne par champ changé.
+  Future<Personne> changerNomPersonne({
+    required int personneId,
+    required String nouveauNom,
+    String? nouveauPrenom,
+    required int auteur,
+    required DateTime date,
+  }) async {
+    final courante = await _personneOuErreur(personneId);
+    final nom = nouveauNom.trim();
+    if (nom.isEmpty) {
+      throw ValidationError('Le nom de la personne est obligatoire.');
+    }
+    final prenom = nouveauPrenom?.trim();
+
+    final maj = Personne(
+      id: courante.id,
+      nom: nom,
+      prenom: prenom == null || prenom.isEmpty ? null : prenom,
+    );
+    final changements = <(String, String?, String?)>[
+      if (nom != courante.nom) ('nom', courante.nom, nom),
+      if (maj.prenom != courante.prenom)
+        ('prenom', courante.prenom, maj.prenom),
+    ];
+    if (changements.isEmpty) return courante;
+
+    await _familles.majPersonne(maj);
+    for (final (champ, avant, apres) in changements) {
+      await _journaliser(
+        JournalAudit.tracer(
+          objet: 'Personne',
+          objetId: personneId,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: dateOnly(date),
+          champ: champ,
+          valeurAvant: avant,
+          valeurApres: apres,
+        ),
+      );
+    }
+    return maj;
+  }
+
   /// §4.6 : départ du dernier membre → statut sortie, jamais une suppression.
   Future<Famille> marquerFamilleSortie(int familleId) async {
     final courante = await _familleOuErreur(familleId);
@@ -254,6 +299,12 @@ class FamilleService {
     final f = await _familles.familleParId(id);
     if (f == null) throw ValidationError('Famille introuvable (id: $id).');
     return f;
+  }
+
+  Future<Personne> _personneOuErreur(int id) async {
+    final p = await _familles.personneParId(id);
+    if (p == null) throw ValidationError('Personne introuvable (id: $id).');
+    return p;
   }
 
   Future<void> _journaliser(JournalAudit audit) => _familles.journaliser(audit);
