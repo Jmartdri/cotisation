@@ -1,0 +1,536 @@
+﻿import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+
+import '../../domain/models/journal_audit.dart';
+import '../../domain/models/obligation_mensuelle.dart';
+import '../../domain/values/mois_calendaire.dart';
+import '../../domain/values/montant.dart';
+import '../../domain/values/motifs.dart';
+import '../../domain/values/statuts.dart';
+import 'converters.dart';
+
+part 'database.g.dart';
+
+/// Dates stockÃ©es en minuit local ; les dates d'effet sont toujours des 1ers
+/// de mois (invariants garantis par le domaine avant Ã©criture).
+
+mixin _AutoInc on Table {
+  IntColumn get id => integer().autoIncrement()();
+}
+
+@DataClassName('SessionRow')
+class Sessions extends Table with _AutoInc {
+  TextColumn get libelle => text()();
+  DateTimeColumn get dateDebut => dateTime()();
+  DateTimeColumn get dateFin => dateTime()();
+  IntColumn get nbMois => integer()();
+  TextColumn get statut => text().map(const StatutSessionConverter())();
+}
+
+@DataClassName('BaremeRow')
+class Baremes extends Table with _AutoInc {
+  IntColumn get sessionId =>
+      integer().references(Sessions, #id, onDelete: KeyAction.restrict)();
+  IntColumn get montant => integer()();
+  DateTimeColumn get dateDebut => dateTime()();
+  DateTimeColumn get dateFin => dateTime().nullable()();
+  BoolColumn get actif => boolean().withDefault(const Constant(true))();
+}
+
+@DataClassName('SessionMoisRow')
+class SessionMois extends Table with _AutoInc {
+  IntColumn get sessionId =>
+      integer().references(Sessions, #id, onDelete: KeyAction.restrict)();
+  IntColumn get sequence => integer()();
+  TextColumn get mois => text().map(const MoisCalendaireConverter())();
+  DateTimeColumn get debut => dateTime()();
+  DateTimeColumn get fin => dateTime()();
+  TextColumn get statut => text().map(const StatutSessionMoisConverter())();
+  DateTimeColumn get ouvertLe => dateTime().nullable()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {sessionId, sequence},
+  ];
+}
+
+@DataClassName('PersonneRow')
+class Personnes extends Table with _AutoInc {
+  TextColumn get nom => text()();
+  TextColumn get prenom => text().nullable()();
+}
+
+@DataClassName('FamilleRow')
+class Familles extends Table with _AutoInc {
+  TextColumn get nom => text()();
+  DateTimeColumn get dateCreation => dateTime()();
+  TextColumn get statut => text().map(const StatutFamilleConverter())();
+}
+
+@DataClassName('AdhesionFamilleRow')
+class AdhesionFamilles extends Table with _AutoInc {
+  IntColumn get personneId =>
+      integer().references(Personnes, #id, onDelete: KeyAction.restrict)();
+  IntColumn get familleId =>
+      integer().references(Familles, #id, onDelete: KeyAction.restrict)();
+  DateTimeColumn get debut => dateTime()();
+  DateTimeColumn get debutEffet => dateTime()();
+  DateTimeColumn get fin => dateTime().nullable()();
+  DateTimeColumn get finEffet => dateTime().nullable()();
+  TextColumn get motifFin =>
+      text().map(const MotifFinAdhesionConverter()).nullable()();
+}
+
+@DataClassName('AdhesionCotisationRow')
+class AdhesionCotisations extends Table with _AutoInc {
+  IntColumn get familleId =>
+      integer().references(Familles, #id, onDelete: KeyAction.restrict)();
+  IntColumn get sessionId =>
+      integer().references(Sessions, #id, onDelete: KeyAction.restrict)();
+  DateTimeColumn get dateDebut => dateTime()();
+  DateTimeColumn get debutEffet => dateTime()();
+  DateTimeColumn get dateFin => dateTime().nullable()();
+  DateTimeColumn get finEffet => dateTime().nullable()();
+  TextColumn get statut =>
+      text().map(const StatutAdhesionCotisationConverter())();
+}
+
+@DataClassName('ObligationMensuelleRow')
+class ObligationMensuelles extends Table with _AutoInc {
+  IntColumn get adhesionCotisationId => integer().references(
+    AdhesionCotisations,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  IntColumn get sessionMoisId =>
+      integer().references(SessionMois, #id, onDelete: KeyAction.restrict)();
+  IntColumn get baremeId =>
+      integer().references(Baremes, #id, onDelete: KeyAction.restrict)();
+  IntColumn get effectif => integer()();
+  IntColumn get montantDue => integer()();
+  IntColumn get montantPaye => integer().withDefault(const Constant(0))();
+  TextColumn get statut => text().map(const StatutObligationConverter())();
+}
+
+@DataClassName('AjustementObligationRow')
+class AjustementsObligations extends Table with _AutoInc {
+  IntColumn get obligationId => integer().references(
+    ObligationMensuelles,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  IntColumn get montant => integer()();
+  TextColumn get motif => text()();
+  DateTimeColumn get date => dateTime()();
+  IntColumn get auteur => integer()();
+  IntColumn get decaissementId => integer().nullable().references(
+    Decaissements,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  TextColumn get statut => text().map(const StatutEcritureConverter())();
+}
+
+@DataClassName('VersementRow')
+class Versements extends Table with _AutoInc {
+  IntColumn get familleId =>
+      integer().references(Familles, #id, onDelete: KeyAction.restrict)();
+  IntColumn get payeurPersonneId =>
+      integer().references(Personnes, #id, onDelete: KeyAction.restrict)();
+  IntColumn get montant => integer()();
+  DateTimeColumn get date => dateTime()();
+  TextColumn get transactionRef => text().nullable()();
+  IntColumn get encaissePar => integer()();
+  TextColumn get statut => text().map(const StatutEcritureConverter())();
+
+  /// C1 provisoire (a) : nouvelle Ã©criture â†’ ancienne qu'elle remplace.
+  IntColumn get remplaceId =>
+      integer().nullable().references(Versements, #id)();
+}
+
+@DataClassName('DecaissementRow')
+class Decaissements extends Table with _AutoInc {
+  IntColumn get sessionId =>
+      integer().references(Sessions, #id, onDelete: KeyAction.restrict)();
+  IntColumn get familleId =>
+      integer().references(Familles, #id, onDelete: KeyAction.restrict)();
+  IntColumn get montant => integer()();
+  TextColumn get motif => text().map(const MotifDecaissementConverter())();
+  DateTimeColumn get date => dateTime()();
+  IntColumn get traitePar => integer()();
+  TextColumn get statut => text().map(const StatutEcritureConverter())();
+
+  /// C1 provisoire (a), idem Versement.
+  IntColumn get remplaceId =>
+      integer().nullable().references(Decaissements, #id)();
+}
+
+@DataClassName('DecaissementBeneficiaireRow')
+class DecaissementBeneficiaires extends Table {
+  IntColumn get decaissementId =>
+      integer().references(Decaissements, #id, onDelete: KeyAction.restrict)();
+  IntColumn get personneId =>
+      integer().references(Personnes, #id, onDelete: KeyAction.restrict)();
+
+  @override
+  Set<Column> get primaryKey => {decaissementId, personneId};
+}
+
+@DataClassName('ImputationRow')
+class Imputations extends Table with _AutoInc {
+  IntColumn get versementId =>
+      integer().references(Versements, #id, onDelete: KeyAction.restrict)();
+  IntColumn get obligationId => integer().references(
+    ObligationMensuelles,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  IntColumn get montant => integer()();
+  IntColumn get seqFifo => integer()();
+  DateTimeColumn get date => dateTime()();
+  TextColumn get statut => text().map(const StatutImputationConverter())();
+}
+
+@DataClassName('JournalAuditRow')
+class JournalAudits extends Table with _AutoInc {
+  TextColumn get objet => text()();
+  IntColumn get objetId => integer()();
+  TextColumn get operation => text()();
+  TextColumn get champ => text().nullable()();
+  TextColumn get valeurAvant => text().nullable()();
+  TextColumn get valeurApres => text().nullable()();
+  IntColumn get auteur => integer()();
+  DateTimeColumn get date => dateTime()();
+  TextColumn get motif => text().nullable()();
+}
+
+@DriftDatabase(
+  tables: [
+    Sessions,
+    Baremes,
+    SessionMois,
+    Personnes,
+    Familles,
+    AdhesionFamilles,
+    AdhesionCotisations,
+    ObligationMensuelles,
+    AjustementsObligations,
+    Versements,
+    Decaissements,
+    DecaissementBeneficiaires,
+    Imputations,
+    JournalAudits,
+  ],
+)
+class AppDatabase extends _$AppDatabase {
+  AppDatabase() : super(driftDatabase(name: 'cotisation'));
+
+  AppDatabase.forTesting(super.executor);
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await m.createAll();
+      await _createSoldeFamilleView();
+      await _createIndexes();
+      await _createTriggers();
+    },
+  );
+
+  /// Vue (pas une table) â€” README Â§2. Le crÃ©dit reste >= 0 (D29) parce que
+  /// les commandes refusent toute Ã©criture qui le rendrait nÃ©gatif.
+  Future<void> _createSoldeFamilleView() => customStatement('''
+    CREATE VIEW solde_famille AS
+    SELECT f.id AS famille_id,
+           COALESCE(v.total, 0) - COALESCE(i.total, 0) - COALESCE(d.total, 0) AS credit
+    FROM familles f
+    LEFT JOIN (
+      SELECT famille_id, SUM(montant) AS total
+      FROM versements WHERE statut = 'valide' GROUP BY famille_id
+    ) v ON v.famille_id = f.id
+    LEFT JOIN (
+      SELECT ve.famille_id AS famille_id, SUM(im.montant) AS total
+      FROM imputations im
+      JOIN versements ve ON ve.id = im.versement_id
+      WHERE im.statut = 'valide' AND ve.statut = 'valide'
+      GROUP BY ve.famille_id
+    ) i ON i.famille_id = f.id
+    LEFT JOIN (
+      SELECT famille_id, SUM(montant) AS total
+      FROM decaissements
+      WHERE statut = 'valide' AND motif IN ('rembourseCredit', 'rembourseCotisation')
+      GROUP BY famille_id
+    ) d ON d.famille_id = f.id
+  ''');
+
+  /// UnicitÃ©s partielles que Drift ne sait pas exprimer seul.
+  Future<void> _createIndexes() async {
+    // Une seule adhÃ©sion ACTIVE par famille (rÃ¨gle 3, D10).
+    await customStatement(
+      "CREATE UNIQUE INDEX ux_adhesion_cotisation_active "
+      "ON adhesion_cotisations (famille_id) WHERE statut = 'active'",
+    );
+    // Un seul barÃ¨me actif par session (D9).
+    await customStatement(
+      "CREATE UNIQUE INDEX ux_bareme_actif "
+      "ON baremes (session_id) WHERE actif = 1",
+    );
+    // UNIQUE(adhesion_cotisation_id, session_mois_id) parmi les non annulÃ©es.
+    await customStatement(
+      "CREATE UNIQUE INDEX ux_obligation_non_annulee "
+      "ON obligation_mensuelles (adhesion_cotisation_id, session_mois_id) "
+      "WHERE statut <> 'annulee'",
+    );
+    // Une seule appartenance effective Ã  la fois par personne.
+    await customStatement(
+      "CREATE UNIQUE INDEX ux_adhesion_famille_en_cours "
+      "ON adhesion_familles (personne_id) WHERE fin_effet IS NULL",
+    );
+  }
+
+  Future<void> _createTriggers() async {
+    // Contre-passation : les montants des Ã©critures ne sont JAMAIS modifiÃ©s (D28).
+    const immuables = [
+      ('versements', 'montant'),
+      ('decaissements', 'montant'),
+      ('imputations', 'montant'),
+      ('ajustements_obligations', 'montant'),
+      // DÃ» d'ouverture figÃ© (D31) : ne bouge que par ajustement.
+      ('obligation_mensuelles', 'montant_due'),
+      ('obligation_mensuelles', 'effectif'),
+      ('obligation_mensuelles', 'bareme_id'),
+    ];
+    for (final (table, column) in immuables) {
+      await customStatement('''
+        CREATE TRIGGER trg_${table}_${column}_immuable
+        BEFORE UPDATE OF $column ON $table
+        FOR EACH ROW
+        WHEN NEW.$column IS NOT OLD.$column
+        BEGIN
+          SELECT RAISE(ABORT, 'Ã©criture immuable (D28/D31) : $table.$column');
+        END
+      ''');
+    }
+    // Soft delete gÃ©nÃ©ralisÃ© (D19, rÃ¨gle 30) : aucun DELETE physique.
+    const tables = [
+      'sessions',
+      'baremes',
+      'session_mois',
+      'personnes',
+      'familles',
+      'adhesion_familles',
+      'adhesion_cotisations',
+      'obligation_mensuelles',
+      'ajustements_obligations',
+      'versements',
+      'decaissements',
+      'decaissement_beneficiaires',
+      'imputations',
+      'journal_audits',
+    ];
+    for (final table in tables) {
+      await customStatement('''
+        CREATE TRIGGER trg_${table}_pas_de_delete
+        BEFORE DELETE ON $table
+        BEGIN
+          SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
+        END
+      ''');
+    }
+    // Chevauchement de sessions interdit (rÃ¨gle 3, D10) â€” garde base ;
+    // les brouillons sont exclus (la commande tranche avant validation).
+    await customStatement('''
+      CREATE TRIGGER trg_sessions_no_overlap_insert
+      BEFORE INSERT ON sessions
+      WHEN NEW.statut <> 'brouillon'
+      BEGIN
+        SELECT RAISE(ABORT, 'chevauchement de sessions interdit (rÃ¨gle 3)')
+        WHERE EXISTS (
+          SELECT 1 FROM sessions s
+          WHERE s.statut <> 'brouillon'
+            AND NEW.date_debut <= s.date_fin
+            AND s.date_debut <= NEW.date_fin
+        );
+      END
+    ''');
+    await customStatement('''
+      CREATE TRIGGER trg_sessions_no_overlap_update
+      BEFORE UPDATE ON sessions
+      WHEN NEW.statut <> 'brouillon'
+      BEGIN
+        SELECT RAISE(ABORT, 'chevauchement de sessions interdit (rÃ¨gle 3)')
+        WHERE EXISTS (
+          SELECT 1 FROM sessions s
+          WHERE s.statut <> 'brouillon'
+            AND s.id <> OLD.id
+            AND NEW.date_debut <= s.date_fin
+            AND s.date_debut <= NEW.date_fin
+        );
+      END
+    ''');
+    // DÃ©tail d'obligation : dÃ» net + rattachement famille + mois, pour les
+    // streams rÃ©actifs (le dÃ» net n'est jamais stockÃ©, D34).
+    await customStatement('''
+      CREATE VIEW obligation_detail AS
+      SELECT o.*,
+             sm.debut AS mois_debut,
+             ac.famille_id AS famille_id,
+             COALESCE(a.total, 0) AS total_ajustements
+      FROM obligation_mensuelles o
+      JOIN session_mois sm ON sm.id = o.session_mois_id
+      JOIN adhesion_cotisations ac ON ac.id = o.adhesion_cotisation_id
+      LEFT JOIN (
+        SELECT obligation_id, SUM(montant) AS total
+        FROM ajustements_obligations WHERE statut = 'valide'
+        GROUP BY obligation_id
+      ) a ON a.obligation_id = o.id
+    ''');
+    // Timeline des mouvements de caisse d'une famille (entrÃ©es + sorties).
+    await customStatement('''
+      CREATE VIEW transactions_famille AS
+      SELECT 'versement' AS type, id, famille_id, montant, date, statut,
+             NULL AS motif, remplace_id
+      FROM versements
+      UNION ALL
+      SELECT 'decaissement' AS type, id, famille_id, montant, date, statut,
+             motif, remplace_id
+      FROM decaissements
+    ''');
+  }
+
+  // -------------------------------------------------------------------------
+  // Streams rÃ©actifs (queries) â€” les widgets s'y abonnent via Riverpod.
+  // -------------------------------------------------------------------------
+
+  /// CrÃ©dit d'une famille (vue `solde_famille`), Ã©mis Ã  chaque Ã©criture concernÃ©e.
+  Stream<int> watchSoldeFamille(int familleId) => customSelect(
+    'SELECT credit FROM solde_famille WHERE famille_id = ?',
+    variables: [Variable<int>(familleId)],
+    readsFrom: {familles, versements, imputations, decaissements},
+  ).watchSingle().map((row) => row.read<int>('credit'));
+
+  /// CrÃ©dit de toutes les familles, pÃ¨le-mÃªle.
+  Stream<Map<int, int>> watchSoldesFamilles() =>
+      customSelect(
+        'SELECT famille_id, credit FROM solde_famille',
+        readsFrom: {familles, versements, imputations, decaissements},
+      ).watch().map(
+        (rows) => {
+          for (final row in rows)
+            row.read<int>('famille_id'): row.read<int>('credit'),
+        },
+      );
+
+  /// Effectif au 1er d'un mois (D2) : adhÃ©sions dont l'effet couvre le 1er.
+  Stream<int> watchEffectifAu(int familleId, DateTime premierDuMois) =>
+      customSelect(
+        'SELECT COUNT(*) AS n FROM adhesion_familles '
+        'WHERE famille_id = ? AND debut_effet <= ? '
+        'AND (fin_effet IS NULL OR fin_effet > ?)',
+        variables: [
+          Variable<int>(familleId),
+          Variable<DateTime>(premierDuMois),
+          Variable<DateTime>(premierDuMois),
+        ],
+        readsFrom: {adhesionFamilles},
+      ).watchSingle().map((row) => row.read<int>('n'));
+
+  /// Obligations d'une famille, ordre FIFO global (mois croissant, inter-sessions).
+  Stream<List<ObligationDetail>> watchObligationsByFamille(int familleId) =>
+      customSelect(
+        'SELECT * FROM obligation_detail WHERE famille_id = ? ORDER BY mois_debut ASC',
+        variables: [Variable<int>(familleId)],
+        readsFrom: {
+          obligationMensuelles,
+          adhesionCotisations,
+          sessionMois,
+          ajustementsObligations,
+        },
+      ).watch().map(
+        (rows) => rows.map(ObligationDetail.fromRow).toList(growable: false),
+      );
+
+  /// Timeline des entrÃ©es/sorties d'une famille, date dÃ©croissante.
+  Stream<List<TransactionEntry>> watchTransactionsByFamille(int familleId) =>
+      customSelect(
+        'SELECT * FROM transactions_famille WHERE famille_id = ? ORDER BY date DESC, id DESC',
+        variables: [Variable<int>(familleId)],
+        readsFrom: {versements, decaissements},
+      ).watch().map(
+        (rows) => rows.map(TransactionEntry.fromRow).toList(growable: false),
+      );
+
+  /// Trace une modification directe (rÃ¨gle 31) â€” helper unique du JournalAudit.
+  Future<void> journaliser(JournalAudit audit) => into(journalAudits).insert(
+    JournalAuditsCompanion.insert(
+      objet: audit.objet,
+      objetId: audit.objetId,
+      operation: audit.operation.name,
+      champ: Value(audit.champ),
+      valeurAvant: Value(audit.valeurAvant),
+      valeurApres: Value(audit.valeurApres),
+      auteur: audit.auteur,
+      date: audit.date,
+      motif: Value(audit.motif),
+    ),
+  );
+}
+
+/// Ligne de la vue `obligation_detail` (obligation + dÃ» net calculÃ©).
+class ObligationDetail {
+  const ObligationDetail({required this.obligation, required this.moisDebut});
+
+  final ObligationMensuelle obligation;
+  final DateTime moisDebut;
+
+  factory ObligationDetail.fromRow(QueryRow row) => ObligationDetail(
+    moisDebut: row.read<DateTime>('mois_debut'),
+    obligation: ObligationMensuelle(
+      id: row.read<int>('id'),
+      adhesionCotisationId: row.read<int>('adhesion_cotisation_id'),
+      sessionMoisId: row.read<int>('session_mois_id'),
+      baremeId: row.read<int>('bareme_id'),
+      effectif: row.read<int>('effectif'),
+      montantDue: Montant.derive(row.read<int>('montant_due')),
+      montantPaye: Montant.derive(row.read<int>('montant_paye')),
+      totalAjustements: Montant.derive(row.read<int>('total_ajustements')),
+      statut: const StatutObligationConverter().fromSql(
+        row.read<String>('statut'),
+      ),
+    ),
+  );
+}
+
+/// Ligne de la vue `transactions_famille`.
+class TransactionEntry {
+  const TransactionEntry({
+    required this.type,
+    required this.id,
+    required this.montant,
+    required this.date,
+    required this.statut,
+    this.motif,
+  });
+
+  /// 'versement' | 'decaissement'.
+  final String type;
+  final int id;
+  final Montant montant;
+  final DateTime date;
+  final StatutEcriture statut;
+  final MotifDecaissement? motif;
+
+  factory TransactionEntry.fromRow(QueryRow row) => TransactionEntry(
+    type: row.read<String>('type'),
+    id: row.read<int>('id'),
+    montant: Montant.derive(row.read<int>('montant')),
+    date: row.read<DateTime>('date'),
+    statut: const StatutEcritureConverter().fromSql(row.read<String>('statut')),
+    motif: row.read<String?>('motif') == null
+        ? null
+        : const MotifDecaissementConverter().fromSql(row.read('motif')),
+  );
+}

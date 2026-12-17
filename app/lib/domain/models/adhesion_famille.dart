@@ -1,0 +1,77 @@
+import '../errors.dart';
+import '../values/date_effects.dart';
+import '../values/motifs.dart';
+import '../values/periode_effet.dart';
+
+/// Adhésion Personne → Famille (README §2).
+/// `debut`/`fin` = dates réelles (information) ; la [periode] d'effet pilote
+/// l'effectif (D2). Périodes d'effet non chevauchantes par personne.
+class AdhesionFamille {
+  const AdhesionFamille({
+    required this.id,
+    required this.personneId,
+    required this.familleId,
+    required this.debut,
+    required this.periode,
+    this.fin,
+    this.motifFin,
+  });
+
+  /// Le membre compte à partir du 1er du mois suivant [debut] (règle 5, O2 pending).
+  factory AdhesionFamille.entree({
+    required int personneId,
+    required int familleId,
+    required DateTime debut,
+  }) {
+    final reelle = dateOnly(debut);
+    return AdhesionFamille(
+      id: null,
+      personneId: personneId,
+      familleId: familleId,
+      debut: reelle,
+      periode: PeriodeEffet(debutEffet: moisSuivant(reelle)),
+    );
+  }
+
+  final int? id;
+  final int personneId;
+  final int familleId;
+
+  /// Date réelle d'entrée (information).
+  final DateTime debut;
+  final PeriodeEffet periode;
+
+  /// Date réelle de sortie (information).
+  final DateTime? fin;
+  final MotifFinAdhesion? motifFin;
+
+  bool get estEnCours => periode.finEffet == null;
+
+  /// Le membre compte-t-il pour le mois dont le 1er est [premierDuMois] ? (D2)
+  bool compteAu(DateTime premierDuMois) => periode.couvre(premierDuMois);
+
+  /// Clôture l'adhésion : le membre compte encore tout le mois du départ (règle 6).
+  AdhesionFamille cloturer({
+    required DateTime finReelle,
+    required MotifFinAdhesion motif,
+  }) {
+    if (!estEnCours) {
+      throw IllegalTransitionError(
+        'Adhésion déjà clôturée (fin_effet: ${periode.finEffet}).',
+      );
+    }
+    final reelle = dateOnly(finReelle);
+    if (reelle.isBefore(debut)) {
+      throw ValidationError('fin ($reelle) antérieure à debut ($debut).');
+    }
+    return AdhesionFamille(
+      id: id,
+      personneId: personneId,
+      familleId: familleId,
+      debut: debut,
+      periode: periode.cloturerA(reelle),
+      fin: reelle,
+      motifFin: motif,
+    );
+  }
+}

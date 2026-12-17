@@ -1,0 +1,74 @@
+import 'package:cotisation/domain/values/date_effects.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('moisSuivant — règle du mois d\'effet (D30, O2 option a)', () {
+    test('31/01/2026 → 01/02/2026', () {
+      expect(moisSuivant(DateTime(2026, 1, 31)), DateTime(2026, 2, 1));
+    });
+
+    test('décembre → janvier de l\'année suivante', () {
+      expect(moisSuivant(DateTime(2026, 12, 15)), DateTime(2027, 1, 1));
+    });
+
+    test('événement daté du 1er → mois suivant quand même (O2 pending)', () {
+      expect(moisSuivant(DateTime(2026, 3, 1)), DateTime(2026, 4, 1));
+    });
+
+    test('année bissextile', () {
+      expect(moisSuivant(DateTime(2024, 1, 31)), DateTime(2024, 2, 1));
+      expect(moisSuivant(DateTime(2024, 2, 29)), DateTime(2024, 3, 1));
+    });
+
+    test('premierDuMois normalise (ignore l\'heure)', () {
+      expect(
+        premierDuMois(DateTime(2026, 5, 17, 14, 30)),
+        DateTime(2026, 5, 1),
+      );
+    });
+
+    test('écart de mois en mois inclus', () {
+      expect(ecartMois(DateTime(2026, 1, 1), DateTime(2026, 12, 31)), 12);
+      expect(ecartMois(DateTime(2026, 1, 1), DateTime(2026, 1, 31)), 1);
+      expect(ecartMois(DateTime(2026, 6, 1), DateTime(2027, 5, 31)), 12);
+    });
+  });
+
+  group('periodesChevauchent', () {
+    test('adjacentes [01/01..01/02) et [01/02..) : pas de chevauchement', () {
+      expect(
+        periodesChevauchent(
+          DateTime(2026, 1, 1),
+          DateTime(2026, 2, 1),
+          DateTime(2026, 2, 1),
+          null,
+        ),
+        isFalse,
+      );
+    });
+
+    test('un jour de recoupement suffit (-bornes mensuelles ici-)', () {
+      expect(
+        periodesChevauchent(
+          DateTime(2026, 1, 1),
+          DateTime(2026, 3, 1),
+          DateTime(2026, 2, 1),
+          null,
+        ),
+        isTrue,
+      );
+    });
+
+    test('période ouverte = chevauche tout le futur', () {
+      expect(
+        periodesChevauchent(
+          DateTime(2026, 1, 1),
+          null,
+          DateTime(2030, 1, 1),
+          null,
+        ),
+        isTrue,
+      );
+    });
+  });
+}

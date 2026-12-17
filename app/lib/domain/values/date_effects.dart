@@ -1,0 +1,37 @@
+/// Calculs du « mois d'effet » — cœur du principe de transaction claire (D30).
+///
+/// Point **O2 non tranché** : lecture par défaut = **toujours le 1er du mois
+/// suivant**, même si l'événement est daté du 1er (option a). Décision
+/// centralisée ici pour basculer sans toucher au reste du domaine.
+/// Marquer les usages critiques par `// O2 pending`.
+library;
+
+/// Normalise [date] à minuit (ignore l'heure).
+DateTime dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);
+
+/// Le 1er du mois de [date].
+DateTime premierDuMois(DateTime date) => DateTime(date.year, date.month);
+
+/// Le 1er du mois **suivant** [date] — date d'effet d'un événement (règles 5-6).
+/// O2 provisoire (option a) : même si [date] est un 1er, on passe au mois d'après.
+DateTime moisSuivant(DateTime date) => DateTime(date.year, date.month + 1);
+
+bool estPremierDuMois(DateTime date) => date.day == 1;
+
+/// Écart de mois entre deux dates, mois bornes inclus
+/// (01/01/2026 → 31/12/2026 = 12).
+int ecartMois(DateTime debut, DateTime fin) =>
+    (fin.year - debut.year) * 12 + (fin.month - debut.month) + 1;
+
+/// Les périodes [debutA, finA) et [debutB, finB) partagent-elles un instant ?
+/// Une fin `null` = période ouverte.
+bool periodesChevauchent(
+  DateTime debutA,
+  DateTime? finA,
+  DateTime debutB,
+  DateTime? finB,
+) {
+  final aCommenceAvantFinB = finB == null || debutA.isBefore(finB);
+  final bCommenceAvantFinA = finA == null || debutB.isBefore(finA);
+  return aCommenceAvantFinB && bCommenceAvantFinA;
+}
