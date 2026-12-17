@@ -18,13 +18,13 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 
 **Légende** : ⬜ Non commencée · 🟡 En cours · ✅ Terminée (DoD vérifié) · ⛔ Bloquée (motif dans le journal)
 
-**Avancement global : 2 / 15 (13 %)**
+**Avancement global : 3 / 15 (20 %)**
 
 | ID | Tâche | Statut | Début | Fin | Commit(s) |
 |----|-------|--------|-------|-----|-----------|
 | 5.1 | Fondations : domaine + Drift/SQLite | ✅ | 17/12/2026 | 17/12/2026 | 1413788 |
 | 1.1 | Cycle de vie d'une session | ✅ | 17/12/2026 | 17/12/2026 | ebc91fb |
-| 1.2 | Barème versionné | ⬜ | — | — | — |
+| 1.2 | Barème versionné | ✅ | 17/12/2026 | 17/12/2026 | de2a2f5 |
 | 2.1 | Familles & Personnes | ⬜ | — | — | — |
 | 2.2 | Mouvements de membres | ⬜ | — | — | — |
 | 2.3 | Reconduction des familles | ⬜ | — | — | — |
@@ -42,6 +42,7 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 
 | Date | Tâche | Événement |
 |------|-------|-----------|
+| 17/12/2026 | 1.2 | ✅ terminée, commit de2a2f5 — 107 tests verts, 100 % couverture barème. Passage de témoin atomique (`temoin`), correction sur place en brouillon (jamais de DELETE, D19), sémantique `date_fin` **inclusive** (dernier jour du mois couvert) cohérente avec `SessionMois.fin`. |
 | 17/12/2026 | 1.1 | ✅ terminée, commit ebc91fb — 79 tests verts ; couverture 100 % du cycle de vie (modèle, échéancier, service, dépôt). `cloturerSessionsEchues()` est déjà prête pour l'automate 3.1 ; trigger spécial `session_mois` : DELETE des mois toléré tant que la session est brouillon (régénération de l'échéancier), interdit dès la validation. |
 | 17/12/2026 | 5.1 | ✅ terminée, commit 1413788 — 50 tests verts (domaine + gardes base + réactivité streams + architecture). Réserves : DoD « Web/WASM » à confirmer au premier build web ; `daos/`/`repositories/` livrés par les tâches qui les consomment. |
 | 17/12/2026 | 5.1 | Écarts documentés : versions épinglées à Flutter 3.38 (riverpod 2.6.1, go_router 14.8, drift 2.31) ; `lib/data/repositories/` sera créé par la première tâche qui en a besoin (1.1) ; mappers/streams dans `database.dart` (`ObligationDetail`, `TransactionEntry`) ; période d'effet **vide** (`finEffet == debutEffet`) admise pour représenter la règle 9 ; vue `obligation_detail` ajoutée (dû net calculé réactif). |
@@ -59,7 +60,7 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 | Tâche | Document | Dépend de | Statut |
 |-------|----------|-----------|--------|
 | 1.1 — Cycle de vie d'une session | [1-1-cycle-vie-session.md](1-1-cycle-vie-session.md) | 5.1 | ✅ |
-| 1.2 — Barème versionné | [1-2-bareme-versionne.md](1-2-bareme-versionne.md) | 1.1 | ⬜ |
+| 1.2 — Barème versionné | [1-2-bareme-versionne.md](1-2-bareme-versionne.md) | 1.1 | ✅ |
 
 ## F2 — Familles & Membres (cotisation solidaire)
 *Objectif métier : qui cotise, quand ça compte, comment on change de session.*
