@@ -41,4 +41,11 @@ class Famille {
       statut: StatutFamille.sortie,
     );
   }
+
+  Famille copyWith({int? id, String? nom, StatutFamille? statut}) => Famille(
+    id: id ?? this.id,
+    nom: nom ?? this.nom,
+    dateCreation: dateCreation,
+    statut: statut ?? this.statut,
+  );
 }

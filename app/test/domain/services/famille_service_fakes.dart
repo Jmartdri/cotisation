@@ -1,0 +1,198 @@
+import 'package:cotisation/domain/models/adhesion_cotisation.dart';
+import 'package:cotisation/domain/models/adhesion_famille.dart';
+import 'package:cotisation/domain/models/famille.dart';
+import 'package:cotisation/domain/models/journal_audit.dart';
+import 'package:cotisation/domain/models/personne.dart';
+import 'package:cotisation/domain/models/session.dart';
+import 'package:cotisation/domain/models/session_mois.dart';
+import 'package:cotisation/domain/repositories/famille_repository.dart';
+import 'package:cotisation/domain/repositories/session_repository.dart';
+import 'package:cotisation/domain/values/statuts.dart';
+
+/// Doubles 100 % domaine pour tester FamilleService sans base.
+class FakeSessionRepository implements SessionRepository {
+  FakeSessionRepository(this.sessionId, this.statut);
+
+  final int sessionId;
+  final StatutSession statut;
+  final Map<int, Session> sessions = {};
+
+  Session _la() => Session.brouillon(
+    libelle: 'S',
+    dateDebut: DateTime(2026, 1, 1),
+    dateFin: DateTime(2026, 12, 31),
+    nbMois: 12,
+  ).copyWith(id: sessionId, statut: statut);
+
+  @override
+  Future<int> inserer(Session session) async => session.id ?? sessionId;
+
+  @override
+  Future<void> maj(Session session) async => sessions[session.id!] = session;
+
+  @override
+  Future<Session?> parId(int id) async => id == sessionId ? _la() : null;
+
+  @override
+  Future<List<Session>> chevauchant(
+    DateTime debut,
+    DateTime fin, {
+    int? excludeId,
+  }) async => [];
+
+  @override
+  Future<void> syncEcheancier(
+    int sessionId,
+    DateTime dateDebut,
+    int nbMois,
+  ) async {}
+
+  @override
+  Future<List<SessionMois>> moisDe(int sessionId) async => [];
+
+  @override
+  Future<List<Session>> tout() async => [
+    ...sessions.values,
+    if (statut == StatutSession.active) _la(),
+  ];
+
+  @override
+  Stream<List<Session>> watchTout() => Stream.value(sessions.values.toList());
+}
+
+class FakeFamilleRepository implements FamilleRepository {
+  final Map<int, Famille> familles = {};
+  final Map<int, AdhesionCotisation> adhesions = {};
+  final Map<int, AdhesionFamille> membres = {};
+  final List<JournalAudit> journal = [];
+  final List<Personne> annuaire = [];
+
+  int _prochainId = 1;
+  int _id() => _prochainId++;
+
+  @override
+  Future<int> insererFamille(Famille famille) async {
+    final id = _id();
+    familles[id] = famille.copyWith(id: id);
+    return id;
+  }
+
+  @override
+  Future<void> majFamille(Famille famille) async {
+    familles[famille.id!] = famille;
+  }
+
+  @override
+  Future<Famille?> familleParId(int id) async => familles[id];
+
+  @override
+  Future<int> insererPersonne(Personne personne) async {
+    final id = _id();
+    annuaire.add(personne.copyWith(id: id));
+    return id;
+  }
+
+  @override
+  Future<List<Personne>> rechercherPersonnes(String terme) async {
+    final t = terme.trim().toLowerCase();
+    return annuaire
+        .where(
+          (p) =>
+              p.nom.toLowerCase().contains(t) ||
+              (p.prenom?.toLowerCase().contains(t) ?? false),
+        )
+        .toList();
+  }
+
+  @override
+  Future<int> insererAdhesionCotisation(AdhesionCotisation a) async {
+    _garderAdhesionActiveUnique(a);
+    final id = _id();
+    adhesions[id] = a.copyWith(id: id);
+    return id;
+  }
+
+  @override
+  Future<void> majAdhesionCotisation(AdhesionCotisation a) async {
+    _garderAdhesionActiveUnique(a, excludeId: a.id);
+    adhesions[a.id!] = a;
+  }
+
+  /// Reproduit l'index partiel ux_adhesion_cotisation_active (D10).
+  void _garderAdhesionActiveUnique(AdhesionCotisation a, {int? excludeId}) {
+    if (!a.estActive) return;
+    final conflit = adhesions.values.any(
+      (x) => x.familleId == a.familleId && x.estActive && x.id != excludeId,
+    );
+    if (conflit) {
+      throw StateError('UNIQUE ux_adhesion_cotisation_active');
+    }
+  }
+
+  @override
+  Future<AdhesionCotisation?> adhesionActive(int familleId) async => adhesions
+      .values
+      .where((a) => a.familleId == familleId && a.estActive)
+      .firstOrNull;
+
+  @override
+  Future<List<AdhesionCotisation>> adhesionsDeFamille(int familleId) async =>
+      adhesions.values.where((a) => a.familleId == familleId).toList();
+
+  @override
+  Future<int> insererAdhesionFamille(AdhesionFamille a) async {
+    final id = _id();
+    membres[id] = a.copyWith(id: id);
+    return id;
+  }
+
+  @override
+  Future<void> majAdhesionFamille(AdhesionFamille a) async {
+    membres[a.id!] = a;
+  }
+
+  @override
+  Future<List<AdhesionFamille>> membresDeFamille(int familleId) async =>
+      membres.values.where((a) => a.familleId == familleId).toList();
+
+  @override
+  Stream<List<AdhesionCotisation>> watchAdhesionsDeSession(int sessionId) =>
+      Stream.value(
+        adhesions.values.where((a) => a.sessionId == sessionId).toList(),
+      );
+
+  @override
+  Future<AdhesionFamille?> adhesionFamilleEnCours(int personneId) async =>
+      membres.values
+          .where((a) => a.personneId == personneId && a.estEnCours)
+          .firstOrNull;
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) async {
+    // Snapshot pour reproduire le rollback SQLite (tout ou rien).
+    final sf = Map.of(familles);
+    final sa = Map.of(adhesions);
+    final sm = Map.of(membres);
+    final sid = _prochainId;
+    try {
+      return await action();
+    } catch (_) {
+      familles
+        ..clear()
+        ..addAll(sf);
+      adhesions
+        ..clear()
+        ..addAll(sa);
+      membres
+        ..clear()
+        ..addAll(sm);
+      _prochainId = sid;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> journaliser(JournalAudit audit) async {
+    journal.add(audit);
+  }
+}

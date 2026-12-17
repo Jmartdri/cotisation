@@ -17,4 +17,7 @@ class Personne {
 
   String get nomComplet =>
       prenom == null || prenom!.isEmpty ? nom : '${prenom!} $nom';
+
+  Personne copyWith({int? id}) =>
+      Personne(id: id ?? this.id, nom: nom, prenom: prenom);
 }

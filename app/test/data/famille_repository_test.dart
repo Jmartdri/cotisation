@@ -1,0 +1,205 @@
+import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/repositories/famille_repository_impl.dart';
+import 'package:cotisation/data/repositories/session_repository_impl.dart';
+import 'package:cotisation/domain/errors.dart';
+import 'package:cotisation/domain/services/famille_service.dart';
+import 'package:cotisation/domain/services/session_service.dart';
+import 'package:cotisation/domain/values/motifs.dart';
+import 'package:cotisation/domain/values/statuts.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Flux complet service annuaire → dépôt → SQLite : gardes D10 / D19 réelles.
+void main() {
+  late AppDatabase db;
+  late FamilleService service;
+  late SessionService sessions;
+  DateTime horloge() => DateTime(2026, 1, 15);
+
+  setUp(() async {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    final sessionRepo = SessionRepositoryImpl(db);
+    sessions = SessionService(sessionRepo);
+    service = FamilleService(
+      sessionRepo,
+      FamilleRepositoryImpl(db),
+      horloge: horloge,
+    );
+    final s = await sessions.creerSession(
+      libelle: 'S1 2026',
+      dateDebut: DateTime(2026, 1, 1),
+      dateFin: DateTime(2026, 12, 31),
+      nbMois: 12,
+    );
+    await sessions.validerSession(s.id!);
+  });
+  tearDown(() => db.close());
+
+  Future<int> personne({required String nom, String? prenom}) =>
+      service.creerPersonne(nom: nom, prenom: prenom);
+
+  test('personne indépendante + recherche SQL insensible à la casse', () async {
+    final id = await personne(nom: 'RAKOTO', prenom: 'Jeanne');
+    await personne(nom: 'Rasoa');
+
+    final parNom = await service.searchPersonnes('rakoto');
+    expect(parNom.map((p) => p.id), [id]);
+    expect(parNom.single.nomComplet, 'Jeanne RAKOTO');
+
+    final parPrenom = await service.searchPersonnes('jean');
+    expect(parPrenom, hasLength(1));
+    expect(await service.searchPersonnes('zzz'), isEmpty);
+  });
+
+  test('création famille : famille + adhésion + membres en base', () async {
+    final p1 = await personne(nom: 'A');
+    final p2 = await personne(nom: 'B');
+
+    final f = await service.creerFamille(
+      nom: 'Famille Z',
+      membres: [p1, p2],
+      dateEntree: DateTime(2026, 1, 10),
+    );
+
+    final detail = await service.watchFamille(f.famille.id!).first;
+    expect(detail.famille.statut, StatutFamille.active);
+    expect(detail.adhesionsCotisation, hasLength(1));
+    expect(detail.membres, hasLength(2));
+    // Effet adhésion : 1er du mois couvert ; effet membres : mois suivant.
+    expect(
+      detail.adhesionsCotisation.single.periode.debutEffet,
+      DateTime(2026, 1, 1),
+    );
+    expect(
+      detail.membres.every((m) => m.periode.debutEffet == DateTime(2026, 2, 1)),
+      isTrue,
+    );
+  });
+
+  test(
+    'ux_adhesion_cotisation_active : deux actifs même famille → refus base',
+    () async {
+      final f = await service.creerFamille(nom: 'F', membres: const []);
+      await expectLater(
+        db
+            .into(db.adhesionCotisations)
+            .insert(
+              AdhesionCotisationsCompanion.insert(
+                familleId: f.famille.id!,
+                sessionId: 1,
+                dateDebut: DateTime(2026, 2, 1),
+                debutEffet: DateTime(2026, 2, 1),
+                statut: StatutAdhesionCotisation.active,
+              ),
+            ),
+        throwsA(
+          predicate<Object>((e) => '$e'.toLowerCase().contains('unique')),
+        ),
+      );
+    },
+  );
+
+  test(
+    'règle 10 : membre déjà en cours → refus, rien écrit (transaction)',
+    () async {
+      final p = await personne(nom: 'Jean');
+      await service.creerFamille(nom: 'A', membres: [p]);
+
+      await expectLater(
+        service.creerFamille(nom: 'B', membres: [p]),
+        throwsA(isA<OverlapError>()),
+      );
+      // La famille B n'a pas été créée (rollback) : une seule famille en base.
+      final nb = await db.select(db.familles).get();
+      expect(nb, hasLength(1));
+    },
+  );
+
+  test('renommage tracé en base (règle 31)', () async {
+    final f = await service.creerFamille(nom: 'Rakoto', membres: const []);
+    await service.changerNomFamille(
+      familleId: f.famille.id!,
+      nouveauNom: 'Rasoa',
+      auteur: 1,
+      date: DateTime(2026, 3, 4),
+    );
+
+    final lignes = await db.select(db.journalAudits).get();
+    expect(lignes, hasLength(1));
+    expect(lignes.single.objet, 'Famille');
+    expect(lignes.single.champ, 'nom');
+    expect(lignes.single.valeurAvant, 'Rakoto');
+    expect(lignes.single.valeurApres, 'Rasoa');
+    expect(
+      (await service.watchFamille(f.famille.id!).first).famille.nom,
+      'Rasoa',
+    );
+  });
+
+  test('famille sortie : toujours en base (soft delete, D19)', () async {
+    final f = await service.creerFamille(nom: 'F', membres: const []);
+    await service.marquerFamilleSortie(f.famille.id!);
+
+    final lignes = await db.select(db.familles).get();
+    expect(lignes, hasLength(1));
+    expect(lignes.single.statut, StatutFamille.sortie);
+  });
+
+  test('watchFamilles : stream réactif par session', () async {
+    final emissions = <List<String>>[];
+    final sub = service
+        .watchFamilles(1)
+        .listen((l) => emissions.add(l.map((f) => f.nom).toList()));
+
+    final f = await service.creerFamille(nom: 'Apparaitre', membres: const []);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(emissions.last, contains('Apparaitre'));
+    expect(f.famille.nom, 'Apparaitre');
+    await sub.cancel();
+  });
+
+  test('DELETE physique famille interdit (D19)', () async {
+    await service.creerFamille(nom: 'A supprimer', membres: const []);
+    await expectLater(
+      db.customUpdate('DELETE FROM familles'),
+      throwsA(predicate<Object>((e) => '$e'.contains('suppression physique'))),
+    );
+  });
+
+  test('maj adhésions : aller-retour dépôt ↔ SQLite (2.2 à venir)', () async {
+    final p = await personne(nom: 'Jean');
+    final f = await service.creerFamille(
+      nom: 'F',
+      membres: [p],
+      dateEntree: DateTime(2026, 1, 10),
+    );
+    final repo = FamilleRepositoryImpl(db);
+
+    final active = await repo.adhesionActive(f.famille.id!);
+    expect(active, isNotNull);
+    expect(active!.estActive, isTrue);
+
+    // Clôture de l'adhésion cotisation puis relecture.
+    await repo.majAdhesionCotisation(
+      active.terminer(
+        StatutAdhesionCotisation.sortieFamille,
+        dateReelle: DateTime(2026, 6, 30),
+      ),
+    );
+    final relue = await repo.adhesionActive(f.famille.id!);
+    expect(relue, isNull, reason: 'plus aucune adhésion active');
+
+    // Clôture de l'adhésion famille (membre part) puis relecture.
+    final membre = (await repo.membresDeFamille(f.famille.id!)).single;
+    await repo.majAdhesionFamille(
+      membre.cloturer(
+        finReelle: DateTime(2026, 6, 30),
+        motif: MotifFinAdhesion.retrait,
+      ),
+    );
+    expect(await repo.adhesionFamilleEnCours(p), isNull);
+    final relus = await repo.membresDeFamille(f.famille.id!);
+    expect(relus.single.estEnCours, isFalse);
+  });
+}

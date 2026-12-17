@@ -74,4 +74,14 @@ class AdhesionFamille {
       motifFin: motif,
     );
   }
+
+  AdhesionFamille copyWith({int? id}) => AdhesionFamille(
+    id: id ?? this.id,
+    personneId: personneId,
+    familleId: familleId,
+    debut: debut,
+    periode: periode,
+    fin: fin,
+    motifFin: motifFin,
+  );
 }

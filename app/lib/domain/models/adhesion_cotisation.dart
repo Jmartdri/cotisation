@@ -77,4 +77,14 @@ class AdhesionCotisation {
       statutAdhesion: motif,
     );
   }
+
+  AdhesionCotisation copyWith({int? id}) => AdhesionCotisation(
+    id: id ?? this.id,
+    familleId: familleId,
+    sessionId: sessionId,
+    dateDebut: dateDebut,
+    periode: periode,
+    dateFin: dateFin,
+    statutAdhesion: statutAdhesion,
+  );
 }

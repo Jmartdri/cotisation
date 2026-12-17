@@ -1,7 +1,9 @@
 import 'package:cotisation/domain/errors.dart';
+import 'package:cotisation/domain/models/adhesion_cotisation.dart';
 import 'package:cotisation/domain/models/adhesion_famille.dart';
 import 'package:cotisation/domain/values/motifs.dart';
 import 'package:cotisation/domain/values/periode_effet.dart';
+import 'package:cotisation/domain/values/statuts.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -118,6 +120,91 @@ void main() {
         ),
         throwsA(isA<IllegalTransitionError>()),
       );
+    });
+
+    test('fin antérieure au debut → refus', () {
+      final a = AdhesionFamille.entree(
+        personneId: 1,
+        familleId: 1,
+        debut: DateTime(2026, 5, 10),
+      );
+      expect(
+        () => a.cloturer(
+          finReelle: DateTime(2026, 4, 1),
+          motif: MotifFinAdhesion.retrait,
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+
+    test('copyWith conserve tout et remplace seulement id', () {
+      final a = AdhesionFamille.entree(
+        personneId: 3,
+        familleId: 4,
+        debut: DateTime(2026, 1, 10),
+      );
+      final copie = a.copyWith(id: 9);
+      expect(copie.id, 9);
+      expect(a.copyWith().id, isNull);
+      expect(copie.personneId, 3);
+      expect(copie.familleId, 4);
+      expect(copie.debut, a.debut);
+      expect(copie.periode, a.periode);
+    });
+  });
+
+  group('AdhesionCotisation - gardes et consult', () {
+    test('planifiée commençant dans le passé → refus', () {
+      expect(
+        () => AdhesionCotisation.inscrire(
+          familleId: 1,
+          sessionId: 1,
+          dateDebut: DateTime(2026, 6, 1),
+          debutEffet: DateTime(2026, 5, 1),
+          statut: StatutAdhesionCotisation.planifiee,
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+
+    test('couvreLeMois suit la période d\'effet', () {
+      final a = AdhesionCotisation.inscrire(
+        familleId: 1,
+        sessionId: 1,
+        dateDebut: DateTime(2026, 1, 10),
+        debutEffet: DateTime(2026, 1, 1),
+      );
+      expect(a.couvreLeMois(DateTime(2026, 1, 1)), isTrue);
+      expect(a.couvreLeMois(DateTime(2025, 12, 1)), isFalse);
+    });
+
+    test('terminer une adhésion déjà terminée → refus', () {
+      final a = AdhesionCotisation.inscrire(
+        familleId: 1,
+        sessionId: 1,
+        dateDebut: DateTime(2026, 1, 10),
+        debutEffet: DateTime(2026, 1, 1),
+      ).terminer(StatutAdhesionCotisation.venueATerme);
+      expect(
+        () => a.terminer(StatutAdhesionCotisation.resilee),
+        throwsA(isA<IllegalTransitionError>()),
+      );
+    });
+
+    test('copyWith conserve tout et remplace seulement id', () {
+      final a = AdhesionCotisation.inscrire(
+        familleId: 2,
+        sessionId: 3,
+        dateDebut: DateTime(2026, 1, 10),
+        debutEffet: DateTime(2026, 1, 1),
+      );
+      final copie = a.copyWith(id: 7);
+      expect(copie.id, 7);
+      expect(a.copyWith().id, isNull);
+      expect(copie.familleId, 2);
+      expect(copie.sessionId, 3);
+      expect(copie.periode, a.periode);
+      expect(copie.statutAdhesion, a.statutAdhesion);
     });
   });
 }

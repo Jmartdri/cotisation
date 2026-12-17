@@ -1,0 +1,260 @@
+import '../errors.dart';
+import '../models/adhesion_cotisation.dart';
+import '../models/adhesion_famille.dart';
+import '../models/famille.dart';
+import '../models/journal_audit.dart';
+import '../models/personne.dart';
+import '../models/session.dart';
+import '../repositories/famille_repository.dart';
+import '../repositories/session_repository.dart';
+import '../values/date_effects.dart';
+import '../values/horloge.dart';
+import '../values/statuts.dart';
+
+/// Vue de consultation d'une famille : elle reste complète à jamais (D19).
+class FamilleDetail {
+  const FamilleDetail({
+    required this.famille,
+    required this.adhesionsCotisation,
+    required this.membres,
+  });
+
+  final Famille famille;
+  final List<AdhesionCotisation> adhesionsCotisation;
+  final List<AdhesionFamille> membres;
+}
+
+/// Résultat de la création d'une famille : sa fiche + son adhésion session.
+class FamilleCreee {
+  const FamilleCreee({required this.famille, required this.adhesion});
+
+  final Famille famille;
+  final AdhesionCotisation adhesion;
+}
+
+/// Tâche 2.1 — Annuaire : Personnes, Familles, inscription à la session.
+///
+/// Toute écriture est signée (règle 31) et la création d'une famille est
+/// atomique : un membre refusé annule famille et adhésion (règle 10).
+class FamilleService {
+  FamilleService(this._sessions, this._familles, {required this.horloge});
+
+  final SessionRepository _sessions;
+  final FamilleRepository _familles;
+
+  /// Horloge injectée (le domaine ne lit jamais l'heure seul).
+  final Horloge horloge;
+
+  /// Identité de l'opérateur local qui signe les écritures (règle 31).
+  /// O1 provisoire : 1 = unique opérateur local, la tâche 5.2 branchera la
+  /// véritable identité.
+  int auteur = 1;
+
+  /// `CreatePersonne` — une Personne existe indépendamment de sa famille.
+  Future<int> creerPersonne({required String nom, String? prenom}) =>
+      _familles.insererPersonne(Personne.creer(nom: nom, prenom: prenom));
+
+  Future<List<Personne>> searchPersonnes(String terme) =>
+      _familles.rechercherPersonnes(terme);
+
+  /// `CreateFamille` — famille active + adhésion à la session + membres.
+  ///
+  /// [dateEntree] doit être dans la session ; l'effet de l'adhésion court dès
+  /// le 1er du mois couvert (règle 4), celui des membres au mois suivant
+  /// (règle 5).
+  Future<FamilleCreee> creerFamille({
+    required String nom,
+    required List<int> membres,
+    DateTime? dateEntree,
+    int? sessionId,
+  }) async {
+    final entree = dateEntree ?? horloge();
+    final session = await _sessionValide(sessionId, entree);
+    final famille = Famille.creer(nom: nom, dateCreation: dateOnly(entree));
+
+    return _familles.transaction(() async {
+      final familleId = await _familles.insererFamille(famille);
+
+      final adhesion = await _inscrire(
+        familleId: familleId,
+        sessionId: session.id!,
+        dateDebut: entree,
+      );
+
+      for (final personneId in membres) {
+        await _ajouterMembre(
+          familleId: familleId,
+          personneId: personneId,
+          entree: entree,
+        );
+      }
+
+      final creee = famille.copyWith(id: familleId);
+      return FamilleCreee(famille: creee, adhesion: adhesion);
+    });
+  }
+
+  /// Règle 3 / D10 : une seule adhésion active par famille.
+  Future<AdhesionCotisation> inscrireFamilleDansSession({
+    required int familleId,
+    required int sessionId,
+    required DateTime dateDebut,
+  }) async {
+    final existante = await _familles.adhesionActive(familleId);
+    if (existante != null) {
+      throw OverlapError(
+        'La famille a déjà une adhésion active (session ${existante.sessionId}).',
+      );
+    }
+    return _inscrire(
+      familleId: familleId,
+      sessionId: sessionId,
+      dateDebut: dateDebut,
+    );
+  }
+
+  /// Renommage tracé (règle 31) : valeur avant / après / auteur journalisés.
+  Future<Famille> changerNomFamille({
+    required int familleId,
+    required String nouveauNom,
+    required int auteur,
+    required DateTime date,
+  }) async {
+    final courante = await _familleOuErreur(familleId);
+    final nom = nouveauNom.trim();
+    if (nom.isEmpty) {
+      throw ValidationError('Le nom de la famille est obligatoire.');
+    }
+    if (nom == courante.nom) return courante;
+
+    final maj = courante.copyWith(nom: nom);
+    await _familles.majFamille(maj);
+    await _journaliser(
+      JournalAudit.tracer(
+        objet: 'Famille',
+        objetId: familleId,
+        operation: OperationAudit.modification,
+        auteur: auteur,
+        date: dateOnly(date),
+        champ: 'nom',
+        valeurAvant: courante.nom,
+        valeurApres: nom,
+      ),
+    );
+    return maj;
+  }
+
+  /// §4.6 : départ du dernier membre → statut sortie, jamais une suppression.
+  Future<Famille> marquerFamilleSortie(int familleId) async {
+    final courante = await _familleOuErreur(familleId);
+    final sortie = courante.marquerSortie();
+    await _familles.majFamille(sortie);
+    await _journaliser(
+      JournalAudit.tracer(
+        objet: 'Famille',
+        objetId: familleId,
+        operation: OperationAudit.modification,
+        auteur: auteur,
+        date: dateOnly(horloge()),
+        champ: 'statut',
+        valeurAvant: courante.statut.name,
+        valeurApres: sortie.statut.name,
+        motif: 'Départ du dernier membre',
+      ),
+    );
+    return sortie;
+  }
+
+  /// Consultation : famille + toutes ses adhésions + tous ses membres.
+  Stream<FamilleDetail> watchFamille(int familleId) async* {
+    yield FamilleDetail(
+      famille: await _familleOuErreur(familleId),
+      adhesionsCotisation: await _familles.adhesionsDeFamille(familleId),
+      membres: await _familles.membresDeFamille(familleId),
+    );
+  }
+
+  /// Familles inscrites dans [sessionId] (une adhésion = une famille).
+  Stream<List<Famille>> watchFamilles(int sessionId) =>
+      _familles.watchAdhesionsDeSession(sessionId).asyncMap((adhesions) async {
+        final vues = <Famille>[];
+        for (final a in adhesions) {
+          final f = await _familles.familleParId(a.familleId);
+          if (f != null) vues.add(f);
+        }
+        return vues;
+      });
+
+  // -------------------------------------------------------------------------
+
+  Future<AdhesionCotisation> _inscrire({
+    required int familleId,
+    required int sessionId,
+    required DateTime dateDebut,
+  }) async {
+    // Règle 4 : l'effet commence au 1er du mois couvert par la session.
+    final adhesion = AdhesionCotisation.inscrire(
+      familleId: familleId,
+      sessionId: sessionId,
+      dateDebut: dateDebut,
+      debutEffet: premierDuMois(dateDebut),
+    );
+    final id = await _familles.insererAdhesionCotisation(adhesion);
+    return adhesion.copyWith(id: id);
+  }
+
+  Future<void> _ajouterMembre({
+    required int familleId,
+    required int personneId,
+    required DateTime entree,
+  }) async {
+    final enCours = await _familles.adhesionFamilleEnCours(personneId);
+    if (enCours != null) {
+      throw OverlapError(
+        'La personne $personneId est déjà membre de la famille '
+        '${enCours.familleId} (règle 10).',
+      );
+    }
+    await _familles.insererAdhesionFamille(
+      AdhesionFamille.entree(
+        personneId: personneId,
+        familleId: familleId,
+        debut: entree,
+      ),
+    );
+  }
+
+  Future<Session> _sessionValide(int? sessionId, DateTime entree) async {
+    final session = sessionId == null
+        ? await _sessionActive()
+        : await _sessions.parId(sessionId);
+    if (session == null) throw ValidationError('Session introuvable.');
+    if (session.statut != StatutSession.active) {
+      throw ValidationError(
+        'Aucune session active : impossible inscrire une famille.',
+      );
+    }
+    if (dateOnly(entree).isBefore(dateOnly(session.dateDebut)) ||
+        entree.isAfter(session.dateFin)) {
+      throw ValidationError(
+        "La date d'entrée doit être dans la session active.",
+      );
+    }
+    return session;
+  }
+
+  Future<Session?> _sessionActive() async {
+    for (final s in await _sessions.tout()) {
+      if (s.statut == StatutSession.active) return s;
+    }
+    return null;
+  }
+
+  Future<Famille> _familleOuErreur(int id) async {
+    final f = await _familles.familleParId(id);
+    if (f == null) throw ValidationError('Famille introuvable (id: $id).');
+    return f;
+  }
+
+  Future<void> _journaliser(JournalAudit audit) => _familles.journaliser(audit);
+}

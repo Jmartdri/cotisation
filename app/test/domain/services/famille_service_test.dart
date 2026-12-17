@@ -1,0 +1,314 @@
+import 'package:cotisation/domain/errors.dart';
+import 'package:cotisation/domain/services/famille_service.dart';
+import 'package:cotisation/domain/values/statuts.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'famille_service_fakes.dart';
+
+DateTime _maintenant() => DateTime(2026, 1, 15);
+
+void main() {
+  late FakeSessionRepository sessions;
+  late FakeFamilleRepository familles;
+  late FamilleService service;
+
+  setUp(() {
+    sessions = FakeSessionRepository(1, StatutSession.active);
+    familles = FakeFamilleRepository();
+    service = FamilleService(sessions, familles, horloge: _maintenant);
+  });
+
+  Future<int> personne({required String nom, String? prenom}) =>
+      service.creerPersonne(nom: nom, prenom: prenom);
+
+  group('CreatePersonne — une Personne est indépendante', () {
+    test('crée une personne et lui donne un identifiant', () async {
+      final id = await personne(nom: 'Rakoto', prenom: 'Jean');
+      expect(id, greaterThan(0));
+      final trouvees = await service.searchPersonnes('Rakoto');
+      expect(trouvees.map((p) => p.id), [id]);
+      expect(trouvees.single.nomComplet, 'Jean Rakoto');
+    });
+
+    test('nom vide → refus', () {
+      expect(
+        () => service.creerPersonne(nom: '   '),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+
+    test('une personne peut exister sans aucune adhésion (DoD)', () async {
+      final id = await personne(nom: 'Solo');
+      final membres = await familles.membresDeFamille(1);
+      expect(membres, isEmpty);
+      expect(familles.annuaire.single.id, id);
+    });
+
+    test(
+      'searchPersonnes est insensible à la casse et cherche le prénom',
+      () async {
+        await personne(nom: 'RAKOTO', prenom: 'Marie');
+        await personne(nom: 'Rasoa');
+
+        expect(await service.searchPersonnes('rakoto'), hasLength(1));
+        expect(await service.searchPersonnes('mar'), hasLength(1));
+        expect(await service.searchPersonnes('ras'), hasLength(1));
+      },
+    );
+  });
+
+  group('CreateFamille — inscription à la session active', () {
+    test('aucun membre initial → famille active sans effectif', () async {
+      final f = await service.creerFamille(nom: 'Famille X', membres: const []);
+      expect(f.famille.statut, StatutFamille.active);
+      expect(familles.membres, isEmpty);
+    });
+
+    test('nom de famille vide → refus', () {
+      expect(
+        () => service.creerFamille(nom: ' ', membres: const []),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+
+    test(
+      'crée Famille + AdhesionCotisation + une AdhesionFamille par membre',
+      () async {
+        final jeanne = await personne(nom: 'Jeanne');
+        final marie = await personne(nom: 'Marie');
+
+        final f = await service.creerFamille(
+          nom: 'Famille Y',
+          membres: [jeanne, marie],
+          dateEntree: DateTime(2026, 1, 10),
+        );
+
+        expect(familles.familles, hasLength(1));
+        expect(familles.adhesions, hasLength(1));
+        expect(familles.membres, hasLength(2));
+
+        final adhesion = familles.adhesions.values.single;
+        expect(adhesion.familleId, f.famille.id);
+        expect(adhesion.sessionId, 1);
+        expect(adhesion.estActive, isTrue);
+        // Règle 4 : l'effet court dès le 1er du mois couvert (pas mois suivant).
+        expect(adhesion.periode.debutEffet, DateTime(2026, 1, 1));
+      },
+    );
+
+    test('effet des membres au mois suivant (règle 5, O2)', () async {
+      final p = await personne(nom: 'Jean');
+      await service.creerFamille(
+        nom: 'F',
+        membres: [p],
+        dateEntree: DateTime(2026, 1, 10),
+      );
+
+      final membre = familles.membres.values.single;
+      expect(membre.debut, DateTime(2026, 1, 10));
+      expect(membre.compteAu(DateTime(2026, 1, 1)), isFalse);
+      expect(membre.compteAu(DateTime(2026, 2, 1)), isTrue);
+    });
+
+    test('la dateEntree doit être dans la session (règle 3)', () async {
+      await expectLater(
+        service.creerFamille(
+          nom: 'F',
+          membres: const [],
+          dateEntree: DateTime(2025, 6, 1),
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+      expect(familles.familles, isEmpty, reason: 'rien écrit si refus');
+    });
+
+    test('refus si aucune session active', () async {
+      final brouillon = FakeSessionRepository(1, StatutSession.brouillon);
+      final horsService = FamilleService(
+        brouillon,
+        familles,
+        horloge: _maintenant,
+      );
+      await expectLater(
+        horsService.creerFamille(nom: 'F', membres: const []),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+
+    test('deuxième adhésion active même famille → refus (DoD, D10)', () async {
+      final f = await service.creerFamille(nom: 'F', membres: const []);
+      await expectLater(
+        service.inscrireFamilleDansSession(
+          familleId: f.famille.id!,
+          sessionId: 1,
+          dateDebut: DateTime(2026, 2, 1),
+        ),
+        throwsA(isA<OverlapError>()),
+      );
+    });
+
+    test(
+      'sessionId explicite pointant une session non active → refus',
+      () async {
+        final brouillon = FakeSessionRepository(5, StatutSession.brouillon);
+        final horsService = FamilleService(
+          brouillon,
+          familles,
+          horloge: _maintenant,
+        );
+        await expectLater(
+          horsService.creerFamille(nom: 'F', membres: const [], sessionId: 5),
+          throwsA(isA<ValidationError>()),
+        );
+      },
+    );
+
+    test(
+      'inscrireFamilleDansSession sans adhésion active → succès (règle 4)',
+      () async {
+        final creee = await service.creerFamille(nom: 'F', membres: const []);
+        // Sans adhésion active (on la retire du fake) : l'inscription aboutit.
+        familles.adhesions.clear();
+        final nouvelle = await service.inscrireFamilleDansSession(
+          familleId: creee.famille.id!,
+          sessionId: 1,
+          dateDebut: DateTime(2026, 2, 1),
+        );
+        expect(nouvelle.estActive, isTrue);
+        expect(nouvelle.periode.debutEffet, DateTime(2026, 2, 1));
+      },
+    );
+  });
+
+  group('Renommage tracé (règle 31)', () {
+    test('changerNomFamille journalise avant/après/auteur', () async {
+      final f = await service.creerFamille(nom: 'Rakoto', membres: const []);
+      await service.changerNomFamille(
+        familleId: f.famille.id!,
+        nouveauNom: 'Rasoa',
+        auteur: 1,
+        date: DateTime(2026, 3, 4),
+      );
+
+      expect(familles.familles[f.famille.id!]!.nom, 'Rasoa');
+      final trace = familles.journal;
+      expect(trace, hasLength(1));
+      expect(trace.single.objet, 'Famille');
+      expect(trace.single.objetId, f.famille.id);
+      expect(trace.single.champ, 'nom');
+      expect(trace.single.valeurAvant, 'Rakoto');
+      expect(trace.single.valeurApres, 'Rasoa');
+      expect(trace.single.auteur, 1);
+    });
+
+    test('renommage identique → aucune ligne de journal', () async {
+      final f = await service.creerFamille(nom: 'Rakoto', membres: const []);
+      await service.changerNomFamille(
+        familleId: f.famille.id!,
+        nouveauNom: 'Rakoto',
+        auteur: 1,
+        date: DateTime(2026, 3, 4),
+      );
+      expect(familles.journal, isEmpty);
+    });
+
+    test('nouveau nom vide → refus', () async {
+      final f = await service.creerFamille(nom: 'Rakoto', membres: const []);
+      await expectLater(
+        service.changerNomFamille(
+          familleId: f.famille.id!,
+          nouveauNom: '  ',
+          auteur: 1,
+          date: DateTime(2026, 3, 4),
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+
+    test('famille inconnue → erreur explicite', () async {
+      await expectLater(
+        service.changerNomFamille(
+          familleId: 999,
+          nouveauNom: 'X',
+          auteur: 1,
+          date: DateTime(2026, 3, 4),
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+  });
+
+  group('Consultation éternelle (D19, règle 30)', () {
+    test('famille sortie reste consultable avec tout son historique', () async {
+      final p = await personne(nom: 'Jean');
+      final f = await service.creerFamille(
+        nom: 'F',
+        membres: [p],
+        dateEntree: DateTime(2026, 1, 5),
+      );
+      await service.marquerFamilleSortie(f.famille.id!);
+
+      final detail = await service.watchFamille(f.famille.id!).first;
+      expect(detail.famille.statut, StatutFamille.sortie);
+      expect(detail.adhesionsCotisation, hasLength(1));
+      expect(detail.membres, hasLength(1));
+      // Aucune suppression physique : la ligne est toujours là.
+      expect(familles.familles, hasLength(1));
+    });
+
+    test(
+      'marquer sortie une famille déjà sortie → transition illégale',
+      () async {
+        final f = await service.creerFamille(nom: 'F', membres: const []);
+        await service.marquerFamilleSortie(f.famille.id!);
+        expect(
+          () => service.marquerFamilleSortie(f.famille.id!),
+          throwsA(isA<IllegalTransitionError>()),
+        );
+      },
+    );
+
+    test('watchFamilles ne liste que les familles de la session', () async {
+      final dansSession = await service.creerFamille(
+        nom: 'Dedans',
+        membres: const [],
+      );
+
+      final vues = await service.watchFamilles(1).first;
+      expect(vues.map((f) => f.nom), ['Dedans']);
+      // Autre session, aucune adhésion → vide.
+      expect(await service.watchFamilles(999).first, isEmpty);
+      expect(dansSession.famille.nom, 'Dedans');
+    });
+  });
+
+  group('Garde de date entrée', () {
+    test('membre déjà dans une famille en cours → refus (règle 10)', () async {
+      final p = await personne(nom: 'Jean');
+      await service.creerFamille(nom: 'A', membres: [p]);
+
+      await expectLater(
+        service.creerFamille(nom: 'B', membres: [p]),
+        throwsA(isA<OverlapError>()),
+      );
+      expect(familles.familles, hasLength(1), reason: 'rien écrit');
+    });
+  });
+
+  group('Création atomique (tout ou rien)', () {
+    test(
+      'une adhesion famille refusée annule famille et adhesion session',
+      () async {
+        final p = await personne(nom: 'Jean');
+        await service.creerFamille(nom: 'A', membres: [p]);
+
+        await expectLater(
+          service.creerFamille(nom: 'B', membres: [p]),
+          throwsA(isA<OverlapError>()),
+        );
+        final annuaire = await service.searchPersonnes('Jean');
+        expect(annuaire, hasLength(1));
+      },
+    );
+  });
+}

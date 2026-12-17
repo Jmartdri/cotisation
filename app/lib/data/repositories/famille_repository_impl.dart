@@ -1,0 +1,203 @@
+import 'package:drift/drift.dart';
+
+import '../../domain/models/adhesion_cotisation.dart';
+import '../../domain/models/adhesion_famille.dart';
+import '../../domain/models/famille.dart';
+import '../../domain/models/journal_audit.dart';
+import '../../domain/models/personne.dart';
+import '../../domain/repositories/famille_repository.dart';
+import '../../domain/values/periode_effet.dart';
+import '../../domain/values/statuts.dart';
+import '../datasources/database.dart';
+
+class FamilleRepositoryImpl implements FamilleRepository {
+  FamilleRepositoryImpl(this._db);
+
+  final AppDatabase _db;
+
+  @override
+  Future<void> journaliser(JournalAudit audit) => _db.journaliser(audit);
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) =>
+      _db.transaction(action);
+
+  // Personnes ----------------------------------------------------------------
+
+  @override
+  Future<int> insererPersonne(Personne personne) => _db
+      .into(_db.personnes)
+      .insert(
+        PersonnesCompanion.insert(
+          nom: personne.nom,
+          prenom: Value(personne.prenom),
+        ),
+      );
+
+  @override
+  Future<List<Personne>> rechercherPersonnes(String terme) async {
+    final motif = '%${terme.trim()}%';
+    final q = _db.select(_db.personnes)
+      ..where((t) => t.nom.lower().like(motif) | t.prenom.lower().like(motif))
+      ..orderBy([
+        (t) => OrderingTerm.asc(t.nom),
+        (t) => OrderingTerm.asc(t.prenom),
+      ])
+      ..limit(50);
+    return (await q.get()).map(_personne).toList(growable: false);
+  }
+
+  // Familles -----------------------------------------------------------------
+
+  @override
+  Future<int> insererFamille(Famille famille) => _db
+      .into(_db.familles)
+      .insert(
+        FamillesCompanion.insert(
+          nom: famille.nom,
+          dateCreation: famille.dateCreation,
+          statut: famille.statut,
+        ),
+      );
+
+  @override
+  Future<void> majFamille(Famille famille) =>
+      (_db.update(_db.familles)..where((t) => t.id.equals(famille.id!))).write(
+        FamillesCompanion(
+          nom: Value(famille.nom),
+          statut: Value(famille.statut),
+        ),
+      );
+
+  @override
+  Future<Famille?> familleParId(int id) async {
+    final row = await (_db.select(
+      _db.familles,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    return row == null ? null : _famille(row);
+  }
+
+  Personne _personne(PersonneRow r) =>
+      Personne(id: r.id, nom: r.nom, prenom: r.prenom);
+
+  Famille _famille(FamilleRow r) => Famille(
+    id: r.id,
+    nom: r.nom,
+    dateCreation: r.dateCreation,
+    statut: r.statut,
+  );
+
+  // Adhésions cotisation (Famille -> Session) --------------------------------
+
+  @override
+  Future<int> insererAdhesionCotisation(AdhesionCotisation a) =>
+      _db.into(_db.adhesionCotisations).insert(_acompanion(a));
+
+  @override
+  Future<void> majAdhesionCotisation(AdhesionCotisation a) => (_db.update(
+    _db.adhesionCotisations,
+  )..where((t) => t.id.equals(a.id!))).write(_acompanion(a));
+
+  @override
+  Future<AdhesionCotisation?> adhesionActive(int familleId) async {
+    final row =
+        await (_db.select(_db.adhesionCotisations)
+              ..where(
+                (t) =>
+                    t.familleId.equals(familleId) &
+                    t.statut.equalsValue(StatutAdhesionCotisation.active),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return row == null ? null : _acotisation(row);
+  }
+
+  @override
+  Future<List<AdhesionCotisation>> adhesionsDeFamille(int familleId) async {
+    final q = _db.select(_db.adhesionCotisations)
+      ..where((t) => t.familleId.equals(familleId))
+      ..orderBy([(t) => OrderingTerm.asc(t.dateDebut)]);
+    return (await q.get()).map(_acotisation).toList(growable: false);
+  }
+
+  @override
+  Stream<List<AdhesionCotisation>> watchAdhesionsDeSession(int sessionId) {
+    final q = _db.select(_db.adhesionCotisations)
+      ..where((t) => t.sessionId.equals(sessionId));
+    return q.watch().map((r) => r.map(_acotisation).toList(growable: false));
+  }
+
+  AdhesionCotisationsCompanion _acompanion(AdhesionCotisation a) =>
+      AdhesionCotisationsCompanion(
+        familleId: Value(a.familleId),
+        sessionId: Value(a.sessionId),
+        dateDebut: Value(a.dateDebut),
+        debutEffet: Value(a.periode.debutEffet),
+        dateFin: Value(a.dateFin),
+        finEffet: Value(a.periode.finEffet),
+        statut: Value(a.statutAdhesion),
+      );
+
+  AdhesionCotisation _acotisation(AdhesionCotisationRow r) =>
+      AdhesionCotisation(
+        id: r.id,
+        familleId: r.familleId,
+        sessionId: r.sessionId,
+        dateDebut: r.dateDebut,
+        dateFin: r.dateFin,
+        periode: PeriodeEffet(debutEffet: r.debutEffet, finEffet: r.finEffet),
+        statutAdhesion: r.statut,
+      );
+
+  // Adhésions famille (Personne -> Famille) -----------------------------------
+
+  @override
+  Future<int> insererAdhesionFamille(AdhesionFamille a) =>
+      _db.into(_db.adhesionFamilles).insert(_afamille(a));
+
+  @override
+  Future<void> majAdhesionFamille(AdhesionFamille a) => (_db.update(
+    _db.adhesionFamilles,
+  )..where((t) => t.id.equals(a.id!))).write(_afamille(a));
+
+  @override
+  Future<List<AdhesionFamille>> membresDeFamille(int familleId) async {
+    final q = _db.select(_db.adhesionFamilles)
+      ..where((t) => t.familleId.equals(familleId))
+      ..orderBy([(t) => OrderingTerm.asc(t.debut)]);
+    return (await q.get()).map(_membred).toList(growable: false);
+  }
+
+  @override
+  Future<AdhesionFamille?> adhesionFamilleEnCours(int personneId) async {
+    final row =
+        await (_db.select(_db.adhesionFamilles)
+              ..where(
+                (t) => t.personneId.equals(personneId) & t.finEffet.isNull(),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return row == null ? null : _membred(row);
+  }
+
+  AdhesionFamillesCompanion _afamille(AdhesionFamille a) =>
+      AdhesionFamillesCompanion(
+        personneId: Value(a.personneId),
+        familleId: Value(a.familleId),
+        debut: Value(a.debut),
+        debutEffet: Value(a.periode.debutEffet),
+        fin: Value(a.fin),
+        finEffet: Value(a.periode.finEffet),
+        motifFin: Value(a.motifFin),
+      );
+
+  AdhesionFamille _membred(AdhesionFamilleRow r) => AdhesionFamille(
+    id: r.id,
+    personneId: r.personneId,
+    familleId: r.familleId,
+    debut: r.debut,
+    fin: r.fin,
+    motifFin: r.motifFin,
+    periode: PeriodeEffet(debutEffet: r.debutEffet, finEffet: r.finEffet),
+  );
+}
