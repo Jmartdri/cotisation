@@ -1,56 +1,26 @@
-# UI/UX Design Specification: Cotisation Familiale (Flutter + Drift Edition)
+# Technical Specification: Cotisation Familiale (Flutter + Drift Edition)
 
-## 1. Design Philosophy
-L'interface doit refléter la rigueur du modèle de données tout en restant intuitive pour l'utilisateur. L'accent est mis sur la clarté des montants, la distinction des flux (entrées vs sorties) et la réactivité immédiate.
+## 1. Architecture Overview
 
-### 1.1 Principes de Développement UI
-Pour garantir une application maintenable, performante et élégante, les règles suivantes s'appliquent :
+### 1.1 Tech Stack
+* **Core Logic (Domaine) :** **Dart** (Implémente le DDD & CQRS).
+* **Interface (Présentation) :** **Flutter** (Material Design).
+* **State Management :** **Riverpod** (Réactivité et injection de dépendances).
+* **Navigation :** **GoRouter** (Routing déclaratif).
+* **Persistence (Local-First) :** **Drift** (Abstraction SQLite en Dart, typée et réactive).
+* **Target Platforms :** Desktop (Windows, macOS, Linux), Mobile (Android, iOS), Web (WASM).
+* **Evolution (V2) :** Migration de la couche de persistance de Drift vers **Supabase**.
 
-* **Organisation par Composants (Atomic Design) :** 
-    * Séparation stricte entre la logique et la présentation.
-    * Les éléments visiques sont découpés en widgets réutilisables.
-    * Un composant ne doit faire qu'une seule chose.
-* **Layout & Structure :**
-    * Utilisation systématique des widgets de mise en page : `Column` (vertical), `Row` (horizontal), `Stack` (superposition), `Padding` et `SizedBox` pour l'espacement.
-    * Utilisation de `ListTile` pour les listes simples et `Card` pour regrouper des informations liées.
-    * Utilisation de `Tab` ou `SegmentedButton` pour les changements de vues au sein d'un même écran.
-* **Standardisation (No Hardcoding) :**
-    * **Thématisation :** Utilisation exclusive de `Theme.of(context)` pour les couleurs (`colorScheme`), la typographie (`textTheme`) et les formes.
-    * **Espacement :** Utilisation d'une classe de constantes (ex: `AppSpacing`) pour garantir une cohérence visuelle (ex: `AppSpacing.small = 8.0`, `AppSpacing.medium = 16.0`).
-    * **Textes :** Pas de chaînes de caractères en dur dans les widgets. Utilisation de constantes ou de fichiers de localisation.
-* **Réutilisabilité :** 
-    * Création de composants génériques (boutons, champs de saisie, cartes d'information) pour éviter la duplication de code.
-    * Chaque composant doit être indépendant de son contexte d'utilisation.
+### 1.2 Architectural Patterns
+* **DDD (Domain-Driven Design) :** Le domaine est isolé dans des modules Dart. Les entités (`Session`, `Famille`, `Obligation`) et les agrégats (`FamilleAggregate`) garantissent l'intégrité des invariants.
+* **CQRS (Command Query Responsibility Segregation) :** 
+    * **Commands (Domaine) :** Les actions qui modifient l'état (ex: `recordVersement`) sont des fonctions Dart. Elles valident les invariants avant de persister dans la base via Drift.
+    * **Queries (Domaine/Interface) :** La lecture des données est orchestrée par le domaine Dart et exposée à l'interface via des `StreamProvider` ou `FutureProvider` de Riverpod.
+* **Communication :** L'interface communique avec le domaine via les `Providers` de Riverpod.
 
 ---
 
-## 2. Architecture de l'Interface (Folder Structure)
-
-L'application suit une structure modulaire pour séparer la logique de présentation de la logique métier.
-
-```text
-lib/
-├── core/
-│   ├── constants/          # AppSpacing, AppColors, AppTextStyles
-│   ├── theme/              # Définition du ThemeData (Material 3)
-│   └── utils/              # Helpers (formatage monétaire, dates)
-├── domain/                 # Logique métier (DDD)
-│   ├── models/             # Entités (Session, Famille, Obligation)
-│   └── repositories/       # Interfaces pour la persistance
-├── data/                   # Implémentation technique
-│   ├── datasources/        # SQLite (Drift)
-│   └── repositories/       # Implémentation des repositories
-├── presentation/           # Interface Utilisateur
-│   ├── providers/          # Riverpod (Gestion de l'état)
-│   ├── routing/            # GoRouter (Navigation)
-│   ├── screens/            # Pages complètes (Dashboard, SessionDetail)
-│   └── widgets/            # Composants réutilisables (CustomButton, InfoCard)
-└── main.dart               # Point d'entrée
-```
-
----
-
-## 3. Feature Partitioning & Task Roadmap
+## 2. Feature Partitioning & Task Roadmap
 
 ### Feature 1: Core Domain & Identity
 *Objectif : Implémenter les entités de base et la gestion des utilisateurs via Supabase Auth.*
@@ -100,24 +70,37 @@ lib/
 ### Feature 5: UI & UX (Flutter/Material)
 *Objectif : Interface riche, fluide et conforme aux standards Material.*
 
-* **Task 5.1: UI Foundation (Flutter/Material)**
-    * [ ] Setup du projet Flutter.
-    * [ ] Mise en place du Design System (Material 3, ColorScheme, Typography).
-* **Task 5.2: Component Library (Material Widgets)**
-    * [ ] Création des composants : DataTables, DatePickers, Dialogs, FloatingActionButton.
-* **Task 5.3: State & Routing (Riverpod/GoRouter)**
-    * [ ] Configuration de `GoRouter` pour la navigation.
-    * [ ] Implémentation des `Providers` pour la réactivité de l'UI.
+### 5.1 Global Layout (Structure de l'Application)
+L'application utilise un layout hiérarchique pour séparer le contexte, la navigation et le focus métier.
+
+* **Header (Top App Bar) :** Affiche le titre de la vue actuelle (ex: "Dashboard", "Gestion des Familles"). Synchronisé avec le routeur.
+* **Navigation (Side/Bottom) :** 
+    * **Desktop/Tablet :** `NavigationRail` (vertical, élégant).
+    * **Mobile :** `NavigationBar` (horizontale, standard).
+    * **Destinations :** Dashboard, Sessions, Familles, Transactions.
+* **Session Selector (Le Focus) :** Un composant persistant (type `SegmentedButton` ou `Dropdown`) permettant de naviguer entre les sessions actives via un sélecteur `< Session Actuelle >`. Ce sélecteur pilote l'état global de l'application via Riverpod.
+
+### 5.2 Component Library (Material Widgets)
+* **Widgets de base :** Utilisation de `Card`, `DataTable`, `DatePicker`, `Dialog` et `FloatingActionButton`.
+* **Design System :** Application stricte de Material 3 (ColorScheme, Typography).
+
+### 5.3 State & Routing (Riverpod/GoRouter)
+* **Routing :** `GoRouter` pour une navigation déclarative et la gestion des URLs (Web).
+* **State Management :** `Riverpod` pour la réactivité et la gestion du cycle de vie des données.
+* **Bridge :** `flutter_rust_bridge` pour l'interaction avec le domaine Rust.
+
+### 5.4 Rust-Flutter Bridge (flutter_rust_bridge)
+* [ ] Génération des bindings entre le domaine Rust et l'interface Flutter.
 
 ---
 
-## 4. Quality Assurance (High Coverage Strategy)
+## 3. Quality Assurance (High Coverage Strategy)
 
-### 4.1 Testing Pyramid
+### 3.1 Testing Pyramid
 * **Unit Tests (Domaine/Logic) :** Couverture maximale sur la logique métier (calculs financiers, règles d'adhésion) via le package `test`.
 * **Integration Tests (Drift/SQLite) :** Validation de la persistance et des contraintes de base de données.
 * **Widget Tests (Flutter) :** Test des composants UI isolés.
 * **E2E Tests (Integration Tests) :** Validation des workflows complets (ex: un utilisateur saisit un versement et voit le crédit se mettre à jour) via les outils de test Flutter.
 
-### 4.2 Continuous Integration
+### 3.2 Continuous Integration
 * Pipeline CI (GitHub Actions) pour la compilation multi-target et l'exécution des tests à chaque commit.
