@@ -1,3 +1,18 @@
+# ⚠️ Tâche absorbée — voir les tâches UI par feature
+
+Décision du 17/12/2026 : passage à la **tranche verticale** (une feature = moteur + UI utilisable dans l'APK). Les écrans de cette tâche sont répartis :
+
+| Ci-dessous | Désormais livré par |
+|---|---|
+| 5.6.b — Sessions & Barème | [1.3 UI Sessions & Barème](1-3-ui-sessions-bareme.md) |
+| 5.6.c — Familles & Membres (dont tab reconduction) | [2.4 UI Familles & Membres](2-4-ui-familles-membres.md) |
+| Facturation mensuelle (dûs, ouverture de mois) | [3.2 UI Ouverture de Mois](3-2-ui-ouverture-mois.md) |
+| 5.6.a — Tableau de bord (solde, crédits, arriérés) + 5.6.d — Transactions | [4.4 UI Caisse](4-4-ui-caisse.md) |
+
+Les critères de qualité ci-dessous (AsyncValue.when, zéro hardcode, pas d'overflow 360/1440dp) restent la **définition commune du « fini »** pour chacune de ces tâches.
+
+---
+
 # Tâche 5.6 — Écrans Métier (Feature Screens)
 
 **Objectif** : Livrer les écrans finis, construits **uniquement** avec le design system (5.3), dans le shell (5.4), alimentés par les providers (5.5). 1 écran = 1 fichier ; 1 composant réutilisable = 1 fichier.

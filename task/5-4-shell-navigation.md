@@ -1,3 +1,9 @@
+# ⚠️ Tâche absorbée — voir [1.3 UI Sessions & Barème](1-3-ui-sessions-bareme.md)
+
+Décision du 17/12/2026 : le plan passe à la **tranche verticale** (une feature = moteur + UI utilisable). Le shell global et le sélecteur de session de cette tâche sont absorbés par **1.3** (périmètre minimal : AppBar + sélecteur de session + routes F1). Les destinations Familles / Transactions viendront avec leurs tâches UI respectives (**2.4**, **4.4**). Le contenu ci-dessous reste valable comme référence de qualité (adaptatif, IndexedStack, réactivité du sélecteur) — il s'applique au shell livré en 1.3 et complété en 2.4/4.4.
+
+---
+
 # Tâche 5.4 — Shell Global & Sélecteur de Session
 
 **Objectif** : Les 3 zones décidées : **Header (titre)** + **Navigation adaptative** + **Sélecteur de session toujours visible** `< Session >`.

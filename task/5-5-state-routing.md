@@ -1,3 +1,9 @@
+# ⚠️ Tâche absorbée — voir [1.3 UI Sessions & Barème](1-3-ui-sessions-bareme.md)
+
+Décision du 17/12/2026 : passage à la **tranche verticale**. Le câblage Riverpod/GoRouter de cette tâche est livré par **1.3** (premières routes + conventions d'état) puis étendu par **2.4** (routes familles), **3.2** (mois) et **4.4** (transactions). Le contenu ci-dessous reste la référence de conventions (state_management.md) applicable dès 1.3.
+
+---
+
 # Tâche 5.5 — State & Routing (Riverpod / GoRouter)
 
 **Objectif** : Câbler l'état et la navigation selon `state_management.md` : routes gardées, providers scopés, Streams Drift branchés.

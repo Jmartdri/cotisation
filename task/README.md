@@ -1,10 +1,23 @@
 # Index des Tâches — Cotisation Familiale
 
-Découpé **par fonction = objectif métier** (F1–F4). Le transverse technique (fondations, accès, UI) est regroupé **à la fin** (T5) — à noter : la tâche 5.1 se déroule **en premier** malgré sa position.
+Découpé **par fonction = objectif métier** (F1–F4). **Depuis le 17/12/2026, chaque feature livre sa tranche UI** : une tâche « finie » est utilisable à l'écran dans l'APK, pas seulement testée (voir « Restructuration UI » plus bas). Le transverse technique (fondations, accès, design system) reste regroupé en T5 — la tâche 5.1 se déroule **en premier** malgré sa position.
 Un document par tâche. Chaque document contient : Objectif métier, Dépendances, Travaux, Critères d'acceptation.
 
 > **Source de vérité** : `README.md` (règles §3, workflows §4, exemples §5, décisions D1–D34, points ouverts §7).
-> **Stratégie de test** : Unit Tests (Domaine/Logic) uniquement — voir `technical-feature.md`.
+> **Stratégie de test** : Unit Tests (Domaine/Logic) + Widget Tests pour les tranches UI — voir `technical-feature.md`.
+
+---
+
+## Restructuration UI (décision du 17/12/2026)
+
+Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin de projet (5.3→5.6). Il est remplacé par la **tranche verticale** : chaque feature livre l'UI de son objectif métier, validée par un APK arm64 installé.
+
+| Changement | Détail |
+|---|---|
+| **Nouvelles tâches** | [1.3 UI Sessions & Barème](1-3-ui-sessions-bareme.md), [2.4 UI Familles & Membres](2-4-ui-familles-membres.md), [3.2 UI Ouverture de Mois](3-2-ui-ouverture-mois.md), [4.4 UI Caisse](4-4-ui-caisse.md) |
+| **Absorbées** | 5.4 Shell → 1.3 (shell minimal + sélecteur de session), complété en 2.4/4.4 ; 5.5 State & Routing → conventions livrées dès 1.3, étendues par chaque tranche ; 5.6 Écrans métier → réparti dans 1.3/2.4/3.2/4.4. Documents conservés en tête de file avec bandeau « absorbée ». |
+| **Maintenues** | 5.3 Design System (juste avant 1.3, réduite : thème + composants partagés) ; 5.2 Identité (place libre, avant 4.4 de préférence) |
+| **Ordre** | 2.2 → 2.3 → **5.3 → 1.3** (premier APK utilisable) → **2.4** → 3.1 → 3.2 → 4.1 → 4.2 → 4.3 → **4.4** → 5.2 |
 
 ---
 
@@ -18,31 +31,33 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 
 **Légende** : ⬜ Non commencée · 🟡 En cours · ✅ Terminée (DoD vérifié) · ⛔ Bloquée (motif dans le journal)
 
-**Avancement global : 4 / 15 (27 %)**
+**Avancement global : 4 / 16 (25 %)**
 
 | ID | Tâche | Statut | Début | Fin | Commit(s) |
 |----|-------|--------|-------|-----|-----------|
 | 5.1 | Fondations : domaine + Drift/SQLite | ✅ | 17/12/2026 | 17/12/2026 | 1413788 |
 | 1.1 | Cycle de vie d'une session | ✅ | 17/12/2026 | 17/12/2026 | ebc91fb |
 | 1.2 | Barème versionné | ✅ | 17/12/2026 | 17/12/2026 | de2a2f5 |
-| 2.1 | Familles & Personnes | ✅ | 17/12/2026 | 17/12/2026 | d810a17, 220fb4d |
-| 2.2 | Mouvements de membres | ⬜ | — | — | — |
-| 2.3 | Reconduction des familles | ⬜ | — | — | — |
-| 3.1 | Ouverture de mois | ⬜ | — | — | — |
+| 2.1 | Familles & Personnes (moteur) | ✅ | 17/12/2026 | 17/12/2026 | d810a17, 220fb4d |
+| 2.2 | Mouvements de membres (moteur) | ⬜ | — | — | — |
+| 2.3 | Reconduction des familles (moteur) | ⬜ | — | — | — |
+| 5.3 | Design System (réduit) | ⬜ | — | — | — |
+| 1.3 | **UI Sessions & Barème** (1ʳᵉ app utilisable) | ⬜ | — | — | — |
+| 2.4 | **UI Familles & Membres** | ⬜ | — | — | — |
+| 3.1 | Ouverture de mois (moteur) | ⬜ | — | — | — |
+| 3.2 | **UI Ouverture de Mois** | ⬜ | — | — | — |
 | 4.1 | Encaissements (Versement & FIFO) | ⬜ | — | — | — |
 | 4.2 | Sorties de caisse | ⬜ | — | — | — |
 | 4.3 | Ajustements & remboursement cotisation | ⬜ | — | — | — |
+| 4.4 | **UI Caisse** | ⬜ | — | — | — |
 | 5.2 | Identité & accès local | ⬜ | — | — | — |
-| 5.3 | Design System | ⬜ | — | — | — |
-| 5.4 | Shell & sélecteur de session | ⬜ | — | — | — |
-| 5.5 | State & Routing | ⬜ | — | — | — |
-| 5.6 | Écrans métier | ⬜ | — | — | — |
 
 ### Journal d'avancement
 
 | Date | Tâche | Événement |
 |------|-------|-----------|
-| 17/12/2026 | 2.1 | ✅ terminée, commits d810a17 + 220fb4d — 149 tests verts, **0 ligne manquante** sur les fichiers 2.1 (service + dépôt + modèles). `FamilleService` : `creerPersonne` indépendante, `creerFamille` **atomique** (famille + adhésion session + membres, garde règle 10), renommages famille/personne journalisés champ par champ (règle 31), sortie jamais suppression (D19). Horloge **injectée** (`values/horloge.dart`, fourni hors domaine) — le test d'architecture tient. Gardes D10 (index partiel) et D19 (trigger) vérifiées sur SQLite réel. |
+| 17/12/2026 | Plan | 🔀 **Restructuration UI** (validée par le partenaire) : une feature = moteur + UI utilisable dans l'APK. Création de 1.3 / 2.4 / 3.2 / 4.4 (tranches UI par feature) ; 5.4, 5.5 et 5.6 sont absorbées (bandeaux en tête de leurs documents) ; 5.3 maintenue mais réduite, just avant 1.3. Ordre réel : 2.2 → 2.3 → 5.3 → 1.3 → 2.4 → 3.1 → 3.2 → 4.1 → 4.2 → 4.3 → 4.4 → 5.2. Premier APK arm64 (compteur, signature debug) livré le 17/12 — ne contenait que le moteur : l'origine de la décision. |
+| 17/12/2026 | 2.1 | ✅ terminée, commits d810a17 + 220fb4d — 149 tests verts, **0 ligne manquante** sur les fichiers 2.1 (service + dépôt + modèles). `FamilleService` : `creerPersonne` indépendante, `creerFamille` **atomique** (famille + adhésion session + membres, garde règle 10), renommages famille/personne journalisés champ par champ (règle 31), sortie jamais suppression (D19). Horloge **injectée** (`values/horloge.dart`, fourni hors domaine) — le test d'architecture tient. Gardes D10 (index partiel) et D19 (trigger) vérifiées sur SQLite réel. NB : tranche moteur seule ; l'écran correspondant est la tâche 2.4. |
 | 17/12/2026 | 1.2 | ✅ terminée, commit de2a2f5 — 107 tests verts, 100 % couverture barème. Passage de témoin atomique (`temoin`), correction sur place en brouillon (jamais de DELETE, D19), sémantique `date_fin` **inclusive** (dernier jour du mois couvert) cohérente avec `SessionMois.fin`. |
 | 17/12/2026 | 1.1 | ✅ terminée, commit ebc91fb — 79 tests verts ; couverture 100 % du cycle de vie (modèle, échéancier, service, dépôt). `cloturerSessionsEchues()` est déjà prête pour l'automate 3.1 ; trigger spécial `session_mois` : DELETE des mois toléré tant que la session est brouillon (régénération de l'échéancier), interdit dès la validation. |
 | 17/12/2026 | 5.1 | ✅ terminée, commit 1413788 — 50 tests verts (domaine + gardes base + réactivité streams + architecture). Réserves : DoD « Web/WASM » à confirmer au premier build web ; `daos/`/`repositories/` livrés par les tâches qui les consomment. |
@@ -60,22 +75,25 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 *Objectif métier : définir, valider et faire évoluer les périodes et les prix.*
 | Tâche | Document | Dépend de | Statut |
 |-------|----------|-----------|--------|
-| 1.1 — Cycle de vie d'une session | [1-1-cycle-vie-session.md](1-1-cycle-vie-session.md) | 5.1 | ✅ |
-| 1.2 — Barème versionné | [1-2-bareme-versionne.md](1-2-bareme-versionne.md) | 1.1 | ✅ |
+| 1.1 — Cycle de vie d'une session (moteur) | [1-1-cycle-vie-session.md](1-1-cycle-vie-session.md) | 5.1 | ✅ |
+| 1.2 — Barème versionné (moteur) | [1-2-bareme-versionne.md](1-2-bareme-versionne.md) | 1.1 | ✅ |
+| 1.3 — **UI Sessions & Barème** (1ʳᵉ app utilisable) | [1-3-ui-sessions-bareme.md](1-3-ui-sessions-bareme.md) | 5.3, 1.1, 1.2 | ⬜ |
 
 ## F2 — Familles & Membres (cotisation solidaire)
 *Objectif métier : qui cotise, quand ça compte, comment on change de session.*
 | Tâche | Document | Dépend de | Statut |
 |-------|----------|-----------|--------|
-| 2.1 — Familles & Personnes | [2-1-familles-personnes.md](2-1-familles-personnes.md) | 5.1, 1.1 | ✅ |
+| 2.1 — Familles & Personnes (moteur) | [2-1-familles-personnes.md](2-1-familles-personnes.md) | 5.1, 1.1 | ✅ |
 | 2.2 — Mouvements de membres (moteur d'effet) | [2-2-membres-mouvements.md](2-2-membres-mouvements.md) | 2.1 | ⬜ |
-| 2.3 — Reconduction des familles | [2-3-reconduction.md](2-3-reconduction.md) | 2.2, 1.1 | ⬜ |
+| 2.3 — Reconduction des familles (moteur) | [2-3-reconduction.md](2-3-reconduction.md) | 2.2, 1.1 | ⬜ |
+| 2.4 — **UI Familles & Membres** | [2-4-ui-familles-membres.md](2-4-ui-familles-membres.md) | 1.3, 2.2, 2.3 | ⬜ |
 
 ## F3 — Facturation mensuelle
 *Objectif métier : chaque 1er du mois, le dû de chaque famille naît, figé et définitif.*
 | Tâche | Document | Dépend de | Statut |
 |-------|----------|-----------|--------|
-| 3.1 — Ouverture de mois | [3-1-ouverture-mois.md](3-1-ouverture-mois.md) | 1.2, 2.2 | ⬜ |
+| 3.1 — Ouverture de mois (moteur) | [3-1-ouverture-mois.md](3-1-ouverture-mois.md) | 1.2, 2.2 | ⬜ |
+| 3.2 — **UI Ouverture de Mois & Facturation** | [3-2-ui-ouverture-mois.md](3-2-ui-ouverture-mois.md) | 3.1, 2.4 | ⬜ |
 
 ## F4 — Argent en caisse
 *Objectif métier : encaisser et laisser le système lettrer ; sortir uniquement sur demande ; régulariser sans réécrire.*
@@ -84,25 +102,26 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 | 4.1 — Encaissements (Versement & FIFO) | [4-1-inbound-money.md](4-1-inbound-money.md) | 3.1 | ⬜ |
 | 4.2 — Sorties de caisse (Decaissement, remboursement, contre-passation) | [4-2-outbound-money.md](4-2-outbound-money.md) | 4.1 | ⬜ |
 | 4.3 — Ajustements & remboursement de cotisation | [4-3-adjustment-engine.md](4-3-adjustment-engine.md) | 4.1, 4.2 | ⬜ |
+| 4.4 — **UI Caisse** (+ tableau de bord) | [4-4-ui-caisse.md](4-4-ui-caisse.md) | 4.1–4.3, 3.2 | ⬜ |
 
-## T5 — Transverse (technique : fondations, accès, UI)
+## T5 — Transverse (technique : fondations, accès, design system)
 *Ce ne sont pas des objectifs métier ; ils sont listés à la fin mais 5.1 s'exécute en premier.*
 | Tâche | Document | Dépend de | Statut |
 |-------|----------|-----------|--------|
 | 5.1 — Fondations : domaine + Drift/SQLite | [5-1-fondation-domaine-persistence.md](5-1-fondation-domaine-persistence.md) | — (**première à exécuter**) | ✅ |
 | 5.2 — Identité & accès local | [5-2-acces-local.md](5-2-acces-local.md) | 5.1 | ⬜ |
-| 5.3 — Design System | [5-3-design-system.md](5-3-design-system.md) | — (parallèle) | ⬜ |
-| 5.4 — Shell global & sélecteur de session | [5-4-shell-navigation.md](5-4-shell-navigation.md) | 5.3, 5.2 | ⬜ |
-| 5.5 — State & Routing (Riverpod/GoRouter) | [5-5-state-routing.md](5-5-state-routing.md) | 5.4 | ⬜ |
-| 5.6 — Écrans métier | [5-6-ecrans-metier.md](5-6-ecrans-metier.md) | 5.5, F1–F4 | ⬜ |
+| 5.3 — Design System (réduit : thème + composants) | [5-3-design-system.md](5-3-design-system.md) | — (**juste avant 1.3**) | ⬜ |
+| ~~5.4 — Shell global~~ | [5-4-shell-navigation.md](5-4-shell-navigation.md) | — | **absorbée par 1.3** |
+| ~~5.5 — State & Routing~~ | [5-5-state-routing.md](5-5-state-routing.md) | — | **absorbée (dès 1.3)** |
+| ~~5.6 — Écrans métier~~ | [5-6-ecrans-metier.md](5-6-ecrans-metier.md) | — | **répartie en 1.3/2.4/3.2/4.4** |
 
 ---
 
 ## Ordre d'exécution réel
 
 ```
-5.1 → F1 (1.1 → 1.2) → F2 (2.1 → 2.2 → 2.3) → F3 (3.1) → F4 (4.1 → 4.2 → 4.3)
-5.3 (parallèle dès le départ) → 5.2 → 5.4 → 5.5 → 5.6 (après F1–F4)
+5.1 → 1.1 → 1.2 → 2.1 → 2.2 → 2.3 → 5.3 → 1.3 (1ᵉʳ APK utilisable) → 2.4
+    → 3.1 → 3.2 → 4.1 → 4.2 → 4.3 → 4.4 → 5.2
 ```
 
 ---
@@ -129,7 +148,7 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 | 25–26 | Ajustement, remboursement de cotisation | 4.3 |
 | 27–29 | Résiliation famille | 2.2, 4.2 |
 | 30 | Soft delete généralisé | 5.1 |
-| 31 | Corrections (contre-passation / ajustement / JournalAudit) | 5.1, 4.2, 4.3 |
+| 31 | Corrections (contre-passation / ajustement / JournalAudit) | 5.1, 4.2, 4.3, 2.4 |
 
 ### Décisions (D1–D34)
 
