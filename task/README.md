@@ -18,11 +18,11 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 
 **Légende** : ⬜ Non commencée · 🟡 En cours · ✅ Terminée (DoD vérifié) · ⛔ Bloquée (motif dans le journal)
 
-**Avancement global : 0 / 15 (0 %)**
+**Avancement global : 1 / 15 (7 %)**
 
 | ID | Tâche | Statut | Début | Fin | Commit(s) |
 |----|-------|--------|-------|-----|-----------|
-| 5.1 | Fondations : domaine + Drift/SQLite | ⬜ | — | — | — |
+| 5.1 | Fondations : domaine + Drift/SQLite | ✅ | 17/12/2026 | 17/12/2026 | 1413788 |
 | 1.1 | Cycle de vie d'une session | ⬜ | — | — | — |
 | 1.2 | Barème versionné | ⬜ | — | — | — |
 | 2.1 | Familles & Personnes | ⬜ | — | — | — |
@@ -42,7 +42,8 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 
 | Date | Tâche | Événement |
 |------|-------|-----------|
-| — | — | _(ex : 17/12/2026 · 5.1 · 🟡 démarrée, commit abc1234)_ |
+| 17/12/2026 | 5.1 | ✅ terminée, commit 1413788 — 50 tests verts (domaine + gardes base + réactivité streams + architecture). Réserves : DoD « Web/WASM » à confirmer au premier build web ; `daos/`/`repositories/` livrés par les tâches qui les consomment. |
+| 17/12/2026 | 5.1 | Écarts documentés : versions épinglées à Flutter 3.38 (riverpod 2.6.1, go_router 14.8, drift 2.31) ; `lib/data/repositories/` sera créé par la première tâche qui en a besoin (1.1) ; mappers/streams dans `database.dart` (`ObligationDetail`, `TransactionEntry`) ; période d'effet **vide** (`finEffet == debutEffet`) admise pour représenter la règle 9 ; vue `obligation_detail` ajoutée (dû net calculé réactif). |
 
 ### Blocages en cours
 
@@ -85,7 +86,7 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 *Ce ne sont pas des objectifs métier ; ils sont listés à la fin mais 5.1 s'exécute en premier.*
 | Tâche | Document | Dépend de | Statut |
 |-------|----------|-----------|--------|
-| 5.1 — Fondations : domaine + Drift/SQLite | [5-1-fondation-domaine-persistence.md](5-1-fondation-domaine-persistence.md) | — (**première à exécuter**) | ⬜ |
+| 5.1 — Fondations : domaine + Drift/SQLite | [5-1-fondation-domaine-persistence.md](5-1-fondation-domaine-persistence.md) | — (**première à exécuter**) | ✅ |
 | 5.2 — Identité & accès local | [5-2-acces-local.md](5-2-acces-local.md) | 5.1 | ⬜ |
 | 5.3 — Design System | [5-3-design-system.md](5-3-design-system.md) | — (parallèle) | ⬜ |
 | 5.4 — Shell global & sélecteur de session | [5-4-shell-navigation.md](5-4-shell-navigation.md) | 5.3, 5.2 | ⬜ |
