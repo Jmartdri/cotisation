@@ -8,45 +8,89 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 
 ---
 
+## Suivi d'implémentation
+
+**Ce fichier est le tableau de bord d'avancement.** Règles de mise à jour :
+1. Une tâche passe `⬜ → 🟡` **dès la première commit** qui l'implémente (ajouter la date et le lien commit dans le journal).
+2. Une tâche passe `🟡 → ✅` **uniquement quand tous les critères d'acceptation (DoD) de son document sont vérifiés**, tests unitaires verts.
+3. Une tâche `✅` ne revient en arrière que si un test DoD est cassé (le mentionner dans le journal).
+4. Toute décision qui dévie du document (choix provisoire tranché autrement, etc.) est notée dans le journal **et** répercutée dans le document de la tâche.
+
+**Légende** : ⬜ Non commencée · 🟡 En cours · ✅ Terminée (DoD vérifié) · ⛔ Bloquée (motif dans le journal)
+
+**Avancement global : 0 / 15 (0 %)**
+
+| ID | Tâche | Statut | Début | Fin | Commit(s) |
+|----|-------|--------|-------|-----|-----------|
+| 5.1 | Fondations : domaine + Drift/SQLite | ⬜ | — | — | — |
+| 1.1 | Cycle de vie d'une session | ⬜ | — | — | — |
+| 1.2 | Barème versionné | ⬜ | — | — | — |
+| 2.1 | Familles & Personnes | ⬜ | — | — | — |
+| 2.2 | Mouvements de membres | ⬜ | — | — | — |
+| 2.3 | Reconduction des familles | ⬜ | — | — | — |
+| 3.1 | Ouverture de mois | ⬜ | — | — | — |
+| 4.1 | Encaissements (Versement & FIFO) | ⬜ | — | — | — |
+| 4.2 | Sorties de caisse | ⬜ | — | — | — |
+| 4.3 | Ajustements & remboursement cotisation | ⬜ | — | — | — |
+| 5.2 | Identité & accès local | ⬜ | — | — | — |
+| 5.3 | Design System | ⬜ | — | — | — |
+| 5.4 | Shell & sélecteur de session | ⬜ | — | — | — |
+| 5.5 | State & Routing | ⬜ | — | — | — |
+| 5.6 | Écrans métier | ⬜ | — | — | — |
+
+### Journal d'avancement
+
+| Date | Tâche | Événement |
+|------|-------|-----------|
+| — | — | _(ex : 17/12/2026 · 5.1 · 🟡 démarrée, commit abc1234)_ |
+
+### Blocages en cours
+
+| Date | Tâche | Blocage | Attend quoi ? |
+|------|-------|---------|---------------|
+| — | — | — | — |
+
+---
+
 ## F1 — Sessions & Périodes de cotisation
 *Objectif métier : définir, valider et faire évoluer les périodes et les prix.*
-| Tâche | Document | Dépend de |
-|-------|----------|-----------|
-| 1.1 — Cycle de vie d'une session | [1-1-cycle-vie-session.md](1-1-cycle-vie-session.md) | 5.1 |
-| 1.2 — Barème versionné | [1-2-bareme-versionne.md](1-2-bareme-versionne.md) | 1.1 |
+| Tâche | Document | Dépend de | Statut |
+|-------|----------|-----------|--------|
+| 1.1 — Cycle de vie d'une session | [1-1-cycle-vie-session.md](1-1-cycle-vie-session.md) | 5.1 | ⬜ |
+| 1.2 — Barème versionné | [1-2-bareme-versionne.md](1-2-bareme-versionne.md) | 1.1 | ⬜ |
 
 ## F2 — Familles & Membres (cotisation solidaire)
 *Objectif métier : qui cotise, quand ça compte, comment on change de session.*
-| Tâche | Document | Dépend de |
-|-------|----------|-----------|
-| 2.1 — Familles & Personnes | [2-1-familles-personnes.md](2-1-familles-personnes.md) | 5.1, 1.1 |
-| 2.2 — Mouvements de membres (moteur d'effet) | [2-2-membres-mouvements.md](2-2-membres-mouvements.md) | 2.1 |
-| 2.3 — Reconduction des familles | [2-3-reconduction.md](2-3-reconduction.md) | 2.2, 1.1 |
+| Tâche | Document | Dépend de | Statut |
+|-------|----------|-----------|--------|
+| 2.1 — Familles & Personnes | [2-1-familles-personnes.md](2-1-familles-personnes.md) | 5.1, 1.1 | ⬜ |
+| 2.2 — Mouvements de membres (moteur d'effet) | [2-2-membres-mouvements.md](2-2-membres-mouvements.md) | 2.1 | ⬜ |
+| 2.3 — Reconduction des familles | [2-3-reconduction.md](2-3-reconduction.md) | 2.2, 1.1 | ⬜ |
 
 ## F3 — Facturation mensuelle
 *Objectif métier : chaque 1er du mois, le dû de chaque famille naît, figé et définitif.*
-| Tâche | Document | Dépend de |
-|-------|----------|-----------|
-| 3.1 — Ouverture de mois | [3-1-ouverture-mois.md](3-1-ouverture-mois.md) | 1.2, 2.2 |
+| Tâche | Document | Dépend de | Statut |
+|-------|----------|-----------|--------|
+| 3.1 — Ouverture de mois | [3-1-ouverture-mois.md](3-1-ouverture-mois.md) | 1.2, 2.2 | ⬜ |
 
 ## F4 — Argent en caisse
 *Objectif métier : encaisser et laisser le système lettrer ; sortir uniquement sur demande ; régulariser sans réécrire.*
-| Tâche | Document | Dépend de |
-|-------|----------|-----------|
-| 4.1 — Encaissements (Versement & FIFO) | [4-1-inbound-money.md](4-1-inbound-money.md) | 3.1 |
-| 4.2 — Sorties de caisse (Decaissement, remboursement, contre-passation) | [4-2-outbound-money.md](4-2-outbound-money.md) | 4.1 |
-| 4.3 — Ajustements & remboursement de cotisation | [4-3-adjustment-engine.md](4-3-adjustment-engine.md) | 4.1, 4.2 |
+| Tâche | Document | Dépend de | Statut |
+|-------|----------|-----------|--------|
+| 4.1 — Encaissements (Versement & FIFO) | [4-1-inbound-money.md](4-1-inbound-money.md) | 3.1 | ⬜ |
+| 4.2 — Sorties de caisse (Decaissement, remboursement, contre-passation) | [4-2-outbound-money.md](4-2-outbound-money.md) | 4.1 | ⬜ |
+| 4.3 — Ajustements & remboursement de cotisation | [4-3-adjustment-engine.md](4-3-adjustment-engine.md) | 4.1, 4.2 | ⬜ |
 
 ## T5 — Transverse (technique : fondations, accès, UI)
 *Ce ne sont pas des objectifs métier ; ils sont listés à la fin mais 5.1 s'exécute en premier.*
-| Tâche | Document | Dépend de |
-|-------|----------|-----------|
-| 5.1 — Fondations : domaine + Drift/SQLite | [5-1-fondation-domaine-persistence.md](5-1-fondation-domaine-persistence.md) | — (**première à exécuter**) |
-| 5.2 — Identité & accès local | [5-2-acces-local.md](5-2-acces-local.md) | 5.1 |
-| 5.3 — Design System | [5-3-design-system.md](5-3-design-system.md) | — (parallèle) |
-| 5.4 — Shell global & sélecteur de session | [5-4-shell-navigation.md](5-4-shell-navigation.md) | 5.3, 5.2 |
-| 5.5 — State & Routing (Riverpod/GoRouter) | [5-5-state-routing.md](5-5-state-routing.md) | 5.4 |
-| 5.6 — Écrans métier | [5-6-ecrans-metier.md](5-6-ecrans-metier.md) | 5.5, F1–F4 |
+| Tâche | Document | Dépend de | Statut |
+|-------|----------|-----------|--------|
+| 5.1 — Fondations : domaine + Drift/SQLite | [5-1-fondation-domaine-persistence.md](5-1-fondation-domaine-persistence.md) | — (**première à exécuter**) | ⬜ |
+| 5.2 — Identité & accès local | [5-2-acces-local.md](5-2-acces-local.md) | 5.1 | ⬜ |
+| 5.3 — Design System | [5-3-design-system.md](5-3-design-system.md) | — (parallèle) | ⬜ |
+| 5.4 — Shell global & sélecteur de session | [5-4-shell-navigation.md](5-4-shell-navigation.md) | 5.3, 5.2 | ⬜ |
+| 5.5 — State & Routing (Riverpod/GoRouter) | [5-5-state-routing.md](5-5-state-routing.md) | 5.4 | ⬜ |
+| 5.6 — Écrans métier | [5-6-ecrans-metier.md](5-6-ecrans-metier.md) | 5.5, F1–F4 | ⬜ |
 
 ---
 
@@ -110,25 +154,25 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 
 ### Points ouverts & conflits (§7) — politique appliquée
 
-| # | Traitement dans les tâches |
-|---|---------------------------|
-| C1 | `remplaceId` provisoire (a), isolé dans une migration (5.1) |
-| C2 | Stratégie injectable, option (b) par défaut, sans verrouiller le code (4.3) |
-| O1 | Option (a) provisoire (session active), marqué `// O1 pending` (4.2) |
-| O2 | Option (a) provisoire (toujours mois suivant), helper central (5.1, 2.2) |
-| O3 | **Non implémenté** — erreur explicite, rien n'est inventé (2.2) |
-| O4 | Statut `planifiee` provisoire, bascule par l'automate (2.3, 3.1) |
-| O5 | Partiellement traité : `encaissePar`/`traitePar` = référence Utilisateur (5.2) |
-| O6 | Ajustement à la hausse refusé, défaut règle 25 (4.3) |
-| O7 | Transaction atomique sans FIFO entre (1) et (2), test dédiée (4.3) |
+| # | Traitement dans les tâches | Statut décision |
+|---|---------------------------|-----------------|
+| C1 | `remplaceId` provisoire (a), isolé dans une migration (5.1) | ⏳ provisoire |
+| C2 | Stratégie injectable, option (b) par défaut, sans verrouiller le code (4.3) | ⏳ à trancher |
+| O1 | Option (a) provisoire (session active), marqué `// O1 pending` (4.2) | ⏳ provisoire |
+| O2 | Option (a) provisoire (toujours mois suivant), helper central (5.1, 2.2) | ⏳ provisoire |
+| O3 | **Non implémenté** — erreur explicite, rien n'est inventé (2.2) | ⏳ à trancher |
+| O4 | Statut `planifiee` provisoire, bascule par l'automate (2.3, 3.1) | ⏳ provisoire |
+| O5 | Partiellement traité : `encaissePar`/`traitePar` = référence Utilisateur (5.2) | ⏳ partiel |
+| O6 | Ajustement à la hausse refusé, défaut règle 25 (4.3) | ⏳ provisoire |
+| O7 | Transaction atomique sans FIFO entre (1) et (2), test dédiée (4.3) | ⏳ provisoire |
 
-> **Règle d'or** : aucune tâche n'invente de comportement sur un point ouvert. Tout choix provisoire est marqué en code (`// O4 pending`, etc.) et centralisé pour changer sans refactoriser.
+> **Règle d'or** : aucune tâche n'invente de comportement sur un point ouvert. Tout choix provisoire est marqué en code (`// O4 pending`, etc.) et centralisé pour changer sans refactoriser. Quand un point est tranché : passer sa ligne à `✅ tranché (option X, date)`, mettre à jour la/les tâche(s) concernée(s) et logger dans le journal d'avancement.
 
 ### Exemples de référence — tests d'acceptation obligatoires
 
-| Exemple README | Testé dans |
-|----------------|-----------|
-| §4.9 Contre-passation refusée (D29) | 4.2 (DoD) |
-| §5.1 Famille Rakoto | 3.1 + 4.1 (DoD) |
-| §5.2 Transfert F→G | 2.2 (DoD) |
-| §5.3 Remboursement partiel de cotisation | 4.3 (DoD) |
+| Exemple README | Testé dans | Test écrit ? |
+|----------------|-----------|--------------|
+| §4.9 Contre-passation refusée (D29) | 4.2 (DoD) | ⬜ |
+| §5.1 Famille Rakoto | 3.1 + 4.1 (DoD) | ⬜ |
+| §5.2 Transfert F→G | 2.2 (DoD) | ⬜ |
+| §5.3 Remboursement partiel de cotisation | 4.3 (DoD) | ⬜ |
