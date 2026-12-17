@@ -25,7 +25,7 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 | 5.1 | Fondations : domaine + Drift/SQLite | ✅ | 17/12/2026 | 17/12/2026 | 1413788 |
 | 1.1 | Cycle de vie d'une session | ✅ | 17/12/2026 | 17/12/2026 | ebc91fb |
 | 1.2 | Barème versionné | ✅ | 17/12/2026 | 17/12/2026 | de2a2f5 |
-| 2.1 | Familles & Personnes | ✅ | 17/12/2026 | 17/12/2026 | d810a17 |
+| 2.1 | Familles & Personnes | ✅ | 17/12/2026 | 17/12/2026 | d810a17, 220fb4d |
 | 2.2 | Mouvements de membres | ⬜ | — | — | — |
 | 2.3 | Reconduction des familles | ⬜ | — | — | — |
 | 3.1 | Ouverture de mois | ⬜ | — | — | — |
@@ -42,7 +42,7 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 
 | Date | Tâche | Événement |
 |------|-------|-----------|
-| 17/12/2026 | 2.1 | ✅ terminée, commit d810a17 — 144 tests verts, 100 % couverture annuaire (service + dépôt + modèles). `FamilleService` : `creerPersonne` indépendante, `creerFamille` **atomique** (famille + adhésion session + membres, garde règle 10), renommage journalisé (règle 31), sortie jamais suppression (D19). Horloge **injectée** (`values/horloge.dart`, fourni hors domaine) — le test d'architecture tient. Gardes D10 (index partiel) et D19 (trigger) vérifiées sur SQLite réel. |
+| 17/12/2026 | 2.1 | ✅ terminée, commits d810a17 + 220fb4d — 149 tests verts, **0 ligne manquante** sur les fichiers 2.1 (service + dépôt + modèles). `FamilleService` : `creerPersonne` indépendante, `creerFamille` **atomique** (famille + adhésion session + membres, garde règle 10), renommages famille/personne journalisés champ par champ (règle 31), sortie jamais suppression (D19). Horloge **injectée** (`values/horloge.dart`, fourni hors domaine) — le test d'architecture tient. Gardes D10 (index partiel) et D19 (trigger) vérifiées sur SQLite réel. |
 | 17/12/2026 | 1.2 | ✅ terminée, commit de2a2f5 — 107 tests verts, 100 % couverture barème. Passage de témoin atomique (`temoin`), correction sur place en brouillon (jamais de DELETE, D19), sémantique `date_fin` **inclusive** (dernier jour du mois couvert) cohérente avec `SessionMois.fin`. |
 | 17/12/2026 | 1.1 | ✅ terminée, commit ebc91fb — 79 tests verts ; couverture 100 % du cycle de vie (modèle, échéancier, service, dépôt). `cloturerSessionsEchues()` est déjà prête pour l'automate 3.1 ; trigger spécial `session_mois` : DELETE des mois toléré tant que la session est brouillon (régénération de l'échéancier), interdit dès la validation. |
 | 17/12/2026 | 5.1 | ✅ terminée, commit 1413788 — 50 tests verts (domaine + gardes base + réactivité streams + architecture). Réserves : DoD « Web/WASM » à confirmer au premier build web ; `daos/`/`repositories/` livrés par les tâches qui les consomment. |
