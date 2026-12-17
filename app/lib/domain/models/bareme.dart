@@ -70,4 +70,13 @@ class Bareme {
       actif: false,
     );
   }
+
+  Bareme copyWith({int? id, Montant? montant, DateTime? dateDebut}) => Bareme(
+    id: id ?? this.id,
+    sessionId: sessionId,
+    montant: montant ?? this.montant,
+    dateDebut: dateDebut ?? this.dateDebut,
+    dateFin: dateFin,
+    actif: actif,
+  );
 }
