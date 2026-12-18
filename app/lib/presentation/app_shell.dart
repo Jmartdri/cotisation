@@ -8,6 +8,22 @@ import '../core/widgets/empty_state.dart';
 import 'active_session_provider.dart';
 import 'session_switcher.dart';
 
+/// Destinations de la barre du bas : la barre est la navigation principale.
+enum _Destination {
+  sessions('/', Icons.groups, AppTexts.sessions),
+  mois('/mois', Icons.event_available, AppTexts.moisEnRetard);
+
+  const _Destination(this.route, this.icone, this.libelle);
+  final String route;
+  final IconData icone;
+  final String libelle;
+}
+
+int _destinationActive(String chemin) {
+  if (chemin.startsWith('/mois')) return 1;
+  return 0;
+}
+
 /// Shell racine : un seul Scaffold, AppBar titre de route, sélecteur de
 /// session jamais masqué par le scroll (DoD 1.3), contenu = slot GoRouter.
 class AppShell extends ConsumerWidget {
@@ -19,8 +35,20 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sessions = ref.watch(sessionsProvider).value;
+    final chemin = GoRouterState.of(context).uri.path;
     return Scaffold(
       appBar: AppBar(title: Text(titre), automaticallyImplyLeading: false),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _destinationActive(chemin),
+        onDestinationSelected: (i) {
+          final cible = _Destination.values[i].route;
+          if (_destinationActive(chemin) != i) context.go(cible);
+        },
+        destinations: [
+          for (final d in _Destination.values)
+            NavigationDestination(icon: Icon(d.icone), label: d.libelle),
+        ],
+      ),
       body: Column(
         children: [
           const SessionSwitcher(),

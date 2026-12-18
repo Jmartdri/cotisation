@@ -160,6 +160,32 @@ class SessionRepositoryImpl implements SessionRepository {
   }
 
   @override
+  Stream<List<SessionMois>> watchMoisEnRetard() {
+    final q =
+        _db.select(_db.sessionMois).join([
+            innerJoin(
+              _db.sessions,
+              _db.sessions.id.equalsExp(_db.sessionMois.sessionId),
+            ),
+          ])
+          ..where(
+            _db.sessions.statut.equalsValue(StatutSession.active) &
+                _db.sessionMois.statut.equalsValue(StatutSessionMois.aVenir) &
+                _db.sessionMois.debut.isSmallerOrEqualValue(_aujourdhui()),
+          )
+          ..orderBy([OrderingTerm.asc(_db.sessionMois.debut)]);
+    return q.watch().map(
+      (rows) =>
+          rows.map((r) => _moisToDomain(r.readTable(_db.sessionMois))).toList(),
+    );
+  }
+
+  static DateTime _aujourdhui() {
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day);
+  }
+
+  @override
   Future<List<Session>> tout() async {
     final q = _db.select(_db.sessions)
       ..orderBy([(t) => OrderingTerm.asc(t.dateDebut)]);

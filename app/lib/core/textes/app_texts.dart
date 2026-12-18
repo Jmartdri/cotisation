@@ -70,6 +70,13 @@ abstract final class AppTexts {
   static String finDeSession(DateTime d) =>
       'Fin de session : ${d.day}/${d.month}/${d.year}';
   static String nbMois(int n) => '$n mois';
+
+  static String moisEnRetardUn(DateTime debut) =>
+      "Le mois de ${moisCourt[debut.month - 1]} ${debut.year} attend son ouverture.";
+  static String moisEnRetardPlusieurs(int n) =>
+      '$n mois attendent leur ouverture (rattrapage).';
+  static String duMoisPour(int familleId) => 'Due du mois — famille $familleId';
+  static String totalDuMoisTotal(String total) => 'Total du mois : $total';
   static String periodeSession(String debut, String fin, int n) =>
       '$debut → $fin · $n mois';
 
@@ -106,6 +113,30 @@ abstract final class AppTexts {
   static const String erreurDateHorsSession =
       'La date doit être dans la session.';
   static const String erreurPremierDeMois = 'La date doit être le 1er du mois.';
+
+  // Ouverture de mois & facturation (F3, tâche 3.2)
+  static const String moisEnRetard = "Mois en attente d'ouverture";
+  static const String moisEnRetardAucun =
+      'Aucun mois en attente : tout est à jour.';
+  static const String ouvrirLeMois = 'Ouvrir le mois';
+  static const String ouvertureEnCours = 'Ouverture en cours…';
+  static const String confirmationOuverture = 'Confirmer l\'ouverture';
+  static const String ouvrirMoisConfirmation =
+      r'Ouvrir $mois ? Le dû de chaque famille sera créé et figé : '
+      'effectif au 1er × barème en vigueur. Cette opération est définitive.';
+  static const String ouvertureResume =
+      "\$familles famille(s) facturiée(s) dès l'ouverture.";
+  static const String ouvertureTerminee = 'Ouverture terminée.';
+  static const String moisAucuneObligation =
+      'Aucune due ce mois : aucune famille ne compte au 1er.';
+  static const String totalDuMois = 'Total du mois';
+  static const String moisDetail = 'Détail du mois';
+  static String nbTetes(int n) => '$n tete(s)';
+  static const String obligationAnnulee = 'Annulée';
+  static const String obligationEnAttente = 'En attente';
+  static const String obligationPartielle = 'Partielle';
+  static const String obligationSoldee = 'Soldée';
+  static const String moisEnRetardTitre = 'Mois à ouvrir';
 }
 
 /// Miroir UI des statuts de session (couche présentation, pas d'import

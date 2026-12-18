@@ -29,6 +29,10 @@ abstract interface class SessionRepository {
 
   Future<List<Session>> tout();
 
+  /// Mois **non ouverts** des sessions actives dont le 1er est atteint :
+  /// la file d'attente que l'écran « Ouvrir le mois » présente (3.2).
+  Stream<List<SessionMois>> watchMoisEnRetard();
+
   /// Flux réactif de toutes les sessions (début croissant).
   Stream<List<Session>> watchTout();
 }

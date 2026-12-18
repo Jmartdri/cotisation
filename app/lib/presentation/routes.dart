@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 
 import '../core/textes/app_texts.dart';
 import 'app_shell.dart';
+import 'famille_obligations_page.dart';
+import 'ouvrir_mois_page.dart';
 import 'pages/bareme_page.dart';
 import 'pages/echeancier_page.dart';
 import 'pages/session_form_page.dart';
@@ -33,6 +35,27 @@ final goRouterProvider = Provider<GoRouter>(
             path: '/bareme',
             pageBuilder: (_, _) => const NoTransitionPage(child: BaremePage()),
           ),
+          GoRoute(
+            path: '/mois',
+            pageBuilder: (_, _) =>
+                const NoTransitionPage(child: OuvrirMoisPage()),
+          ),
+          GoRoute(
+            path: '/mois/:id',
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: MoisDetailPage(
+                sessionMoisId: int.parse(state.pathParameters['id']!),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/familles/:id/obligations',
+            pageBuilder: (context, state) => NoTransitionPage(
+              child: FamilleObligationsPage(
+                familleId: int.parse(state.pathParameters['id']!),
+              ),
+            ),
+          ),
         ],
       ),
       GoRoute(
@@ -51,5 +74,8 @@ final goRouterProvider = Provider<GoRouter>(
 String _titre(String chemin) => switch (chemin) {
   '/echeancier' => AppTexts.echeancier,
   '/bareme' => AppTexts.bareme,
+  '/mois' => AppTexts.moisEnRetard,
+  _ when chemin.startsWith('/mois/') => AppTexts.moisDetail,
+  _ when chemin.contains('/obligations') => AppTexts.mois,
   _ => AppTexts.sessions,
 };

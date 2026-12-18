@@ -470,6 +470,54 @@ class AppDatabase extends _$AppDatabase {
       );
 
   /// Timeline des entrÃ©es/sorties d'une famille, date dÃ©croissante.
+  /// Due du mois par famille (obligations non annulées) avec le nom de la
+  /// famille — l'écran de détail du mois (3.2).
+  Stream<List<ObligationFamille>> watchObligationsDuMois(int sessionMoisId) =>
+      customSelect(
+        '''
+        SELECT o.*, sm.debut AS mois_debut, ac.famille_id AS famille_id,
+               f.nom AS famille_nom,
+               COALESCE(a.total, 0) AS total_ajustements
+        FROM obligation_mensuelles o
+        JOIN session_mois sm ON sm.id = o.session_mois_id
+        JOIN adhesion_cotisations ac ON ac.id = o.adhesion_cotisation_id
+        JOIN familles f ON f.id = ac.famille_id
+        LEFT JOIN (
+          SELECT obligation_id, SUM(montant) AS total
+          FROM ajustements_obligations WHERE statut = 'valide'
+          GROUP BY obligation_id
+        ) a ON a.obligation_id = o.id
+        WHERE o.session_mois_id = ? AND o.statut <> 'annulee'
+        ORDER BY f.nom ASC
+        ''',
+        variables: [Variable<int>(sessionMoisId)],
+        readsFrom: {obligationMensuelles, familles, ajustementsObligations},
+      ).watch().map((rows) => rows.map(ObligationFamille.fromRow).toList());
+
+  /// Due du mois par famille, mois récents d'abord (drill-down famille, 3.2).
+  Stream<List<ObligationFamille>> watchObligationsByFamilleAvecNom(
+    int familleId,
+  ) => customSelect(
+    '''
+        SELECT o.*, sm.debut AS mois_debut, ac.famille_id AS famille_id,
+               f.nom AS famille_nom,
+               COALESCE(a.total, 0) AS total_ajustements
+        FROM obligation_mensuelles o
+        JOIN session_mois sm ON sm.id = o.session_mois_id
+        JOIN adhesion_cotisations ac ON ac.id = o.adhesion_cotisation_id
+        JOIN familles f ON f.id = ac.famille_id
+        LEFT JOIN (
+          SELECT obligation_id, SUM(montant) AS total
+          FROM ajustements_obligations WHERE statut = 'valide'
+          GROUP BY obligation_id
+        ) a ON a.obligation_id = o.id
+        WHERE ac.famille_id = ? AND o.statut <> 'annulee'
+        ORDER BY sm.debut DESC
+        ''',
+    variables: [Variable<int>(familleId)],
+    readsFrom: {obligationMensuelles, familles, ajustementsObligations},
+  ).watch().map((rows) => rows.map(ObligationFamille.fromRow).toList());
+
   Stream<List<TransactionEntry>> watchTransactionsByFamille(int familleId) =>
       customSelect(
         'SELECT * FROM transactions_famille WHERE famille_id = ? ORDER BY date DESC, id DESC',
@@ -496,6 +544,25 @@ class AppDatabase extends _$AppDatabase {
 }
 
 /// Ligne de la vue `obligation_detail` (obligation + dÃ» net calculÃ©).
+/// Due du mois avec le nom de sa famille (écran détail du mois, 3.2).
+class ObligationFamille {
+  const ObligationFamille({
+    required this.detail,
+    required this.familleId,
+    required this.familleNom,
+  });
+
+  final ObligationDetail detail;
+  final int familleId;
+  final String familleNom;
+
+  factory ObligationFamille.fromRow(QueryRow row) => ObligationFamille(
+    detail: ObligationDetail.fromRow(row),
+    familleId: row.read<int>('famille_id'),
+    familleNom: row.read<String>('famille_nom'),
+  );
+}
+
 class ObligationDetail {
   const ObligationDetail({required this.obligation, required this.moisDebut});
 

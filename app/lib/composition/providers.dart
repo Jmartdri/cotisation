@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/datasources/database.dart';
 import '../data/repositories/bareme_repository_impl.dart';
 import '../data/repositories/famille_repository_impl.dart';
+import '../data/repositories/obligation_repository_impl.dart';
 import '../data/repositories/session_repository_impl.dart';
 import '../domain/services/bareme_service.dart';
 import '../domain/services/famille_service.dart';
+import '../domain/services/ouverture_mois_service.dart';
 import '../domain/services/session_service.dart';
 import '../domain/values/horloge.dart';
 
@@ -32,6 +34,10 @@ final familleRepositoryProvider = Provider(
   (ref) => FamilleRepositoryImpl(ref.watch(databaseProvider)),
 );
 
+final obligationRepositoryProvider = Provider(
+  (ref) => ObligationRepositoryImpl(ref.watch(databaseProvider)),
+);
+
 final sessionServiceProvider = Provider(
   (ref) => SessionService(ref.watch(sessionRepositoryProvider)),
 );
@@ -47,6 +53,17 @@ final familleServiceProvider = Provider(
   (ref) => FamilleService(
     ref.watch(sessionRepositoryProvider),
     ref.watch(familleRepositoryProvider),
+    horloge: ref.watch(horlogeProvider),
+  ),
+);
+
+/// Automate d'ouverture de mois (3.1) — un seul exemplaire pour l'app.
+final ouvertureMoisServiceProvider = Provider(
+  (ref) => OuvertureMoisService(
+    sessions: ref.watch(sessionRepositoryProvider),
+    familles: ref.watch(familleRepositoryProvider),
+    baremes: ref.watch(baremeRepositoryProvider),
+    obligations: ref.watch(obligationRepositoryProvider),
     horloge: ref.watch(horlogeProvider),
   ),
 );

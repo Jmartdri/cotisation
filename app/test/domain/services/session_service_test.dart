@@ -74,6 +74,9 @@ class FakeSessionRepository implements SessionRepository {
   Stream<List<Session>> watchTout() => Stream.value(sessions.values.toList());
 
   @override
+  Stream<List<SessionMois>> watchMoisEnRetard() => Stream.value(const []);
+
+  @override
   Future<void> majMois(SessionMois mois) async {
     final liste = echeanciers[mois.sessionId] ??= [];
     liste.removeWhere((m) => m.id == mois.id);
