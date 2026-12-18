@@ -35,4 +35,9 @@ class ResultatOuverture {
   final List<ObligationCreee> obligations;
 
   bool get rienAFaire => moisOuverts.isEmpty;
+
+  /// moisOuverts mais aucune tête à facturer (pas de famille, ou familles
+  /// admises trop récemment pour compter ce mois). Distinguer de rienAFaire
+  /// évite d'afficher « tout est à jour » quand le mois vient de s'ouvrir.
+  bool get moisVides => moisOuverts.isNotEmpty && obligations.isEmpty;
 }

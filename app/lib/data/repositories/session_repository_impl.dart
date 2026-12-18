@@ -3,14 +3,21 @@ import 'package:drift/drift.dart';
 import '../../domain/models/session.dart';
 import '../../domain/models/session_mois.dart';
 import '../../domain/repositories/session_repository.dart';
+import '../../domain/values/horloge.dart';
 import '../../domain/values/statuts.dart';
 // `SessionMois` désigne la TABLE drift ; l'entité domaine est seule visible ici.
 import '../datasources/database.dart' hide SessionMois;
 
 class SessionRepositoryImpl implements SessionRepository {
-  SessionRepositoryImpl(this._db);
+  SessionRepositoryImpl(this._db, {Horloge? horloge})
+    : _horloge = horloge ?? DateTime.now;
 
   final AppDatabase _db;
+
+  /// Horloge injectée : la liste des mois « en attente » doit se juger à la
+  /// même date que l'automate (jamais l'heure système en dur), sinon la carte
+  /// « en attente » contredit l'état réellement facturé.
+  final Horloge _horloge;
 
   @override
   Future<int> inserer(Session session) =>
@@ -180,8 +187,8 @@ class SessionRepositoryImpl implements SessionRepository {
     );
   }
 
-  static DateTime _aujourdhui() {
-    final n = DateTime.now();
+  DateTime _aujourdhui() {
+    final n = _horloge();
     return DateTime(n.year, n.month, n.day);
   }
 

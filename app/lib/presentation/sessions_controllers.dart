@@ -78,17 +78,24 @@ Future<Bareme> definirBaremeCommand(
   required int sessionId,
   required int montant,
   required DateTime dateDebut,
+  required bool sessionBrouillon,
 }) {
   final service = ref.read(baremeServiceProvider);
   final valeur = Montant.positif(montant);
-  // Session brouillon → correction sur place ; session active → historique.
-  // Le service lève une erreur explicite sinon ; on choisit l'entrée selon
-  // le statut connu de la session.
-  return service.definirBaremeBrouillon(
-    sessionId,
-    montant: valeur,
-    dateDebut: dateDebut,
-  );
+  // La voie dépend du statut de la session : brouillon → correction sur place ;
+  // active → passage de témoin (historique, D9). Choisir la mauvaise voie
+  // lèverait une IllegalTransitionError que l'écran ne saurait expliquer.
+  return sessionBrouillon
+      ? service.definirBaremeBrouillon(
+          sessionId,
+          montant: valeur,
+          dateDebut: dateDebut,
+        )
+      : service.changerMontant(
+          sessionId,
+          montant: valeur,
+          dateDebut: dateDebut,
+        );
 }
 
 Future<Bareme> changerBaremeCommand(

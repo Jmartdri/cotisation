@@ -6,20 +6,19 @@ import '../core/format/app_formats.dart';
 import '../core/textes/app_texts.dart';
 import '../core/theme/app_dims.dart';
 import '../core/widgets/amount_text.dart';
-import '../core/widgets/app_button.dart';
 import '../core/widgets/empty_state.dart';
 import '../core/widgets/section_card.dart';
 import '../core/widgets/status_chip.dart';
-import '../domain/models/session_mois.dart';
-import '../domain/services/ouverture_mois_service.dart';
 import '../domain/values/statuts.dart';
 import 'active_session_provider.dart';
 import 'ouverture_mois_controllers.dart';
 import 'sessions_controllers.dart' show echeancierProvider;
 import 'ui_mapper.dart';
 
-/// Carte « Mois en attente d'ouverture » (3.2) : l'action appelle l'automate
-/// 3.1 — confirmation, puis résumé de ce qui a été ouvert et facturé.
+/// Carte « Mois en attente d'ouverture » (3.2) : **pur état**, jamais un bouton.
+/// L'automate tourne au démarrage et à chaque changement de session (rattrape
+/// les 1ers passés). Si un mois reste ici, c'est qu'aucun barème ne le couvre :
+/// on l'explique et on renvoie vers Barème, au lieu de proposer un clic.
 class OuvrirMoisCard extends ConsumerWidget {
   const OuvrirMoisCard({super.key});
 
@@ -51,64 +50,16 @@ class OuvrirMoisCard extends ConsumerWidget {
                     : AppTexts.moisEnRetardPlusieurs(mois.length),
               ),
               const SizedBox(height: AppSpacing.s),
-              AppButton(
-                label: AppTexts.ouvrirLeMois,
-                variante: VarianteButton.primaire,
-                onPressed: () async {
-                  final confirme = await _confirmer(context, prochain);
-                  if (!confirme || !context.mounted) return;
-                  await _ouvrir(context, ref);
-                },
-              ),
+              const Text(AppTexts.moisEnAttenteBareme),
             ],
           ),
         );
       },
     );
   }
-
-  Future<bool> _confirmer(BuildContext context, SessionMois mois) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(AppTexts.confirmationOuverture),
-        content: Text(
-          AppTexts.ouvrirMoisConfirmation.replaceAll(
-            '\$mois',
-            AppFormats.mois(mois.debut),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(AppTexts.annuler),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(AppTexts.ouvrirLeMois),
-          ),
-        ],
-      ),
-    );
-    return ok ?? false;
-  }
-
-  Future<void> _ouvrir(BuildContext context, WidgetRef ref) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final resultat = await ouvrirMoisCommand(ref);
-    messenger.showSnackBar(SnackBar(content: Text(resumeOuverture(resultat))));
-  }
 }
 
-/// Résumé de l'ouverture : familles facturées (écran, pas le moteur).
-String resumeOuverture(ResultatOuverture r) {
-  if (r.rienAFaire) return AppTexts.moisEnRetardAucun;
-  final familles = r.obligations.map((o) => o.familleId).toSet().length;
-  return '${AppTexts.ouvertureTerminee} '
-      '${AppTexts.ouvertureResume.replaceAll("\$familles", '$familles')}';
-}
-
-/// Page « Ouvrir le mois » : la carte d'attente + les mois ouverts récents,
+/// Page « Mois » : l'état d'attente (automatique) + les mois ouverts récents,
 /// chacun menant à son détail (3.2).
 class OuvrirMoisPage extends ConsumerWidget {
   const OuvrirMoisPage({super.key});
@@ -134,14 +85,14 @@ class OuvrirMoisPage extends ConsumerWidget {
             if (ouverts.isEmpty) {
               return const Padding(
                 padding: EdgeInsets.all(AppSpacing.l),
-                child: Text(AppTexts.moisAucuneObligation),
+                child: Text(AppTexts.moisAucunOuvert),
               );
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  AppTexts.moisDetail,
+                  AppTexts.moisOuvertsTitre,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: AppSpacing.s),

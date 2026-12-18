@@ -19,9 +19,11 @@ String libelleMois(SessionMois mois, int total) {
 }
 
 /// Erreurs typées du domaine → message affichable (SnackBar, jamais d'écran
-/// rouge).
+/// rouge). Chaque `DomainError` porte déjà un message précis écrit par le
+/// domaine : on l'affiche tel quel plutôt que de plaquer un libellé générique
+/// qui ment sur la cause (ex : un refus de date montré comme « montant invalide »).
 String messageErreur(Object erreur) => switch (erreur) {
   OverlapError() => AppTexts.erreurChevauchement,
-  ValidationError() => AppTexts.erreurMontantInvalide,
+  DomainError() => erreur.message,
   _ => AppTexts.erreurGenerique,
 };

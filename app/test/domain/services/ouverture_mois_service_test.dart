@@ -213,14 +213,33 @@ void main() {
     expect(r.moisOuverts, hasLength(1));
   });
 
-  test('bareme absent -> echec explicite, mois non ouvert', () async {
-    baremes.lignes.clear();
-    await expectLater(
-      service(DateTime(2026, 10, 1)).openMonth(),
-      throwsA(isA<StateError>()),
-    );
-    expect(familles.moisOuverts, isEmpty);
-  });
+  test(
+    'session brouillon : ses mois ne s ouvrent jamais (draft non facture)',
+    () async {
+      // Un mois est genere des la creation de la session, mais il ne devient
+      // facturables qu'a la validation. Tant que la session est brouillon,
+      // l automate la saute : aucun mois ouvert, aucune obligation.
+      sessions.sessions[1] = seance.copyWith(statut: StatutSession.brouillon);
+      final r = await service(DateTime(2026, 12, 1)).openMonth();
+      expect(r.rienAFaire, isTrue);
+      expect(familles.moisOuverts, isEmpty);
+      expect(r.obligations, isEmpty);
+    },
+  );
+
+  test(
+    'bareme absent -> mois non ouvert, aucune obligation (jamais de mois a 0)',
+    () async {
+      baremes.lignes.clear();
+      final r = await service(DateTime(2026, 10, 1)).openMonth();
+      // L'automate ne fait plus echouer le cycle pour un bareme manquant : il
+      // saute le mois, qui reste `aVenir` et sera facture des qu'un bareme le
+      // couvre. Ouvrir un mois a 0 serait irrattrapable.
+      expect(r.rienAFaire, isTrue);
+      expect(familles.moisOuverts, isEmpty);
+      expect(r.obligations, isEmpty);
+    },
+  );
 
   test(
     'bascule O4 avant facturation : nouvelle session facturee des son 1er mois',

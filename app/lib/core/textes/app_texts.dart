@@ -137,7 +137,13 @@ abstract final class AppTexts {
   static const String obligationEnAttente = 'En attente';
   static const String obligationPartielle = 'Partielle';
   static const String obligationSoldee = 'Soldée';
-  static const String moisEnRetardTitre = 'Mois à ouvrir';
+  static const String moisEnRetardTitre = 'Mois en attente d\'ouverture';
+  static const String moisEnAttenteBareme =
+      "Ouverture automatique le 1ᵉʳ du mois. Le mois ci-dessous reste en "
+      "attente car aucun barème ne le couvre encore : définissez le montant "
+      "dans Barème pour le facturer.";
+  static const String moisOuvertsTitre = 'Mois ouverts';
+  static const String moisAucunOuvert = 'Aucun mois ouvert pour l\'instant.';
 }
 
 /// Miroir UI des statuts de session (couche présentation, pas d'import

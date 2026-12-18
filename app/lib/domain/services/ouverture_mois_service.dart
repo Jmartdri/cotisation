@@ -71,6 +71,12 @@ class OuvertureMoisService {
     // 3. Mois à ouvrir, dans l'ordre chronologique (rattrapage).
     for (final (session, mois) in await _moisDuAVenir(maintenant)) {
       if (await _familles.moisEstOuvert(mois.id!)) continue; // idempotence
+      // Pas de barème en vigueur → on n'ouvre pas le mois (il reste `aVenir`,
+      // il sera facturé dès qu'un barème couvrira ce 1er). Ouvrir sans barème
+      // figerait un mois à 0, irrattrapable.
+      if (await _baremes.appliquantAu(session.id!, mois.debut) == null) {
+        continue;
+      }
       final creees = await _ouvrirMois(session.id!, mois, maintenant);
       moisOuverts.add((session.id!, mois.debut));
       obligations.addAll(creees);
@@ -148,12 +154,9 @@ class OuvertureMoisService {
   ) async {
     // Les calculs se font hors transaction (la base est READ UNCOMMITTED :
     // pas de transactions imbriquées) ; l'écriture est une transaction unique.
+    // [openMonth] n'appelle ici que si un barème couvre le mois.
     final bareme = await _baremes.appliquantAu(sessionId, mois.debut);
-    if (bareme == null) {
-      throw StateError(
-        'Aucun barème en vigueur au ${mois.debut} pour la session $sessionId.',
-      );
-    }
+    if (bareme == null) return const [];
 
     final dues = <ObligationCreee>[];
     final adhesions = await _familles.adhesionsCouvrantMois(mois.debut);

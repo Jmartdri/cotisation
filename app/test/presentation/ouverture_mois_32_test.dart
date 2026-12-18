@@ -12,9 +12,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Boot de la tranche UI F3 (3.2) sur SQLite en mémoire : la carte « Ouvrir le
-/// mois » déclenche l'automate, les dûs apparaissent sans refresh. Horloge
-/// figée au 15/03/2025 pour rendre « mois dus » déterministe.
+/// Boot de la tranche UI F3 (3.2) sur SQLite en mémoire. L'ouverture est
+/// **automatique** (aucun bouton) : l'automate tourne au démarrage / au
+/// changement de session, l'écran n'est qu'un reflet réactif. Horloge figée au
+/// 15/03/2025 pour rendre « mois dus » déterministe.
 void main() {
   late AppDatabase db;
   late ProviderContainer container;
@@ -44,11 +45,11 @@ void main() {
     ),
   );
 
-  testWidgets('ouvrir le mois a l ecran cree les dus, listes a jour', (
-    tester,
-  ) async {
-    // Session active 2025, barème 10 000 ; famille de 2 têtes admise au 01/02
-    // (règle 5 : effet 01/03) -> au 15/03, seul mars est dû et facturable.
+  /// Session active 2025, famille de 2 têtes admise au 05/02 (règle 5 : effet
+  /// 01/03) → au 15/03, seul mars est dû. [avecBareme] insère le barème.
+  Future<(int sessionId, int familleId)> setupFamille({
+    required bool avecBareme,
+  }) async {
     final sessions = container.read(sessionServiceProvider);
     final s = await sessions.creerSession(
       libelle: 'Session 2025',
@@ -57,18 +58,17 @@ void main() {
       nbMois: 12,
     );
     await sessions.validerSession(s.id!);
-    // Premier barème de la session : inséré directement (changerMontant exige
-    // un barème déjà actif ; la 1re valeur d'une session active n'a pas d'UI
-    // dédiée dans cette tranche).
-    await container
-        .read(baremeRepositoryProvider)
-        .inserer(
-          Bareme.creer(
-            sessionId: s.id!,
-            montant: Montant.positif(10000),
-            dateDebut: DateTime(2025, 1, 1),
-          ),
-        );
+    if (avecBareme) {
+      await container
+          .read(baremeRepositoryProvider)
+          .inserer(
+            Bareme.creer(
+              sessionId: s.id!,
+              montant: Montant.positif(10000),
+              dateDebut: DateTime(2025, 1, 1),
+            ),
+          );
+    }
     final annuaire = container.read(familleServiceProvider);
     final p1 = await annuaire.creerPersonne(nom: 'A');
     final p2 = await annuaire.creerPersonne(nom: 'B');
@@ -78,51 +78,71 @@ void main() {
       sessionId: s.id,
       dateEntree: DateTime(2025, 2, 5),
     );
-    final familleId = famille.famille.id!;
+    return (s.id!, famille.famille.id!);
+  }
 
-    await tester.pumpWidget(boot());
-    await tester.pumpAndSettle();
+  testWidgets(
+    'ouverture automatique : le rattrapage cree les dus, listes a jour',
+    (tester) async {
+      final (sessionId, familleId) = await setupFamille(avecBareme: true);
+      // L'équivalent de la passe de démarrage/ouverture de session : le moteur
+      // ouvre mars tout seul (aucun bouton à cliquer).
+      await container.read(ouvertureMoisServiceProvider).openMonth();
 
-    container.read(goRouterProvider).go('/mois');
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(boot());
+      await tester.pumpAndSettle();
 
-    // Le CTA d'ouverture est visible (mars dû, jamais ouvert).
-    expect(find.text('Ouvrir le mois'), findsOneWidget);
+      container.read(goRouterProvider).go('/mois');
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Ouvrir le mois').first);
-    await tester.pumpAndSettle();
-    // Bouton de confirmation, dans la boîte de dialogue.
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.text('Ouvrir le mois'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.pumpAndSettle();
+      // Plus aucun bouton « Ouvrir le mois » : l'automate tourne tout seul.
+      expect(find.text('Ouvrir le mois'), findsNothing);
 
-    // SnackBar de l'automate : ouverture terminée, 1 famille facturée.
-    expect(find.textContaining('Ouverture terminée'), findsOneWidget);
-    expect(find.textContaining('1 famille'), findsOneWidget);
+      // Mars ouvert et facturé → rien en attente, le mois figure dans « ouverts ».
+      expect(find.text(AppTexts.moisEnRetardAucun), findsOneWidget);
+      expect(find.text(AppTexts.moisOuvertsTitre), findsOneWidget);
 
-    // Le détail du mois de mars liste Rakoto : 2 têtes, 20 000 Ar.
-    // Le detail du mois facture (mars) liste Rakoto : 2 tetes, 20 000 Ar.
-    final moisMars =
-        (await container.read(sessionRepositoryProvider).moisDe(s.id!))
-            .firstWhere((m) => m.debut == DateTime(2025, 3, 1));
-    container.read(goRouterProvider).go('/mois/${moisMars.id}');
-    await tester.pumpAndSettle();
-    expect(find.text('Rakoto'), findsOneWidget);
-    expect(find.textContaining('20'), findsWidgets);
+      final moisMars =
+          (await container.read(sessionRepositoryProvider).moisDe(sessionId))
+              .firstWhere((m) => m.debut == DateTime(2025, 3, 1));
+      expect(moisMars.estOuvert, isTrue);
 
-    // Drill-down famille : ses obligations des 12 derniers mois, du plus
-    // recent. La ligne du mois facture (mars) est presente ; pas d'en-tete
-    // « Total du mois » (reserver au detail d'un mois) : c'est bien l'ecran
-    // famille.
-    container.read(goRouterProvider).go('/familles/$familleId/obligations');
-    await tester.pumpAndSettle();
-    expect(find.textContaining('ars 2025'), findsWidgets);
-    expect(find.textContaining('2 tete'), findsWidgets);
-    expect(find.text(AppTexts.totalDuMois), findsNothing);
-  });
+      // Le détail du mois de mars liste Rakoto : 2 têtes, 20 000 Ar.
+      container.read(goRouterProvider).go('/mois/${moisMars.id}');
+      await tester.pumpAndSettle();
+      expect(find.text('Rakoto'), findsOneWidget);
+      expect(find.textContaining('20'), findsWidgets);
+
+      // Drill-down famille : obligations des 12 derniers mois, du plus récent.
+      // La ligne du mois facturé (mars) est présente ; pas d'en-tête « Total du
+      // mois » (réservé au détail d'un mois) : c'est l'écran famille.
+      container.read(goRouterProvider).go('/familles/$familleId/obligations');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('ars 2025'), findsWidgets);
+      expect(find.textContaining('2 tete'), findsWidgets);
+      expect(find.text(AppTexts.totalDuMois), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'sans barème : le rattrapage saute le mois, la carte l\'explique',
+    (tester) async {
+      await setupFamille(avecBareme: false);
+      // Aucun barème → openMonth saute mars (jamais de mois à 0) : il reste en
+      // attente, même après un rattrapage.
+      await container.read(ouvertureMoisServiceProvider).openMonth();
+
+      await tester.pumpWidget(boot());
+      await tester.pumpAndSettle();
+
+      container.read(goRouterProvider).go('/mois');
+      await tester.pumpAndSettle();
+
+      // Le mois en attente est annoncé et expliqué, sans proposer de clic.
+      // (3 mois : janvier→mars, tous sous le 15/03, aucun barème.)
+      expect(find.textContaining('attendent leur ouverture'), findsOneWidget);
+      expect(find.text(AppTexts.moisEnAttenteBareme), findsOneWidget);
+      expect(find.text('Ouvrir le mois'), findsNothing);
+    },
+  );
 }

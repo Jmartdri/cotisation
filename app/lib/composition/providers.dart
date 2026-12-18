@@ -23,7 +23,10 @@ final databaseProvider = Provider<AppDatabase>((ref) {
 final horlogeProvider = Provider<Horloge>((_) => DateTime.now);
 
 final sessionRepositoryProvider = Provider(
-  (ref) => SessionRepositoryImpl(ref.watch(databaseProvider)),
+  (ref) => SessionRepositoryImpl(
+    ref.watch(databaseProvider),
+    horloge: ref.watch(horlogeProvider),
+  ),
 );
 
 final baremeRepositoryProvider = Provider(

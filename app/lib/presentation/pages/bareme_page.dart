@@ -8,6 +8,7 @@ import '../../core/theme/app_dims.dart';
 import '../../core/widgets/amount_text.dart';
 import '../../core/widgets/app_button.dart';
 import '../../domain/models/bareme.dart';
+import '../../domain/models/session.dart';
 import '../active_session_provider.dart';
 import '../sessions_controllers.dart';
 import '../ui_mapper.dart';
@@ -64,7 +65,7 @@ class BaremePage extends ConsumerWidget {
                 ? AppTexts.definirBareme
                 : AppTexts.nouveauMontant,
             variante: VarianteButton.primaire,
-            onPressed: () => _saisie(context, ref, session.id!),
+            onPressed: () => _saisie(context, ref, session),
           ),
           const SizedBox(height: AppSpacing.l),
         ],
@@ -80,7 +81,7 @@ class BaremePage extends ConsumerWidget {
   Future<void> _saisie(
     BuildContext context,
     WidgetRef ref,
-    int sessionId,
+    Session session,
   ) async {
     final controleur = TextEditingController();
     final montant = await showDialog<int>(
@@ -120,9 +121,10 @@ class BaremePage extends ConsumerWidget {
       final maintenant = ref.read(horlogeProvider)();
       await definirBaremeCommand(
         ref,
-        sessionId: sessionId,
+        sessionId: session.id!,
         montant: montant,
         dateDebut: DateTime(maintenant.year, maintenant.month),
+        sessionBrouillon: session.estBrouillon,
       );
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

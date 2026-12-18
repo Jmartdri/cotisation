@@ -6,6 +6,7 @@ import '../core/textes/app_texts.dart';
 import '../core/theme/app_dims.dart';
 import '../core/widgets/empty_state.dart';
 import 'active_session_provider.dart';
+import 'ouverture_mois_controllers.dart';
 import 'session_switcher.dart';
 
 /// Destinations de la barre du bas : la barre est la navigation principale.
@@ -53,6 +54,12 @@ class AppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Déclenchement de l'automate (jamais de bouton) : une passe au démarrage
+    // + une vérification à chaque changement de session courante. Les providers
+    // ne tournent que s'ils sont écoutés, d'où le watch ici (shell = toujours
+    // monté, au-dessus de toutes les routes).
+    ref.watch(demarrageOuvertureProvider);
+    ref.watch(verificationOuvertureProvider);
     final sessions = ref.watch(sessionsProvider).value;
     final chemin = GoRouterState.of(context).uri.path;
     return Scaffold(
