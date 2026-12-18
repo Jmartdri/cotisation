@@ -41,7 +41,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 | 2.1 | Familles & Personnes (moteur) | ✅ | 17/12/2026 | 17/12/2026 | d810a17, 220fb4d |
 | 2.2 | Mouvements de membres (moteur) | ⬜ | — | — | — |
 | 2.3 | Reconduction des familles (moteur) | ⬜ | — | — | — |
-| 5.3 | Design System (réduit) | ✅ | 18/12/2026 | 18/12/2026 | — |
+| 5.3 | Design System (réduit) | ✅ | 18/12/2026 | 18/12/2026 | 2041c50 |
 | 1.3 | **UI Sessions & Barème** (1ʳᵉ app utilisable) | ⬜ | — | — | — |
 | 2.4 | **UI Familles & Membres** | ⬜ | — | — | — |
 | 3.1 | Ouverture de mois (moteur) | ⬜ | — | — | — |
