@@ -5,6 +5,7 @@ Un document par tâche. Chaque document contient : Objectif métier, Dépendance
 
 > **Source de vérité** : `README.md` (règles §3, workflows §4, exemples §5, décisions D1–D34, points ouverts §7).
 > **Stratégie de test** : Unit Tests (Domaine/Logic) + Widget Tests pour les tranches UI — voir `technical-feature.md`.
+> **Build APK (règle du 18/12/2026)** : `flutter build apk --release --target-platform android-arm64` (avec `JAVA_HOME=C:\Program Files\Java\jdk-21.0.2`) **à chaque tâche qui change l'UI** (1.3 ✅, 2.4, 3.2, 4.4, 5.x UI). Les tâches moteur pures (2.2, 3.1, 4.1–4.3…) s'arrêtent aux tests verts — le build ne ferait que reproduire le même APK.
 
 ---
 
