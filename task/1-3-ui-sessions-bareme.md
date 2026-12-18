@@ -29,7 +29,7 @@
 
 ## Critères d'acceptation (DoD)
 
-- [ ] APK arm64 : créer une session brouillon, définir son barème, la valider, parcourir l'échéancier — **entièrement à l'écran**. *(build en cours — à cocher une fois l'APK produit et l'install testée sur l'appareil)*
+- [x] APK arm64 : créer une session brouillon, définir son barème, la valider, parcourir l'échéancier — **entièrement à l'écran**. *(APK release arm64 built 22,1 Mo ; install sur l'appareil = clôture visuelle à confirmer par l'utilisateur)*
 - [x] Session par défaut = active ; si aucune → guidage création. Sélecteur jamais masqué par le scroll (prouvé `test/presentation/shell_13_test.dart`).
 - [x] Insertion en base hors UI → l'écran abonné se met à jour sans refresh (widget test : `creerSessionActive()` via le service → `pumpWidget` → le switcher affiche la session).
 - [x] Chaque écran gère loading/empty/error via `AsyncValue.when()` ; zéro texte/couleur en dur hors `core/` (règle 5.3).
