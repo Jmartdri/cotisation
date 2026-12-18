@@ -7,6 +7,8 @@ import 'package:cotisation/domain/models/session.dart';
 import 'package:cotisation/domain/models/session_mois.dart';
 import 'package:cotisation/domain/repositories/famille_repository.dart';
 import 'package:cotisation/domain/repositories/session_repository.dart';
+import 'package:cotisation/domain/values/date_effects.dart';
+import 'package:cotisation/domain/values/mois_calendaire.dart';
 import 'package:cotisation/domain/values/statuts.dart';
 
 /// Doubles 100 % domaine pour tester FamilleService sans base.
@@ -15,22 +17,27 @@ class FakeSessionRepository implements SessionRepository {
     this.sessionId,
     this.statut, {
     List<SessionMois> mois = const [],
-  }) : _mois = mois;
+    Map<int, Session> autres = const {},
+  }) : _mois = mois,
+       sessions = {sessionId: _la(sessionId, statut), ...autres};
 
   final int sessionId;
   final StatutSession statut;
-  final Map<int, Session> sessions = {};
+  final Map<int, Session> sessions;
   final List<SessionMois> _mois;
 
   /// Sessions alternatives (cas transfert : F et G dans des sessions distinctes).
   final Map<int, List<SessionMois>> moisParSession = {};
 
-  Session _la() => Session.brouillon(
+  /// Premier mois d'une session, pour la bascule d'ouverture (2.3/3.1).
+  Map<int, DateTime> premierMoisDe = {};
+
+  static Session _la(int id, StatutSession statut) => Session.brouillon(
     libelle: 'S',
     dateDebut: DateTime(2026, 1, 1),
     dateFin: DateTime(2026, 12, 31),
     nbMois: 12,
-  ).copyWith(id: sessionId, statut: statut);
+  ).copyWith(id: id, statut: statut);
 
   @override
   Future<int> inserer(Session session) async => session.id ?? sessionId;
@@ -39,14 +46,16 @@ class FakeSessionRepository implements SessionRepository {
   Future<void> maj(Session session) async => sessions[session.id!] = session;
 
   @override
-  Future<Session?> parId(int id) async => id == sessionId ? _la() : null;
+  Future<Session?> parId(int id) async => sessions[id];
 
   @override
   Future<List<Session>> chevauchant(
     DateTime debut,
     DateTime fin, {
     int? excludeId,
-  }) async => [];
+  }) async => sessions.values
+      .where((s) => s.statut != StatutSession.brouillon && s.id != excludeId)
+      .toList();
 
   @override
   Future<void> syncEcheancier(
@@ -57,7 +66,22 @@ class FakeSessionRepository implements SessionRepository {
 
   @override
   Future<List<SessionMois>> moisDe(int sessionId) async =>
-      moisParSession[sessionId] ?? _mois;
+      moisParSession[sessionId] ??
+      (premierMoisDe[sessionId] == null
+          ? _mois
+          : [
+              SessionMois(
+                id: 1,
+                sessionId: sessionId,
+                sequence: 1,
+                mois: MoisCalendaire.fromDateTime(premierMoisDe[sessionId]!),
+                debut: premierMoisDe[sessionId]!,
+                fin: moisSuivant(
+                  premierMoisDe[sessionId]!,
+                ).subtract(const Duration(days: 1)),
+                statut: StatutSessionMois.aVenir,
+              ),
+            ]);
 
   @override
   Stream<List<SessionMois>> watchMoisDe(int sessionId) =>
@@ -66,7 +90,7 @@ class FakeSessionRepository implements SessionRepository {
   @override
   Future<List<Session>> tout() async => [
     ...sessions.values,
-    if (statut == StatutSession.active) _la(),
+    if (statut == StatutSession.active) _la(sessionId, statut),
   ];
 
   @override
@@ -157,6 +181,17 @@ class FakeFamilleRepository implements FamilleRepository {
       .values
       .where((a) => a.familleId == familleId && a.estActive)
       .firstOrNull;
+
+  @override
+  Future<List<AdhesionCotisation>> adhesionsPlanifieesDeSession(
+    int sessionId,
+  ) async => adhesions.values
+      .where(
+        (a) =>
+            a.sessionId == sessionId &&
+            a.statutAdhesion == StatutAdhesionCotisation.planifiee,
+      )
+      .toList();
 
   @override
   Future<List<AdhesionCotisation>> adhesionsDeFamille(int familleId) async =>

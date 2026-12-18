@@ -132,6 +132,20 @@ class FamilleRepositoryImpl implements FamilleRepository {
   }
 
   @override
+  Future<List<AdhesionCotisation>> adhesionsPlanifieesDeSession(
+    int sessionId,
+  ) async {
+    final q = _db.select(_db.adhesionCotisations)
+      ..where(
+        (t) =>
+            t.sessionId.equals(sessionId) &
+            t.statut.equalsValue(StatutAdhesionCotisation.planifiee),
+      )
+      ..orderBy([(t) => OrderingTerm.asc(t.familleId)]);
+    return (await q.get()).map(_acotisation).toList(growable: false);
+  }
+
+  @override
   Future<List<AdhesionCotisation>> adhesionsDeFamille(int familleId) async {
     final q = _db.select(_db.adhesionCotisations)
       ..where((t) => t.familleId.equals(familleId))

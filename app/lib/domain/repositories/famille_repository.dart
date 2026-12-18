@@ -25,6 +25,9 @@ abstract interface class FamilleRepository {
   Future<AdhesionCotisation?> adhesionActive(int familleId);
   Future<List<AdhesionCotisation>> adhesionsDeFamille(int familleId);
 
+  /// Adhésions `planifiee` d'une session (bascule d'ouverture, 2.3/3.1).
+  Future<List<AdhesionCotisation>> adhesionsPlanifieesDeSession(int sessionId);
+
   Future<int> insererAdhesionFamille(AdhesionFamille adhesion);
   Future<void> majAdhesionFamille(AdhesionFamille adhesion);
   Future<AdhesionFamille?> adhesionFamilleParId(int id);

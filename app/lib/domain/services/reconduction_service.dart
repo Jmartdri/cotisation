@@ -1,0 +1,179 @@
+import '../errors.dart';
+import '../models/adhesion_cotisation.dart';
+import '../models/famille.dart';
+import '../repositories/famille_repository.dart';
+import '../repositories/session_repository.dart';
+import '../values/date_effects.dart';
+import '../values/horloge.dart';
+import '../values/statuts.dart';
+
+/// Tâche 2.3 — Reconduction des familles (§4.5, D8, D13).
+///
+/// L'opérateur **clique les familles** de la session précédente à reconduire ;
+/// aucune validation côté famille (pas de statut « en attente »). L'effet est
+/// toujours le **premier mois de la nouvelle session** (règle 4).
+///
+/// O4 provisoire : la nouvelle adhésion naît `planifiee` ; l'automate
+/// d'ouverture (3.1) basculera l'ancienne à `venueATerme` et la nouvelle à
+/// `active` au 1er mois de la nouvelle session — jamais deux `active`
+/// simultanées (D10, garde d'unicité du dépôt).
+class ReconductionService {
+  ReconductionService(this._familles, this._sessions, {required this.horloge});
+
+  final FamilleRepository _familles;
+  final SessionRepository _sessions;
+
+  /// Horloge injectée (le domaine ne lit jamais l'heure seul).
+  final Horloge horloge;
+
+  /// O1 provisoire : opérateur local unique (cf. FamilleService).
+  int auteur = 1;
+
+  /// Query §4.5.2 : familles encore actives inscrites dans [sessionPrecedenteId]
+  /// → liste de reconduction. Une famille `sortie` n'est pas reconduisible
+  /// (retour non spécifié, O3).
+  Stream<List<Famille>> watchFamillesActives(int sessionPrecedenteId) =>
+      _familles.watchAdhesionsDeSession(sessionPrecedenteId).asyncMap((
+        adhesions,
+      ) async {
+        final vues = <Famille>[];
+        for (final a in adhesions) {
+          if (!a.estActive) continue;
+          final f = await _familles.familleParId(a.familleId);
+          if (f != null && f.statut == StatutFamille.active) vues.add(f);
+        }
+        return vues;
+      });
+
+  /// `ReconduireFamille` — une adhésion `planifiee` dans la nouvelle session,
+  /// effet au 1er de son premier mois (règle 4). Les membres en cours restent
+  /// en cours : ils suivront la nouvelle session ; les ajustements de membres
+  /// pendant le brouillon suivent la règle commune (2.2).
+  Future<AdhesionCotisation> reconduireFamille({
+    required int familleId,
+    required int nouvelleSessionId,
+  }) => _familles.transaction(() => _reconduire(familleId, nouvelleSessionId));
+
+  /// `ReconduireEnBloc` (§4.5.4) — **transaction unique et atomique** : une
+  /// famille refusée annule tout le bloc (rien n'est à moitié reconduit).
+  Future<List<AdhesionCotisation>> reconduireEnBloc({
+    required int nouvelleSessionId,
+    required List<int> familleIds,
+  }) => _familles.transaction(() async {
+    final creees = <AdhesionCotisation>[];
+    for (final familleId in familleIds) {
+      creees.add(await _reconduire(familleId, nouvelleSessionId));
+    }
+    return creees;
+  });
+
+  /// Automate d'ouverture (3.1 appelle ceci au 1er mois de la nouvelle
+  /// session) : `planifiee → active` + ancienne adhésion `venueATerme`
+  /// clôturée à la veille de l'effet (le mois précédent reste dû, D30).
+  Future<void> activerAdhesionsPlanifiees(int sessionId) async {
+    final mois = await _sessions.moisDe(sessionId);
+    if (mois.isEmpty) return;
+    final premier = mois
+        .map((m) => m.debut)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    if (dateOnly(horloge()).isBefore(premier)) return; // pas encore le 1er
+
+    for (final a in await _familles.adhesionsPlanifieesDeSession(sessionId)) {
+      await _familles.transaction(() => _activer(a));
+    }
+  }
+
+  Future<void> _activer(AdhesionCotisation planifiee) async {
+    // L'ancienne adhésion active de la famille s'arrête la veille de l'effet
+    // de la nouvelle : continuité exacte, jamais de trou ni de chevauchement.
+    final ancienne = await _familles.adhesionActive(planifiee.familleId);
+    final cloturee =
+        ancienne != null &&
+            ancienne.periode.debutEffet.isBefore(planifiee.periode.debutEffet)
+        ? ancienne.terminer(
+            StatutAdhesionCotisation.venueATerme,
+            dateReelle: planifiee.periode.debutEffet.subtract(
+              const Duration(days: 1),
+            ),
+          )
+        : null;
+    if (cloturee != null) {
+      await _familles.majAdhesionCotisation(cloturee);
+    }
+
+    // La période d'effet de la nouvelle session démarre au 1er de son premier
+    // mois ; l'effet de l'adhésion, lui, reste celui posé à la reconduction.
+    await _familles.majAdhesionCotisation(
+      AdhesionCotisation(
+        id: planifiee.id,
+        familleId: planifiee.familleId,
+        sessionId: planifiee.sessionId,
+        dateDebut: planifiee.dateDebut,
+        periode: planifiee.periode,
+        statutAdhesion: StatutAdhesionCotisation.active,
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------------------
+
+  Future<AdhesionCotisation> _reconduire(
+    int familleId,
+    int nouvelleSessionId,
+  ) async {
+    final session = await _sessions.parId(nouvelleSessionId);
+    if (session == null) {
+      throw ValidationError('Session introuvable (id: $nouvelleSessionId).');
+    }
+    final famille = await _familles.familleParId(familleId);
+    if (famille == null) {
+      throw ValidationError('Famille introuvable (id: $familleId).');
+    }
+    if (famille.statut == StatutFamille.sortie) {
+      // O3 non tranché : rien n'est inventé pour le retour d'une famille sortie.
+      throw IllegalTransitionError(
+        'Famille en sortie : réactivation non spécifiée (O3).',
+      );
+    }
+
+    if (session.statut != StatutSession.brouillon &&
+        session.statut != StatutSession.active) {
+      throw ValidationError(
+        'Reconduction impossible : session ${session.statut.name}.',
+      );
+    }
+    final actuelle = await _familles.adhesionActive(familleId);
+    if (actuelle == null) {
+      throw ValidationError(
+        'La famille $familleId n a pas d adhesion active a reconduire.',
+      );
+    }
+    if (actuelle.sessionId == nouvelleSessionId ||
+        // Famille sortie de l'ancienne session mais déjà inscrite dans la cible
+        // (adhésion planifiee ou terminée) : jamais de doublon.
+        (await _familles.adhesionsDeFamille(
+          familleId,
+        )).any((a) => a.sessionId == nouvelleSessionId)) {
+      throw ValidationError('La famille est déjà inscrite dans cette session.');
+    }
+    if (!actuelle.couvreLeMois(premierDuMois(session.dateDebut))) {
+      // La période cible ne recoupe pas l'adhésion active (session déjà
+      // terminée pour cette famille, ou trop ancienne) : message explicite.
+      throw ValidationError(
+        'Session cible invalide : la famille ne cotise pas encore '
+        'au premier mois de cette session.',
+      );
+    }
+
+    // Règle 4 / D8 : effet au premier mois de la nouvelle session. // O4 pending
+    final adhesion = AdhesionCotisation.inscrire(
+      familleId: familleId,
+      sessionId: session.id!,
+      dateDebut: session.dateDebut,
+      debutEffet: premierDuMois(session.dateDebut),
+      statut: StatutAdhesionCotisation.planifiee,
+    );
+    final id = await _familles.insererAdhesionCotisation(adhesion);
+    return adhesion.copyWith(id: id);
+  }
+}
