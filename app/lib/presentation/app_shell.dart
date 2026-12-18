@@ -25,6 +25,19 @@ int _destinationActive(String chemin) {
   return 0;
 }
 
+/// Entrées du menu « Paramétrages » (AppBar) : toute la configuration par
+/// session. Un écran de réglage = une entrée ; on y ajoute les futurs
+/// paramétrages (F4 : motifs, opérateur) sans toucher au shell.
+enum _Parametrage {
+  bareme('/bareme', Icons.payments_outlined, AppTexts.bareme),
+  echeancier('/echeancier', Icons.calendar_month_outlined, AppTexts.echeancier);
+
+  const _Parametrage(this.route, this.icone, this.libelle);
+  final String route;
+  final IconData icone;
+  final String libelle;
+}
+
 /// Shell racine : un seul Scaffold, AppBar titre de route, sélecteur de
 /// session jamais masqué par le scroll (DoD 1.3), contenu = slot GoRouter.
 class AppShell extends ConsumerWidget {
@@ -38,7 +51,30 @@ class AppShell extends ConsumerWidget {
     final sessions = ref.watch(sessionsProvider).value;
     final chemin = GoRouterState.of(context).uri.path;
     return Scaffold(
-      appBar: AppBar(title: Text(titre), automaticallyImplyLeading: false),
+      appBar: AppBar(
+        title: Text(titre),
+        automaticallyImplyLeading: false,
+        actions: [
+          PopupMenuButton<_Parametrage>(
+            tooltip: AppTexts.parametrages,
+            icon: const Icon(Icons.settings_outlined),
+            onSelected: (p) {
+              if (chemin != p.route) context.go(p.route);
+            },
+            itemBuilder: (context) => [
+              for (final p in _Parametrage.values)
+                PopupMenuItem(
+                  value: p,
+                  child: ListTile(
+                    leading: Icon(p.icone),
+                    title: Text(p.libelle),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _destinationActive(chemin),
         onDestinationSelected: (i) {

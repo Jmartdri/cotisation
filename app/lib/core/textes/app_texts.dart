@@ -25,6 +25,7 @@ abstract final class AppTexts {
       'Créez votre première session pour commencer à cotiser.';
   static const String echeancier = 'Échéancier';
   static const String bareme = 'Barème';
+  static const String parametrages = 'Paramétrages';
   static const String confirmerValidationSession =
       'Valider la session ? Les dates et l\'échéancier seront figés.';
   static const String cloturer = 'Clôturer';

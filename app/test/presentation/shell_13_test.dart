@@ -101,4 +101,25 @@ void main() {
     // La session enregistrée est bien celle affichée comme courante.
     expect(container.read(sessionCouranteProvider)?.id, session.id);
   });
+
+  testWidgets('menu Parametrages (droite du titre) mene au bareme', (
+    tester,
+  ) async {
+    await creerSessionActive();
+    await tester.pumpWidget(boot());
+    await tester.pumpAndSettle();
+
+    // Le menu de réglage est à droite de l'AppBar ; il liste les paramétrages.
+    await tester.tap(find.byTooltip('Paramétrages'));
+    await tester.pumpAndSettle();
+    expect(find.text('Barème'), findsOneWidget);
+    expect(find.text('Échéancier'), findsOneWidget);
+
+    await tester.tap(find.text('Barème'));
+    await tester.pumpAndSettle();
+
+    // On est sur l'écran Barème de la session courante.
+    expect(tester.takeException(), isNull);
+    expect(find.text('Barème'), findsWidgets);
+  });
 }
