@@ -31,7 +31,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 **Légende** : ⬜ Non commencée · 🟡 En cours · ✅ Terminée (DoD vérifié) · ⛔ Bloquée (motif dans le journal)
 
-**Avancement global : 4 / 16 (25 %)**
+**Avancement global : 5 / 16 (31 %)**
 
 | ID | Tâche | Statut | Début | Fin | Commit(s) |
 |----|-------|--------|-------|-----|-----------|
@@ -41,7 +41,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 | 2.1 | Familles & Personnes (moteur) | ✅ | 17/12/2026 | 17/12/2026 | d810a17, 220fb4d |
 | 2.2 | Mouvements de membres (moteur) | ⬜ | — | — | — |
 | 2.3 | Reconduction des familles (moteur) | ⬜ | — | — | — |
-| 5.3 | Design System (réduit) | ⬜ | — | — | — |
+| 5.3 | Design System (réduit) | ✅ | 18/12/2026 | 18/12/2026 | — |
 | 1.3 | **UI Sessions & Barème** (1ʳᵉ app utilisable) | ⬜ | — | — | — |
 | 2.4 | **UI Familles & Membres** | ⬜ | — | — | — |
 | 3.1 | Ouverture de mois (moteur) | ⬜ | — | — | — |
@@ -56,6 +56,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 | Date | Tâche | Événement |
 |------|-------|-----------|
+| 18/12/2026 | 5.3 | ✅ terminée (périmètre réduit, validé dans la restructuration) — thème Material 3 seed unique + `AppSemantiques` (ThemeExtension entree/sortie/attention/info par brightness), `AppSpacing/AppRadius/AppSizes`, `AppTexts` (libellés centralisés FR ; migration ARB possible sans toucher les écrans), `AppFormats` (entiers + Ar, dd/MM/yyyy, mois FR), 5 widgets de base (`SectionCard`, `StatusChip`, `AmountText`, `AppButton`, `EmptyState`). 19 tests core verts, suite 168/168, grep zéro `Color(0x…` hors `app_colors.dart`. Reportés et ledgerés : `TextTheme` complet + galerie `/gallery` (viendront avec le shell 1.3 qui apporte les routes). |
 | 17/12/2026 | Plan | 🔀 **Restructuration UI** (validée par le partenaire) : une feature = moteur + UI utilisable dans l'APK. Création de 1.3 / 2.4 / 3.2 / 4.4 (tranches UI par feature) ; 5.4, 5.5 et 5.6 sont absorbées (bandeaux en tête de leurs documents) ; 5.3 maintenue mais réduite, just avant 1.3. Ordre réel : 2.2 → 2.3 → 5.3 → 1.3 → 2.4 → 3.1 → 3.2 → 4.1 → 4.2 → 4.3 → 4.4 → 5.2. Premier APK arm64 (compteur, signature debug) livré le 17/12 — ne contenait que le moteur : l'origine de la décision. |
 | 17/12/2026 | 2.1 | ✅ terminée, commits d810a17 + 220fb4d — 149 tests verts, **0 ligne manquante** sur les fichiers 2.1 (service + dépôt + modèles). `FamilleService` : `creerPersonne` indépendante, `creerFamille` **atomique** (famille + adhésion session + membres, garde règle 10), renommages famille/personne journalisés champ par champ (règle 31), sortie jamais suppression (D19). Horloge **injectée** (`values/horloge.dart`, fourni hors domaine) — le test d'architecture tient. Gardes D10 (index partiel) et D19 (trigger) vérifiées sur SQLite réel. NB : tranche moteur seule ; l'écran correspondant est la tâche 2.4. |
 | 17/12/2026 | 1.2 | ✅ terminée, commit de2a2f5 — 107 tests verts, 100 % couverture barème. Passage de témoin atomique (`temoin`), correction sur place en brouillon (jamais de DELETE, D19), sémantique `date_fin` **inclusive** (dernier jour du mois couvert) cohérente avec `SessionMois.fin`. |
@@ -110,7 +111,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 |-------|----------|-----------|--------|
 | 5.1 — Fondations : domaine + Drift/SQLite | [5-1-fondation-domaine-persistence.md](5-1-fondation-domaine-persistence.md) | — (**première à exécuter**) | ✅ |
 | 5.2 — Identité & accès local | [5-2-acces-local.md](5-2-acces-local.md) | 5.1 | ⬜ |
-| 5.3 — Design System (réduit : thème + composants) | [5-3-design-system.md](5-3-design-system.md) | — (**juste avant 1.3**) | ⬜ |
+| 5.3 — Design System (réduit : thème + composants) | [5-3-design-system.md](5-3-design-system.md) | — (**juste avant 1.3**) | ✅ |
 | ~~5.4 — Shell global~~ | [5-4-shell-navigation.md](5-4-shell-navigation.md) | — | **absorbée par 1.3** |
 | ~~5.5 — State & Routing~~ | [5-5-state-routing.md](5-5-state-routing.md) | — | **absorbée (dès 1.3)** |
 | ~~5.6 — Écrans métier~~ | [5-6-ecrans-metier.md](5-6-ecrans-metier.md) | — | **répartie en 1.3/2.4/3.2/4.4** |
