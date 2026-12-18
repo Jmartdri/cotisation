@@ -47,6 +47,18 @@ class AdhesionFamille {
 
   bool get estEnCours => periode.finEffet == null;
 
+  /// Change la période d'effet (cas règle 7 : l'entrée glisse au premier mois
+  /// non ouvert). Les dates réelles, elles, ne bougent pas.
+  AdhesionFamille copyWithPeriode(PeriodeEffet nouvelle) => AdhesionFamille(
+    id: id,
+    personneId: personneId,
+    familleId: familleId,
+    debut: debut,
+    periode: nouvelle,
+    fin: fin,
+    motifFin: motifFin,
+  );
+
   /// Le membre compte-t-il pour le mois dont le 1er est [premierDuMois] ? (D2)
   bool compteAu(DateTime premierDuMois) => periode.couvre(premierDuMois);
 

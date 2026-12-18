@@ -11,11 +11,19 @@ import 'package:cotisation/domain/values/statuts.dart';
 
 /// Doubles 100 % domaine pour tester FamilleService sans base.
 class FakeSessionRepository implements SessionRepository {
-  FakeSessionRepository(this.sessionId, this.statut);
+  FakeSessionRepository(
+    this.sessionId,
+    this.statut, {
+    List<SessionMois> mois = const [],
+  }) : _mois = mois;
 
   final int sessionId;
   final StatutSession statut;
   final Map<int, Session> sessions = {};
+  final List<SessionMois> _mois;
+
+  /// Sessions alternatives (cas transfert : F et G dans des sessions distinctes).
+  final Map<int, List<SessionMois>> moisParSession = {};
 
   Session _la() => Session.brouillon(
     libelle: 'S',
@@ -48,7 +56,8 @@ class FakeSessionRepository implements SessionRepository {
   ) async {}
 
   @override
-  Future<List<SessionMois>> moisDe(int sessionId) async => [];
+  Future<List<SessionMois>> moisDe(int sessionId) async =>
+      moisParSession[sessionId] ?? _mois;
 
   @override
   Stream<List<SessionMois>> watchMoisDe(int sessionId) =>
@@ -173,6 +182,15 @@ class FakeFamilleRepository implements FamilleRepository {
   Stream<List<AdhesionCotisation>> watchAdhesionsDeSession(int sessionId) =>
       Stream.value(
         adhesions.values.where((a) => a.sessionId == sessionId).toList(),
+      );
+
+  @override
+  Future<AdhesionFamille?> adhesionFamilleParId(int id) async => membres[id];
+
+  @override
+  Stream<List<AdhesionFamille>> watchMembresDeFamille(int familleId) =>
+      Stream.value(
+        membres.values.where((a) => a.familleId == familleId).toList(),
       );
 
   @override

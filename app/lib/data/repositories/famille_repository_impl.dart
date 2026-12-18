@@ -188,6 +188,22 @@ class FamilleRepositoryImpl implements FamilleRepository {
   }
 
   @override
+  Future<AdhesionFamille?> adhesionFamilleParId(int id) async {
+    final row = await (_db.select(
+      _db.adhesionFamilles,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    return row == null ? null : _membred(row);
+  }
+
+  @override
+  Stream<List<AdhesionFamille>> watchMembresDeFamille(int familleId) {
+    final q = _db.select(_db.adhesionFamilles)
+      ..where((t) => t.familleId.equals(familleId))
+      ..orderBy([(t) => OrderingTerm.asc(t.debut)]);
+    return q.watch().map((rows) => rows.map(_membred).toList(growable: false));
+  }
+
+  @override
   Future<AdhesionFamille?> adhesionFamilleEnCours(int personneId) async {
     final row =
         await (_db.select(_db.adhesionFamilles)

@@ -1,0 +1,291 @@
+import '../errors.dart';
+import '../models/adhesion_famille.dart';
+import '../models/famille.dart';
+import '../models/journal_audit.dart';
+import '../models/session_mois.dart';
+import '../repositories/famille_repository.dart';
+import '../repositories/session_repository.dart';
+import '../values/date_effects.dart';
+import '../values/horloge.dart';
+import '../values/motifs.dart';
+import '../values/periode_effet.dart';
+import '../values/statuts.dart';
+
+/// Résultat d'une sortie : la famille est-elle partie, et avec quel crédit à
+/// liquider (§4.6, D20). Le montant exact vient de la 3.x (crédit famille) ;
+/// [creditEnAttente] est le signal exposé à l'opérateur.
+class ResultatSortie {
+  const ResultatSortie({
+    required this.familleSortie,
+    required this.creditEnAttente,
+  });
+
+  final bool familleSortie;
+
+  /// Crédit > 0 au départ → « crédit X en attente » (plus tard :
+  /// `rembourse_credit`, jamais perdu — D20).
+  final bool creditEnAttente;
+}
+
+/// Résultat d'un transfert F→G : les deux adhésions créées/déracinées, à la
+/// même date d'effet. Aucune écriture financière (règle 8, D15).
+class ResultatTransfert {
+  const ResultatTransfert({required this.finChezF, required this.debutChezG});
+
+  final AdhesionFamille finChezF;
+  final AdhesionFamille debutChezG;
+}
+
+/// Tâche 2.2 — Mouvements de membres : qui compte, quand.
+///
+/// Règle d'or (D30) : tout changement prend effet au **1er du mois suivant**
+/// l'événement ; un mois ouvert n'est jamais réécrit (règle 7 : effet reporté
+/// au premier mois non ouvert, régularisation par ajustement — tâche 4.3).
+class MembershipService {
+  MembershipService(this._familles, this._sessions, {required this.horloge});
+
+  final FamilleRepository _familles;
+  final SessionRepository _sessions;
+
+  /// Horloge injectée (le domaine ne lit jamais l'heure seul).
+  final Horloge horloge;
+
+  /// O1 provisoire : opérateur local unique (cf. FamilleService).
+  int auteur = 1;
+
+  /// `AddMember` — le membre compte à partir du 1er du mois suivant son
+  /// entrée (règle 5), ou du premier mois non ouvert si l'événement est saisi
+  /// en retard (règle 7).
+  Future<AdhesionFamille> ajouterMembre({
+    required int familleId,
+    required int personneId,
+    DateTime? dateReelle,
+  }) async {
+    final reelle = dateOnly(dateReelle ?? horloge());
+    final famille = await _familleOuErreur(familleId);
+    _familleActive(famille);
+    await _personneOuErreur(personneId);
+
+    return _familles.transaction(() async {
+      await _verifierAucuneAdhesionEnCours(personneId);
+      final adhesion = AdhesionFamille.entree(
+        personneId: personneId,
+        familleId: familleId,
+        debut: reelle,
+      );
+      final effet = await _moisEffet(familleId, adhesion.periode.debutEffet);
+      final gardee = adhesion.periode.debutEffet == effet
+          ? adhesion
+          : adhesion.copyWithPeriode(PeriodeEffet(debutEffet: effet));
+      final id = await _familles.insererAdhesionFamille(gardee);
+      return gardee.copyWith(id: id);
+    });
+  }
+
+  /// Sortie simple : le membre compte encore tout le mois du départ, plus
+  /// aucun à partir du 1er suivant (règle 6). Si c'était le dernier :
+  /// famille sortie + crédit en attente (§4.6, règle 10).
+  /// Après un transfert, si la famille quittante se vide, transfererMembre
+  /// applique §4.6 lui-même — jamais en passant par cette méthode, dont la
+  /// date d'effet (mois suivant) ne serait pas celle du transfert.
+  Future<ResultatSortie> retirerMembre({
+    required int adhesionId,
+    required MotifFinAdhesion motifFin,
+    DateTime? dateReelle,
+  }) async {
+    final reelle = dateOnly(dateReelle ?? horloge());
+    final adhesion = await _adhesionOuErreur(adhesionId);
+    final familleId = adhesion.familleId;
+
+    return _familles.transaction(() async {
+      final cloturee = adhesion.cloturer(finReelle: reelle, motif: motifFin);
+      await _familles.majAdhesionFamille(cloturee);
+
+      final restants = (await _familles.membresDeFamille(
+        familleId,
+      )).where((a) => a.estEnCours && a.id != adhesionId).length;
+      if (restants > 0) {
+        return const ResultatSortie(
+          familleSortie: false,
+          creditEnAttente: false,
+        );
+      }
+      await _sortieDeLaFamille(familleId, reelle);
+      // Le crédit exact (qui dépend des obligations 3.x) arrive plus tard ;
+      // le signal « en attente » est posé ici.
+      return const ResultatSortie(familleSortie: true, creditEnAttente: true);
+    });
+  }
+
+  /// `TransferMember` F→G — **une seule opération** (règle 8) : `fin_effet`
+  /// chez F = `debut_effet` chez G, ni trou ni double cotisation, aucune
+  /// écriture financière (D4, D15). Le crédit de F reste chez F.
+  Future<ResultatTransfert> transfererMembre({
+    required int personneId,
+    required int familleDeId,
+    required int familleVersId,
+    DateTime? dateReelle,
+  }) async {
+    final reelle = dateOnly(dateReelle ?? horloge());
+    if (familleDeId == familleVersId) {
+      throw ValidationError('Transfert vers la même famille.');
+    }
+    await _familleOuErreur(familleVersId).then(_familleActive);
+
+    return _familles.transaction(() async {
+      final courante = await _familles.adhesionFamilleEnCours(personneId);
+      if (courante == null) {
+        throw ValidationError(
+          'La personne $personneId n est membre d aucune famille.',
+        );
+      }
+      if (courante.familleId != familleDeId) {
+        throw ValidationError(
+          'La personne est membre de la famille ${courante.familleId}, '
+          'pas de $familleDeId.',
+        );
+      }
+
+      final cloturee = courante.cloturer(
+        finReelle: reelle,
+        motif: MotifFinAdhesion.transfert,
+      );
+      // Règle 7 : ni F ni G ne réécrivent un mois ouvert → le même 1er non
+      // ouvert des deux côtés.
+      final effet = await _moisEffet(familleDeId, cloturee.periode.finEffet!);
+      // Règle 8 : G ouvre à cette même date. La protection règle 7 de G ne
+      // peut pas la décaler : l'adhésion active de G date d'avant le transfert.
+      final versG = AdhesionFamille(
+        id: null,
+        personneId: personneId,
+        familleId: familleVersId,
+        debut: reelle,
+        periode: PeriodeEffet(debutEffet: effet),
+      );
+
+      await _familles.majAdhesionFamille(cloturee);
+      final idG = await _familles.insererAdhesionFamille(versG);
+
+      // Le départ de F peut vider F : règle 10, « quand le dernier membre
+      // sort → Sortie de la famille », y compris par transfert. F cotise
+      // jusqu'au mois de l'événement inclus ; l'adhésion F se clôture à son
+      // tour au 1er du mois suivant (fin_effet = effet du transfert).
+      final restants = (await _familles.membresDeFamille(
+        familleDeId,
+      )).where((a) => a.estEnCours).length;
+      if (restants == 0) {
+        await _sortieDeLaFamille(familleDeId, reelle);
+      }
+
+      return ResultatTransfert(
+        finChezF: cloturee,
+        debutChezG: versG.copyWith(id: idG),
+      );
+    });
+  }
+
+  /// Query D2 : qui compte pour le mois dont le 1er est [premierDuMois].
+  /// Alimente l'ouverture de mois (3.1).
+  Future<int> effectifAu(int familleId, DateTime premierDuMois) async {
+    final membres = await _familles.membresDeFamille(familleId);
+    return membres.where((a) => a.compteAu(premierDuMois)).length;
+  }
+
+  /// Flux des adhésions (passées et en cours) d'une famille ; l'UI filtre sur
+  /// [AdhesionFamille.estEnCours] pour n'afficher que les actifs.
+  Stream<List<AdhesionFamille>> watchMembresActifs(int familleId) =>
+      _familles.watchMembresDeFamille(familleId);
+
+  // -------------------------------------------------------------------------
+
+  /// Règle 7 : un mois ouvert n'est jamais réécrit → l'effet glisse au premier
+  /// mois non ouvert de la session de la famille, si ce mois est déjà passé.
+  /// La borne basse (moisSuivantEvent) reste l'autorité : l'effet ne remonte
+  /// jamais en arrière (jamais facturé d'avance — règle 16).
+  Future<DateTime> _moisEffet(int familleId, DateTime moisSuivantEvent) async {
+    final adhesion = await _familles.adhesionActive(familleId);
+    if (adhesion == null) return moisSuivantEvent;
+    final mois = await _sessions.moisDe(adhesion.sessionId);
+    final nonOuvert = premierMoisNonOuvert(mois);
+    if (nonOuvert == null) return moisSuivantEvent;
+    return nonOuvert.isAfter(moisSuivantEvent) ? nonOuvert : moisSuivantEvent;
+  }
+
+  /// Premier [SessionMois] `aVenir` (jamais ouvert) ; null si tout est ouvert.
+  static DateTime? premierMoisNonOuvert(List<SessionMois> mois) {
+    final aVenir = mois.where((m) => m.statut == StatutSessionMois.aVenir);
+    if (aVenir.isEmpty) return null;
+    return aVenir.map((m) => m.debut).reduce((a, b) => a.isBefore(b) ? a : b);
+  }
+
+  /// §4.6 : dernier membre parti → famille `sortie` (soft delete, règle 10)
+  /// + `AdhesionCotisation` en `sortieFamille`, `fin_effet` = 1er du mois
+  /// suivant la date réelle. Obligations ouvertes restantes dues ; crédit > 0
+  /// → « en attente » (affiché par l'appelant).
+  Future<void> _sortieDeLaFamille(int familleId, DateTime dateReelle) async {
+    final famille = await _familleOuErreur(familleId);
+    await _familles.majFamille(famille.marquerSortie());
+
+    final adhesion = await _familles.adhesionActive(familleId);
+    if (adhesion != null) {
+      await _familles.majAdhesionCotisation(
+        adhesion.terminer(
+          StatutAdhesionCotisation.sortieFamille,
+          dateReelle: dateReelle,
+        ),
+      );
+    }
+
+    await _familles.journaliser(
+      JournalAudit.tracer(
+        objet: 'Famille',
+        objetId: familleId,
+        operation: OperationAudit.modification,
+        auteur: auteur,
+        date: dateReelle,
+        champ: 'statut',
+        valeurAvant: famille.statut.name,
+        valeurApres: StatutFamille.sortie.name,
+        motif: 'Départ du dernier membre (§4.6)',
+      ),
+    );
+  }
+
+  Future<void> _verifierAucuneAdhesionEnCours(int personneId) async {
+    final enCours = await _familles.adhesionFamilleEnCours(personneId);
+    if (enCours != null) {
+      throw OverlapError(
+        'La personne $personneId est déjà membre de la famille '
+        '${enCours.familleId} (règle 10).',
+      );
+    }
+  }
+
+  void _familleActive(Famille famille) {
+    if (famille.statut == StatutFamille.sortie) {
+      // O3 non tranché : rien n'est inventé pour le retour d'une famille sortie.
+      throw IllegalTransitionError(
+        'Famille en sortie : réactivation non spécifiée (O3).',
+      );
+    }
+  }
+
+  Future<Famille> _familleOuErreur(int id) async {
+    final f = await _familles.familleParId(id);
+    if (f == null) throw ValidationError('Famille introuvable (id: $id).');
+    return f;
+  }
+
+  Future<void> _personneOuErreur(int id) async {
+    final p = await _familles.personneParId(id);
+    if (p == null) throw ValidationError('Personne introuvable (id: $id).');
+  }
+
+  Future<AdhesionFamille> _adhesionOuErreur(int id) async {
+    final a = await _familles.adhesionFamilleParId(id);
+    if (a == null) {
+      throw ValidationError('Adhésion familiale introuvable (id: $id).');
+    }
+    return a;
+  }
+}

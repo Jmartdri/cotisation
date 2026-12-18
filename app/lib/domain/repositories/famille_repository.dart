@@ -27,7 +27,12 @@ abstract interface class FamilleRepository {
 
   Future<int> insererAdhesionFamille(AdhesionFamille adhesion);
   Future<void> majAdhesionFamille(AdhesionFamille adhesion);
+  Future<AdhesionFamille?> adhesionFamilleParId(int id);
   Future<List<AdhesionFamille>> membresDeFamille(int familleId);
+
+  /// Requêtes : flux réactif de toutes les adhésions (passées et en cours)
+  /// d'une famille.
+  Stream<List<AdhesionFamille>> watchMembresDeFamille(int familleId);
 
   Stream<List<AdhesionCotisation>> watchAdhesionsDeSession(int sessionId);
 
