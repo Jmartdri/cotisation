@@ -32,7 +32,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 **Légende** : ⬜ Non commencée · 🟡 En cours · ✅ Terminée (DoD vérifié) · ⛔ Bloquée (motif dans le journal)
 
-**Avancement global : 7 / 16 (44 %)**
+**Avancement global : 8 / 16 (50 %)**
 
 | ID | Tâche | Statut | Début | Fin | Commit(s) |
 |----|-------|--------|-------|-----|-----------|
@@ -41,7 +41,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 | 1.2 | Barème versionné | ✅ | 17/12/2026 | 17/12/2026 | de2a2f5 |
 | 2.1 | Familles & Personnes (moteur) | ✅ | 17/12/2026 | 17/12/2026 | d810a17, 220fb4d |
 | 2.2 | Mouvements de membres (moteur) | ✅ | 18/12/2026 | 18/12/2026 | 9bd806e |
-| 2.3 | Reconduction des familles (moteur) | ⬜ | — | — | — |
+| 2.3 | Reconduction des familles (moteur) | ✅ | 18/12/2026 | 18/12/2026 | 38f759d |
 | 5.3 | Design System (réduit) | ✅ | 18/12/2026 | 18/12/2026 | 2041c50 |
 | 1.3 | **UI Sessions & Barème** (1ʳᵉ app utilisable) | ✅ | 18/12/2026 | 18/12/2026 | 68407f8 |
 | 2.4 | **UI Familles & Membres** | ⬜ | — | — | — |
@@ -59,6 +59,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 |------|-------|-----------|
 | 18/12/2026 | 1.3 | ✅ terminée (commit `68407f8`) — **première tranche UI du projet** : socle applicatif (vrai `main.dart`, `composition/providers.dart`, GoRouter + `AppShell` + `SessionSwitcher` persistant via `shared_preferences`), 4 écrans (`sessions_list`, `session_form`, `echeancier`, `bareme`), `ui_mapper` = seul point lecture des enums domaine. `SessionRepository.watchMoisDe` ajouté (port + impl + fakes). **172 tests verts** (dont 4 widget shell), `flutter analyze` 0 issue, grep zéro texte/couleur en dur hors `core/`. **APK arm64 release built (22,1 Mo)** → install testée sur l'appareil pour clôture finale. Reportés/ledgerés : détail dû-par-famille (→ F4), auteur/horodatage barème (→ identité 5.2). |
 | 18/12/2026 | 2.2 | ✅ terminée (commit `9bd806e`) — `MembershipService` : entrée/sortie/transfert d'adhésion avec effet au 1er du mois suivant (règles 5-6, D30), transfert F→G en une seule opération sans écriture financière (`fin_effet` F = `debut_effet` G, règle 8, D15), événement tardif = max(1er suivant, premier mois non ouvert) (règle 7), dernier membre parti → famille `sortie` + adhésion `sortieFamille` + crédit en attente exposé (§4.6, règle 10, y compris après transfert), O3 = erreur explicite, jamais de réactivation. Queries `effectifAu` (D2) + `watchMembresActifs`. Port `FamilleRepository` +2 méthodes (impl Drift + fake). **187 tests verts** (13 service + 2 SQLite réel), `membership_service.dart` **0 ligne non couverte**, analyze 0 issue. Moteur pur : pas d'APK (règle build), le montant exact du crédit en attente vient en 3.x. |
+| 18/12/2026 | 2.3 | ✅ terminée (commit `38f759d`) — `ReconductionService` : `reconduireFamille` / `reconduireEnBloc` **atomique** (§4.5.4), adhésion `planifiee` effet au 1er mois de la nouvelle session (règle 4, D8) // O4 pending ; `activerAdhesionsPlanifiees` = la bascule O4 pour l'automate 3.1 (garde temporelle au 1er du 1er mois, ancienne → `venueATerme` clôturée à la **veille** de l'effet, nouvelle → `active` : jamais deux actives, D10 vérifié sur SQLite réel via l'index partiel) ; `watchFamillesActives` = liste de reconduction (familles `sortie` jamais proposées, O3). Port +1 méthode (`adhesionsPlanifieesDeSession`). **198 tests verts** (9 service **0 ligne non couverte** + 2 SQLite réel), analyze 0 issue. Moteur pur : pas d'APK. |
 | 18/12/2026 | 5.3 | ✅ terminée (périmètre réduit, validé dans la restructuration) — thème Material 3 seed unique + `AppSemantiques` (ThemeExtension entree/sortie/attention/info par brightness), `AppSpacing/AppRadius/AppSizes`, `AppTexts` (libellés centralisés FR ; migration ARB possible sans toucher les écrans), `AppFormats` (entiers + Ar, dd/MM/yyyy, mois FR), 5 widgets de base (`SectionCard`, `StatusChip`, `AmountText`, `AppButton`, `EmptyState`). 19 tests core verts, suite 168/168, grep zéro `Color(0x…` hors `app_colors.dart`. Reportés et ledgerés : `TextTheme` complet + galerie `/gallery` (viendront avec le shell 1.3 qui apporte les routes). |
 | 17/12/2026 | Plan | 🔀 **Restructuration UI** (validée par le partenaire) : une feature = moteur + UI utilisable dans l'APK. Création de 1.3 / 2.4 / 3.2 / 4.4 (tranches UI par feature) ; 5.4, 5.5 et 5.6 sont absorbées (bandeaux en tête de leurs documents) ; 5.3 maintenue mais réduite, just avant 1.3. Ordre réel : 2.2 → 2.3 → 5.3 → 1.3 → 2.4 → 3.1 → 3.2 → 4.1 → 4.2 → 4.3 → 4.4 → 5.2. Premier APK arm64 (compteur, signature debug) livré le 17/12 — ne contenait que le moteur : l'origine de la décision. |
 | 17/12/2026 | 2.1 | ✅ terminée, commits d810a17 + 220fb4d — 149 tests verts, **0 ligne manquante** sur les fichiers 2.1 (service + dépôt + modèles). `FamilleService` : `creerPersonne` indépendante, `creerFamille` **atomique** (famille + adhésion session + membres, garde règle 10), renommages famille/personne journalisés champ par champ (règle 31), sortie jamais suppression (D19). Horloge **injectée** (`values/horloge.dart`, fourni hors domaine) — le test d'architecture tient. Gardes D10 (index partiel) et D19 (trigger) vérifiées sur SQLite réel. NB : tranche moteur seule ; l'écran correspondant est la tâche 2.4. |
@@ -89,7 +90,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 |-------|----------|-----------|--------|
 | 2.1 — Familles & Personnes (moteur) | [2-1-familles-personnes.md](2-1-familles-personnes.md) | 5.1, 1.1 | ✅ |
 | 2.2 — Mouvements de membres (moteur d'effet) | [2-2-membres-mouvements.md](2-2-membres-mouvements.md) | 2.1 | ✅ |
-| 2.3 — Reconduction des familles (moteur) | [2-3-reconduction.md](2-3-reconduction.md) | 2.2, 1.1 | ⬜ |
+| 2.3 — Reconduction des familles (moteur) | [2-3-reconduction.md](2-3-reconduction.md) | 2.2, 1.1 | ✅ |
 | 2.4 — **UI Familles & Membres** | [2-4-ui-familles-membres.md](2-4-ui-familles-membres.md) | 1.3, 2.2, 2.3 | ⬜ |
 
 ## F3 — Facturation mensuelle
