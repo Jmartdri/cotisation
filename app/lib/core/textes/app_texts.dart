@@ -27,6 +27,67 @@ abstract final class AppTexts {
   static const String bareme = 'Barème';
   static const String confirmerValidationSession =
       'Valider la session ? Les dates et l\'échéancier seront figés.';
+  static const String cloturer = 'Clôturer';
+  static const String sessionIntrouvable =
+      'Session introuvable ou déjà validée.';
+  static const String sessionPrecedente = 'Session précédente';
+  static const String sessionSuivante = 'Session suivante';
+  static const String mois = 'mois';
+  static const String echeancierFigeAValidation =
+      "L'échéancier apparaît à la validation de la session.";
+  static const String moisOuvert = 'Mois ouvert';
+  static const String moisEnAttente = "En attente d'ouverture";
+
+  // Formulaire session
+  static const String libelleSession = 'Libellé de la session';
+  static const String dateDebut = 'Date de début';
+  static const String choisirDate = 'Choisir…';
+  static const String nombreDeMois = 'Nombre de mois';
+  static const String aideNombreDeMois = 'Entre 1 et 60.';
+  static const String erreurRequis = 'Requis';
+  static const String erreurNbMois = 'Entre 1 et 60';
+  static const String aideRenseignezDates =
+      'Renseignez début et nombre de mois.';
+
+  // Barème
+  static const String montantEnVigueur = 'Montant en vigueur';
+  static const String montantVide = '—';
+  static const String historique = 'Historique';
+  static const String definirBareme = 'Définir le barème';
+  static const String nouveauMontant = 'Nouveau montant';
+  static const String montantDeCotisation = 'Montant de cotisation';
+  static const String aideMontantBareme = 'Entier positif, en Ariary.';
+  static const String baremeEnregistre = 'Barème enregistré.';
+  static const String aPartirDu = 'à partir du';
+
+  // Messages d'action réussie (SnackBar)
+  static const String sessionValidee = 'Session validée : échéancier créé.';
+  static const String sessionCloturee = 'Session clôturée.';
+
+  // Étiquettes de composition (formate un rendu, jamais de phrase figée)
+  static String periodeBareme(String debut, String? fin) =>
+      fin == null ? '$aPartirDu $debut' : 'du $debut au $fin';
+  static String finDeSession(DateTime d) =>
+      'Fin de session : ${d.day}/${d.month}/${d.year}';
+  static String nbMois(int n) => '$n mois';
+  static String periodeSession(String debut, String fin, int n) =>
+      '$debut → $fin · $n mois';
+
+  /// Noms de mois courts (échéancier). Un seul jeu pour toute l'app.
+  static const List<String> moisCourt = [
+    'janv.',
+    'févr.',
+    'mars',
+    'avr.',
+    'mai',
+    'juin',
+    'juil.',
+    'août',
+    'sept.',
+    'oct.',
+    'nov.',
+    'déc.',
+  ];
 
   // Statuts (StatusChip)
   static String statutSession(StatutSessionUi s) => switch (s) {

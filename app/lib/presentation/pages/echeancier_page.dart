@@ -29,7 +29,7 @@ class EcheancierPage extends ConsumerWidget {
           // Brouillon pas encore validé : l'échéancier se fige à la validation.
           return const Center(
             child: Text(
-              "L'échéancier apparaît à la validation de la session.",
+              AppTexts.echeancierFigeAValidation,
               textAlign: TextAlign.center,
             ),
           );
@@ -52,8 +52,8 @@ class EcheancierPage extends ConsumerWidget {
                   title: Text(libelleMois(m, liste.length)),
                   subtitle: Text(
                     m.statut == StatutSessionMois.ouvert
-                        ? 'Mois ouvert'
-                        : "En attente d'ouverture",
+                        ? AppTexts.moisOuvert
+                        : AppTexts.moisEnAttente,
                   ),
                 ),
               ),

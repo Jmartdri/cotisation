@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/format/app_formats.dart';
 import '../../core/textes/app_texts.dart';
 import '../../core/theme/app_dims.dart';
 import '../../core/widgets/status_chip.dart';
@@ -34,9 +35,11 @@ class SessionsListPage extends ConsumerWidget {
             child: ListTile(
               title: Text(s.libelle),
               subtitle: Text(
-                '${s.dateDebut.day}/${s.dateDebut.month}/${s.dateDebut.year}'
-                ' → ${s.dateFin.day}/${s.dateFin.month}/${s.dateFin.year}'
-                ' · ${s.nbMois} mois',
+                AppTexts.periodeSession(
+                  AppFormats.date(s.dateDebut),
+                  AppFormats.date(s.dateFin),
+                  s.nbMois,
+                ),
               ),
               trailing: StatusChip(statutSessionUi(s.statut)),
               onTap: () {
@@ -78,7 +81,7 @@ class SessionsListPage extends ConsumerWidget {
             if (session.statut == StatutSession.active)
               ListTile(
                 leading: const Icon(Icons.lock),
-                title: const Text('Clôturer'),
+                title: const Text(AppTexts.cloturer),
                 onTap: () => Navigator.pop(context, 'cloturer'),
               ),
           ],
@@ -118,7 +121,7 @@ class SessionsListPage extends ConsumerWidget {
     try {
       await ref.read(sessionServiceProvider).validerSession(id);
       if (context.mounted) {
-        _snack(context, 'Session validée : échéancier créé.');
+        _snack(context, AppTexts.sessionValidee);
       }
     } catch (e) {
       if (context.mounted) _snack(context, messageErreur(e));
@@ -128,7 +131,7 @@ class SessionsListPage extends ConsumerWidget {
   Future<void> _cloturer(BuildContext context, WidgetRef ref, int id) async {
     try {
       await cloturerSessionCommand(ref, id);
-      if (context.mounted) _snack(context, 'Session clôturée.');
+      if (context.mounted) _snack(context, AppTexts.sessionCloturee);
     } catch (e) {
       if (context.mounted) _snack(context, messageErreur(e));
     }

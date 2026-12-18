@@ -35,15 +35,18 @@ class BaremePage extends ConsumerWidget {
         children: [
           Card(
             child: ListTile(
-              title: const Text('Montant en vigueur'),
+              title: const Text(AppTexts.montantEnVigueur),
               trailing: courant != null
                   ? AmountText(courant.montant.value)
-                  : const Text('—'),
+                  : const Text(AppTexts.montantVide),
             ),
           ),
           const SizedBox(height: AppSpacing.m),
           if (liste.isNotEmpty) ...[
-            Text('Historique', style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              AppTexts.historique,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: AppSpacing.xs),
             for (final b in liste.reversed)
               ListTile(
@@ -57,7 +60,9 @@ class BaremePage extends ConsumerWidget {
           ],
           const SizedBox(height: AppSpacing.l),
           AppButton(
-            label: courant == null ? 'Définir le barème' : 'Nouveau montant',
+            label: courant == null
+                ? AppTexts.definirBareme
+                : AppTexts.nouveauMontant,
             variante: VarianteButton.primaire,
             onPressed: () => _saisie(context, ref, session.id!),
           ),
@@ -67,13 +72,10 @@ class BaremePage extends ConsumerWidget {
     );
   }
 
-  String _periodeBareme(Bareme b) {
-    final debut = AppFormats.date(b.dateDebut);
-    final fin = b.dateFin;
-    return fin == null
-        ? 'à partir du $debut'
-        : 'du $debut au ${AppFormats.date(fin)}';
-  }
+  String _periodeBareme(Bareme b) => AppTexts.periodeBareme(
+    AppFormats.date(b.dateDebut),
+    b.dateFin == null ? null : AppFormats.date(b.dateFin!),
+  );
 
   Future<void> _saisie(
     BuildContext context,
@@ -84,7 +86,7 @@ class BaremePage extends ConsumerWidget {
     final montant = await showDialog<int>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Montant de cotisation'),
+        title: const Text(AppTexts.montantDeCotisation),
         content: TextField(
           key: const Key('champ-montant'),
           controller: controleur,
@@ -92,7 +94,7 @@ class BaremePage extends ConsumerWidget {
           autofocus: true,
           decoration: const InputDecoration(
             labelText: AppTexts.montant,
-            helperText: 'Entier positif, en Ariary.',
+            helperText: AppTexts.aideMontantBareme,
           ),
         ),
         actions: [
@@ -123,9 +125,9 @@ class BaremePage extends ConsumerWidget {
         dateDebut: DateTime(maintenant.year, maintenant.month),
       );
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Barème enregistré.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(AppTexts.baremeEnregistre)),
+        );
       }
     } catch (e) {
       if (context.mounted) {

@@ -32,7 +32,7 @@ class SessionSwitcher extends ConsumerWidget {
             children: [
               IconButton(
                 icon: const Icon(Icons.chevron_left),
-                tooltip: 'Session précédente',
+                tooltip: AppTexts.sessionPrecedente,
                 onPressed: sessions.isEmpty
                     ? null
                     : () => _decale(ref, sessions, courante?.id, -1),
@@ -53,7 +53,7 @@ class SessionSwitcher extends ConsumerWidget {
               ),
               IconButton(
                 icon: const Icon(Icons.chevron_right),
-                tooltip: 'Session suivante',
+                tooltip: AppTexts.sessionSuivante,
                 onPressed: sessions.isEmpty
                     ? null
                     : () => _decale(ref, sessions, courante?.id, 1),
