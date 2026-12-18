@@ -29,6 +29,11 @@ int _destinationActive(String chemin) {
 /// session. Un écran de réglage = une entrée ; on y ajoute les futurs
 /// paramétrages (F4 : motifs, opérateur) sans toucher au shell.
 enum _Parametrage {
+  nouvelleSession(
+    '/sessions/nouvelle',
+    Icons.add_circle_outline,
+    AppTexts.nouvelleSession,
+  ),
   bareme('/bareme', Icons.payments_outlined, AppTexts.bareme),
   echeancier('/echeancier', Icons.calendar_month_outlined, AppTexts.echeancier);
 
@@ -59,7 +64,13 @@ class AppShell extends ConsumerWidget {
             tooltip: AppTexts.parametrages,
             icon: const Icon(Icons.settings_outlined),
             onSelected: (p) {
-              if (chemin != p.route) context.go(p.route);
+              // Le formulaire est une route empilée hors shell : on la pousse
+              // (retour = pop) ; les écrans de réglage sont dans le shell.
+              if (p == _Parametrage.nouvelleSession) {
+                context.push(p.route);
+              } else if (chemin != p.route) {
+                context.go(p.route);
+              }
             },
             itemBuilder: (context) => [
               for (final p in _Parametrage.values)

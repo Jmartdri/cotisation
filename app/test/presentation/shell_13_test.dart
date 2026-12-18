@@ -122,4 +122,23 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Barème'), findsWidgets);
   });
+
+  testWidgets('menu Parametrages mene au formulaire nouvelle session', (
+    tester,
+  ) async {
+    await creerSessionActive();
+    await tester.pumpWidget(boot());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Paramétrages'));
+    await tester.pumpAndSettle();
+
+    // Le formulaire est accessible depuis le menu, même avec une session active.
+    expect(find.text('Nouvelle session'), findsOneWidget);
+    await tester.tap(find.text('Nouvelle session'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('champ-libelle')), findsOneWidget);
+    expect(find.byKey(const Key('champ-nb-mois')), findsOneWidget);
+  });
 }
