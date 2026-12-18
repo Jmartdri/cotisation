@@ -116,6 +116,16 @@ class SessionRepositoryImpl implements SessionRepository {
   }
 
   @override
+  Stream<List<SessionMois>> watchMoisDe(int sessionId) {
+    final q = _db.select(_db.sessionMois)
+      ..where((t) => t.sessionId.equals(sessionId))
+      ..orderBy([(t) => OrderingTerm.asc(t.sequence)]);
+    return q.watch().map(
+      (rows) => rows.map(_moisToDomain).toList(growable: false),
+    );
+  }
+
+  @override
   Future<List<Session>> tout() async {
     final q = _db.select(_db.sessions)
       ..orderBy([(t) => OrderingTerm.asc(t.dateDebut)]);

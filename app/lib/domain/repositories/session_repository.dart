@@ -19,6 +19,7 @@ abstract interface class SessionRepository {
   Future<void> syncEcheancier(int sessionId, DateTime dateDebut, int nbMois);
 
   Future<List<SessionMois>> moisDe(int sessionId);
+  Stream<List<SessionMois>> watchMoisDe(int sessionId);
 
   Future<List<Session>> tout();
 

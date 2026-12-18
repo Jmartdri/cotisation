@@ -11,6 +11,8 @@ abstract final class AppTexts {
   static const String tableauDeBord = 'Tableau de bord';
   static const String nouvelleSession = 'Nouvelle session';
   static const String modifier = 'Modifier';
+  static const String libelle = 'Libellé';
+  static const String montant = 'Montant';
   static const String valider = 'Valider';
   static const String annuler = 'Annuler';
   static const String enregistrer = 'Enregistrer';
@@ -38,6 +40,8 @@ abstract final class AppTexts {
       'Cette période en chevauche une autre : créneaux interdits (règle 3).';
   static const String erreurMontantInvalide =
       'Le montant doit être un entier strictement positif.';
+  static const String erreurGenerique =
+      'Opération impossible : vérifiez la saisie et réessayez.';
   static const String erreurDateHorsSession =
       'La date doit être dans la session.';
   static const String erreurPremierDeMois = 'La date doit être le 1er du mois.';

@@ -55,6 +55,10 @@ class FakeSessionRepository implements SessionRepository {
   Future<List<SessionMois>> moisDe(int sessionId) async => [];
 
   @override
+  Stream<List<SessionMois>> watchMoisDe(int sessionId) =>
+      Stream.value(const []);
+
+  @override
   Future<List<Session>> tout() async => sessions.values.toList();
 
   @override

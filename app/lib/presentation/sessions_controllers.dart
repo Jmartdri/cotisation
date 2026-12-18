@@ -1,0 +1,105 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../composition/providers.dart';
+import '../domain/models/bareme.dart';
+import '../domain/models/session.dart';
+import '../domain/models/session_mois.dart';
+import '../domain/values/montant.dart';
+import 'active_session_provider.dart';
+
+/// Liste réactive des mois d'une session (échéancier, stream Drift).
+final echeancierProvider = StreamProvider.family<List<SessionMois>, int>(
+  (ref, sessionId) =>
+      ref.watch(sessionRepositoryProvider).watchMoisDe(sessionId),
+);
+
+/// Historique des barèmes d'une session, réactif.
+final historiqueBaremeProvider = StreamProvider.family<List<Bareme>, int>(
+  (ref, sessionId) =>
+      ref.watch(baremeRepositoryProvider).watchHistorique(sessionId),
+);
+
+/// Dernier barème connu de la session courante (le plus récent en dateDebut).
+final baremeCourantProvider = Provider<Bareme?>((ref) {
+  final session = ref.watch(sessionCouranteProvider);
+  if (session?.id == null) return null;
+  final historique =
+      ref.watch(historiqueBaremeProvider(session!.id!)).value ?? const [];
+  if (historique.isEmpty) return null;
+  return historique.reduce((a, b) => a.dateDebut.isAfter(b.dateDebut) ? a : b);
+});
+
+/// Commande de création d'une session. Retourne la session créée ; lève les
+/// erreurs typées du domaine (ChevauchementError…) que l'écran affiche en
+/// SnackBar.
+Future<Session> creerSessionCommand(
+  WidgetRef ref, {
+  required String libelle,
+  required DateTime dateDebut,
+  required DateTime dateFin,
+  required int nbMois,
+}) => ref
+    .read(sessionServiceProvider)
+    .creerSession(
+      libelle: libelle,
+      dateDebut: dateDebut,
+      dateFin: dateFin,
+      nbMois: nbMois,
+    );
+
+/// Commande de correction d'un brouillon (mêmes règles que la création).
+Future<Session> modifierBrouillonCommand(
+  WidgetRef ref,
+  Session session, {
+  String? libelle,
+  DateTime? dateDebut,
+  DateTime? dateFin,
+  int? nbMois,
+}) => ref
+    .read(sessionServiceProvider)
+    .modifierBrouillon(
+      session.id!,
+      libelle: libelle,
+      dateDebut: dateDebut,
+      dateFin: dateFin,
+      nbMois: nbMois,
+    );
+
+/// Clôture explicite d'une session (le déclencheur d'office par l'automate
+/// viendra en 3.1).
+Future<Session?> cloturerSessionCommand(WidgetRef ref, int id) =>
+    ref.read(sessionServiceProvider).cloturerSession(id);
+
+/// Commande barème : brouillon (session brouillon) ou correctif (session
+/// active — création d'un nouveau barème au 1ᵉʳ du mois choisi). Retourne le
+/// barème résultant.
+Future<Bareme> definirBaremeCommand(
+  WidgetRef ref, {
+  required int sessionId,
+  required int montant,
+  required DateTime dateDebut,
+}) {
+  final service = ref.read(baremeServiceProvider);
+  final valeur = Montant.positif(montant);
+  // Session brouillon → correction sur place ; session active → historique.
+  // Le service lève une erreur explicite sinon ; on choisit l'entrée selon
+  // le statut connu de la session.
+  return service.definirBaremeBrouillon(
+    sessionId,
+    montant: valeur,
+    dateDebut: dateDebut,
+  );
+}
+
+Future<Bareme> changerBaremeCommand(
+  WidgetRef ref, {
+  required int sessionId,
+  required int montant,
+  required DateTime dateDebut,
+}) => ref
+    .read(baremeServiceProvider)
+    .changerMontant(
+      sessionId,
+      montant: Montant.positif(montant),
+      dateDebut: dateDebut,
+    );

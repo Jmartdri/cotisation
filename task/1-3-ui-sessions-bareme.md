@@ -10,27 +10,34 @@
 
 ## Socle applicatif (ex-5.4/5.5 — périmètre minimal pour cette tranche)
 
-- [ ] Vrai `main.dart` : ProviderScope + ouverture `AppDatabase` (chemin fichier réel) + injection services dans Riverpod
-- [ ] GoRouter : `/sessions`, `/sessions/:id` ; écran guidé « créer la première session » si aucune session
-- [ ] Shell minimal : `AppBar` titre + sélecteur de session `< Session >` toujours visible (lit/écrit `activeSessionProvider`, survit au redémarrage, suit les streams Drift)
-- [ ] Conventions Riverpod (cf. `state_management.md`) : StreamProvider pour les queries, AsyncNotifier pour les commandes, erreurs métier typées → SnackBar lisible, **aucun widget n'appelle Drift directement**
+- [x] Vrai `main.dart` : `ProviderScope` + `AppDatabase` + `PreferencesStore.initialiser()` ; `composition/providers.dart` injecte DB/repos/services/`horlogeProvider` dans Riverpod.
+- [x] GoRouter (`presentation/routes.dart`) : `/sessions`, `/echeancier`, `/bareme` dans un `ShellRoute` ; `/sessions/nouvelle` et `/sessions/:id/modifier` hors shell ; écran guidé « créer la première session » si aucune session (`AppShell` EmptyState + CTA).
+- [x] Shell (`presentation/app_shell.dart`) : `AppBar` titre de route + `SessionSwitcher` (`< Session >`) **hors zone scrollable** → jamais masqué ; lit/écrit `activeSessionProvider`, survit au redémarrage (`shared_preferences`), suit les streams Drift (`sessionCouranteProvider` retombe sur l'active si la sélection est clôturée/supprimée).
+- [x] Conventions Riverpod (`state_management.md`) : `StreamProvider`/`StreamProvider.family` pour les queries, fonctions de commande minces → service, erreurs `DomainError` → SnackBar lisible (`messageErreur`), **aucun widget n'appelle Drift directement** (tout passe par les providers).
 
 ## Écrans Sessions (moteur 1.1)
 
-- [ ] `sessions_list_screen.dart` : cartes + `StatusChip`, session active surlignée, FAB « Nouvelle session »
-- [ ] `session_form` : création/édition brouillon (libellé, dates, nb mois) ; erreurs de chevauchement affichées en ligne
-- [ ] `session_detail_screen.dart` : header (dates, statut, barème actif) + liste **échéancier** des mois (dû/statut, depuis la vue `obligation_detail`)
-- [ ] Action « Valider la session » avec Dialog de confirmation (bascule brouillon → active, génération échéancier)
+- [x] `pages/sessions_list_page.dart` : cartes + `StatusChip`, session courante surlignée, CTA « Nouvelle session », actions longues (Modifier / Valider / Clôturer).
+- [x] `pages/session_form_page.dart` : création/édition brouillon (libellé, date début, nb mois → dateFin calculée) ; erreurs de chevauchement/`ValidationError` en SnackBar.
+- [x] `pages/echeancier_page.dart` : échéancier de la session courante — un mois par ligne (nom + rang `n/total` + statut ouvert/en attente), via `watchMoisDe` (stream). **Reporté à F4** : le détail « dû par famille » (vue `obligation_detail`) — c'est de la collecte, pas de la session ; l'écran reste la liste des mois.
+- [x] Action « Valider la session » avec `AlertDialog` de confirmation (bascule brouillon → active, génération échéancier).
 
 ## Écrans Barème (moteur 1.2)
 
-- [ ] `bareme_edit_sheet.dart` : montant entier > 0, date = 1er du mois sinon refus affiché ; correction en brouillon
-- [ ] Historique du barème de la session (périodes, montants, qui, quand)
+- [x] `pages/bareme_page.dart` : montant en vigueur + saisie (entier > 0, refus sinon) ; date = 1ᵉʳ du mois courant (helper central), brouillon → correction sur place, actif → nouveau barème ; **report mineur** : le sélecteur de mois cible est fixé au mois courant (le choix d'un 1ᵉʳ de mois futur vient avec l'échéancier interactif F4).
+- [x] Historique du barème de la session (périodes, montants, actif). **Report** : « qui / quand » (auteur/horodatage) — l'UI lit l'historique Drift ; le champ auteur dépend de l'identité (O1/5.2), pas encore branché.
 
 ## Critères d'acceptation (DoD)
 
-- [ ] APK arm64 : créer une session brouillon, définir son barème, la valider, parcourir l'échéancier — **entièrement à l'écran**.
-- [ ] Session par défaut = active ; si aucune → guidage création. Sélecteur jamais masqué par le scroll.
-- [ ] Insertion en base hors UI → l'écran abonné se met à jour sans refresh (widget test Stream → provider → widget).
-- [ ] Chaque écran gère loading/empty/error via `AsyncValue.when()` ; zéro texte/couleur en dur (règle 5.3).
-- [ ] `flutter analyze` 0 issue ; tests (unit + widget) verts.
+- [ ] APK arm64 : créer une session brouillon, définir son barème, la valider, parcourir l'échéancier — **entièrement à l'écran**. *(build en cours — à cocher une fois l'APK produit et l'install testée sur l'appareil)*
+- [x] Session par défaut = active ; si aucune → guidage création. Sélecteur jamais masqué par le scroll (prouvé `test/presentation/shell_13_test.dart`).
+- [x] Insertion en base hors UI → l'écran abonné se met à jour sans refresh (widget test : `creerSessionActive()` via le service → `pumpWidget` → le switcher affiche la session).
+- [x] Chaque écran gère loading/empty/error via `AsyncValue.when()` ; zéro texte/couleur en dur hors `core/` (règle 5.3).
+- [x] `flutter analyze` 0 issue ; tests verts (172, dont 4 widget shell 1.3).
+
+## Journal d'exécution (18/12/2026)
+
+- Fichiers créés : `composition/providers.dart`, `presentation/{routes,app_shell,session_switcher,active_session_provider,sessions_controllers,ui_mapper,preferences_store}.dart`, `presentation/pages/{sessions_list,echeancier,bareme,session_form}_page.dart` ; `main.dart` remplacé ; dépendance `shared_preferences` ajoutée.
+- `SessionRepository.watchMoisDe` ajouté (port + impl Drift + fakes de test) pour l'échéancier réactif.
+- Choix : `ui_mapper.dart` = **seul** point où l'UI lit un enum domaine (`statutSessionUi`, `messageErreur`, `libelleMois`).
+- Reportés et ledgerés (sans bloquer la tranche) : détail dû-par-famille (→ F4), auteur/horodatage du barème (→ identité 5.2), choix de mois cible du barème (→ échéancier interactif F4).
