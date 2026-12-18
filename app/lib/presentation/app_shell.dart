@@ -9,9 +9,10 @@ import 'active_session_provider.dart';
 import 'session_switcher.dart';
 
 /// Destinations de la barre du bas : la barre est la navigation principale.
+/// Libellé court (le nom du mois en détail s'affiche dans l'écran, pas ici).
 enum _Destination {
-  sessions('/', Icons.groups, AppTexts.sessions),
-  mois('/mois', Icons.event_available, AppTexts.moisEnRetard);
+  sessions('/sessions', Icons.groups, AppTexts.sessions),
+  mois('/mois', Icons.event_available, AppTexts.mois);
 
   const _Destination(this.route, this.icone, this.libelle);
   final String route;
