@@ -1,0 +1,202 @@
+import '../models/adhesion_cotisation.dart';
+import '../models/obligation_mensuelle.dart';
+import '../models/session.dart';
+import '../models/session_mois.dart';
+import '../repositories/bareme_repository.dart';
+import '../repositories/famille_repository.dart';
+import '../repositories/obligation_repository.dart';
+import '../repositories/session_repository.dart';
+import '../values/date_effects.dart';
+import '../values/horloge.dart';
+import '../values/statuts.dart';
+
+export '../repositories/obligation_repository.dart'
+    show ObligationCreee, ResultatOuverture;
+
+/// Tâche 3.1 — Ouverture de mois : l'automate central (D31, §4.3).
+///
+/// Chaque 1er du mois, pour chaque famille dont l'`AdhesionCotisation` couvre
+/// le mois (règle 12 : `debutEffet` inclus → `finEffet` **exclu**) :
+/// `effectif au 1er` × `barème en vigueur` → `ObligationMensuelle` **figée**
+/// (statut `en_attente`), puis le `SessionMois` passe `ouvert` (+ `ouvert_le`).
+/// Rien ne bouge plus dans un mois ouvert : les événements saisis en cours de
+/// mois n'agissent que le mois suivant (ce sont les dates d'effet qui décident).
+///
+/// Ordre d'un cycle : bascule O4 (2.3) → clôtures échues (§4.1) → ouverture
+/// des mois dus **dans l'ordre chronologique** (rattrapage du démarrage).
+/// Un mois = **une seule transaction** ; deux exécutions = un seul effet.
+///
+/// L'imputation du crédit disponible sur la nouvelle obligation (déclencheur
+/// b, règle 18) se branche en [onMoisOuvert] par la tâche 4.1.
+class OuvertureMoisService {
+  OuvertureMoisService({
+    required SessionRepository sessions,
+    required FamilleRepository familles,
+    required BaremeRepository baremes,
+    required ObligationRepository obligations,
+    required this.horloge,
+    this.onMoisOuvert,
+  }) : _sessions = sessions,
+       _familles = familles,
+       _baremes = baremes,
+       _obligations = obligations;
+
+  final SessionRepository _sessions;
+  final FamilleRepository _familles;
+  final BaremeRepository _baremes;
+  final ObligationRepository _obligations;
+
+  /// Horloge injectée — le domaine ne lit jamais l'heure système lui-même.
+  final Horloge horloge;
+
+  /// Hook 4.1 : appelé par mois ouvert, dans la transaction de ce mois.
+  /// Y brancher l'imputation FIFO du crédit (déclencheur b, règle 18).
+  final Future<void> Function(int sessionId, DateTime premierDuMois)?
+  onMoisOuvert;
+
+  /// `openMonth(targetMonth)` du doc — la cible est implicite : **tous** les
+  /// mois dont le 1er est atteint et qui ne sont pas encore ouverts, y compris
+  /// les mois passés sans que l'app tourne (rattrapage du démarrage).
+  Future<ResultatOuverture> openMonth() async {
+    final maintenant = horloge();
+    final moisOuverts = <(int, DateTime)>[];
+    final obligations = <ObligationCreee>[];
+
+    // 1. Bascule O4 (2.3) avant la facturation du mois : // O4 pending
+    await _activerPlanifiees(maintenant);
+
+    // 2. Clôture automatique des sessions dont dateFin est passée (§4.1).
+    await _sessions.cloturerSessionsEchues(maintenant);
+
+    // 3. Mois à ouvrir, dans l'ordre chronologique (rattrapage).
+    for (final (session, mois) in await _moisDuAVenir(maintenant)) {
+      if (await _familles.moisEstOuvert(mois.id!)) continue; // idempotence
+      final creees = await _ouvrirMois(session.id!, mois, maintenant);
+      moisOuverts.add((session.id!, mois.debut));
+      obligations.addAll(creees);
+    }
+    return ResultatOuverture(
+      moisOuverts: moisOuverts,
+      obligations: obligations,
+    );
+  }
+
+  /// Query D2 : effectif au 1er (règle 12) — alimente aussi l'UI (3.2).
+  Future<int> effectifAu(int familleId, DateTime premierDuMois) async {
+    final membres = await _familles.membresDeFamille(familleId);
+    return membres.where((a) => a.compteAu(premierDuMois)).length;
+  }
+
+  // -------------------------------------------------------------------------
+
+  /// Bascule O4 : `planifiee → active` dès le 1er du premier mois de la
+  /// nouvelle session, ancienne adhésion → `venue_a_terme` clôturée à la
+  /// veille de l'effet (jamais deux actives, D10). // O4 pending
+  Future<void> _activerPlanifiees(DateTime maintenant) async {
+    final seul = dateOnly(maintenant);
+    for (final a in await _familles.adhesionsPlanifieesDeToutesSessions()) {
+      if (!a.periode.debutEffet.isAfter(seul)) {
+        await _familles.transaction(() => _basculer(a));
+      }
+    }
+  }
+
+  Future<void> _basculer(AdhesionCotisation planifiee) async {
+    final ancienne = await _familles.adhesionActive(planifiee.familleId);
+    if (ancienne != null &&
+        ancienne.periode.debutEffet.isBefore(planifiee.periode.debutEffet)) {
+      await _familles.majAdhesionCotisation(
+        ancienne.terminer(
+          StatutAdhesionCotisation.venueATerme,
+          dateReelle: planifiee.periode.debutEffet.subtract(
+            const Duration(days: 1),
+          ),
+        ),
+      );
+    }
+    await _familles.majAdhesionCotisation(
+      AdhesionCotisation(
+        id: planifiee.id,
+        familleId: planifiee.familleId,
+        sessionId: planifiee.sessionId,
+        dateDebut: planifiee.dateDebut,
+        periode: planifiee.periode,
+        statutAdhesion: StatutAdhesionCotisation.active,
+      ),
+    );
+  }
+
+  Future<List<(Session, SessionMois)>> _moisDuAVenir(
+    DateTime maintenant,
+  ) async {
+    final seul = dateOnly(maintenant);
+    final dus = <(Session, SessionMois)>[];
+    for (final session in await _sessions.tout()) {
+      if (session.statut != StatutSession.active) continue;
+      for (final m in await _sessions.moisDe(session.id!)) {
+        if (!m.estOuvert && !m.debut.isAfter(seul)) dus.add((session, m));
+      }
+    }
+    dus.sort((a, b) => a.$2.debut.compareTo(b.$2.debut));
+    return dus;
+  }
+
+  Future<List<ObligationCreee>> _ouvrirMois(
+    int sessionId,
+    SessionMois mois,
+    DateTime maintenant,
+  ) async {
+    // Les calculs se font hors transaction (la base est READ UNCOMMITTED :
+    // pas de transactions imbriquées) ; l'écriture est une transaction unique.
+    final bareme = await _baremes.appliquantAu(sessionId, mois.debut);
+    if (bareme == null) {
+      throw StateError(
+        'Aucun barème en vigueur au ${mois.debut} pour la session $sessionId.',
+      );
+    }
+
+    final dues = <ObligationCreee>[];
+    final adhesions = await _familles.adhesionsCouvrantMois(mois.debut);
+    for (final adhesion in adhesions.where((a) => a.sessionId == sessionId)) {
+      // La premiere facture d'une famille correspond a son premier mois
+      // d'existence (debut_effet) ; les 1ers de mois anterieurs ne lui sont
+      // jamais factures (règle du README : une famille ne doit rien avant son
+      // premier mois d'appartenance).
+      if (mois.debut.isBefore(adhesion.periode.debutEffet)) continue;
+      if (await _obligations.parAdhesionEtMois(adhesion.id!, mois.id!) !=
+          null) {
+        continue; // idempotence
+      }
+      final effectif = await effectifAu(adhesion.familleId, mois.debut);
+      if (effectif == 0) continue; // rien à facturer (famille vide)
+
+      dues.add(
+        ObligationCreee(
+          familleId: adhesion.familleId,
+          obligation: ObligationMensuelle.facturer(
+            adhesionCotisationId: adhesion.id!,
+            sessionMoisId: mois.id!,
+            baremeId: bareme.id!,
+            effectif: effectif,
+            montantBareme: bareme.montant,
+          ),
+        ),
+      );
+    }
+
+    final aEcrire = dues.map((d) => d.obligation).toList(growable: false);
+    await _familles.transaction(() async {
+      // Relire les mois à écrire dans la transaction : entre le calcul et
+      // l'écriture, rien d'autre ne tourne (app mono-utilisateur locale).
+      await _familles.ouvrirMois(
+        mois: mois,
+        obligations: aEcrire,
+        ouvertLe: maintenant,
+      );
+      if (onMoisOuvert != null) {
+        await onMoisOuvert!(sessionId, mois.debut);
+      }
+    });
+    return dues;
+  }
+}

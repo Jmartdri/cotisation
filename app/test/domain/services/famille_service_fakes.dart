@@ -2,10 +2,12 @@ import 'package:cotisation/domain/models/adhesion_cotisation.dart';
 import 'package:cotisation/domain/models/adhesion_famille.dart';
 import 'package:cotisation/domain/models/famille.dart';
 import 'package:cotisation/domain/models/journal_audit.dart';
+import 'package:cotisation/domain/models/obligation_mensuelle.dart';
 import 'package:cotisation/domain/models/personne.dart';
 import 'package:cotisation/domain/models/session.dart';
 import 'package:cotisation/domain/models/session_mois.dart';
 import 'package:cotisation/domain/repositories/famille_repository.dart';
+import 'package:cotisation/domain/repositories/obligation_repository.dart';
 import 'package:cotisation/domain/repositories/session_repository.dart';
 import 'package:cotisation/domain/values/date_effects.dart';
 import 'package:cotisation/domain/values/mois_calendaire.dart';
@@ -88,13 +90,38 @@ class FakeSessionRepository implements SessionRepository {
       Stream.value(const []);
 
   @override
-  Future<List<Session>> tout() async => [
-    ...sessions.values,
-    if (statut == StatutSession.active) _la(sessionId, statut),
-  ];
+  Future<List<Session>> tout() async => sessions.values.toList();
 
   @override
   Stream<List<Session>> watchTout() => Stream.value(sessions.values.toList());
+
+  @override
+  Future<void> majMois(SessionMois mois) async {
+    // La liste stockee est modifiee en place : l'automate relit le mois apres.
+    final liste = moisParSession.putIfAbsent(
+      mois.sessionId,
+      () => List.of(_mois),
+    );
+    final i = liste.indexWhere((m) => m.id == mois.id);
+    if (i >= 0) {
+      liste[i] = mois;
+    } else {
+      liste.add(mois);
+    }
+  }
+
+  @override
+  Future<void> cloturerSessionsEchues(DateTime maintenant) async {
+    for (final id in sessions.keys.toList()) {
+      final s = sessions[id]!;
+      if (s.statut == StatutSession.active &&
+          !s.dateFin.isAfter(
+            DateTime(maintenant.year, maintenant.month, maintenant.day),
+          )) {
+        sessions[id] = s.cloturer();
+      }
+    }
+  }
 }
 
 class FakeFamilleRepository implements FamilleRepository {
@@ -196,6 +223,42 @@ class FakeFamilleRepository implements FamilleRepository {
   @override
   Future<List<AdhesionCotisation>> adhesionsDeFamille(int familleId) async =>
       adhesions.values.where((a) => a.familleId == familleId).toList();
+
+  @override
+  Future<List<AdhesionCotisation>>
+  adhesionsPlanifieesDeToutesSessions() async => adhesions.values
+      .where((a) => a.statutAdhesion == StatutAdhesionCotisation.planifiee)
+      .toList();
+
+  @override
+  Future<List<AdhesionCotisation>> adhesionsCouvrantMois(
+    DateTime premierDuMois,
+  ) async =>
+      adhesions.values.where((a) => a.couvreLeMois(premierDuMois)).toList();
+
+  @override
+  Future<bool> moisEstOuvert(int sessionMoisId) async =>
+      moisOuverts.any((m) => m.id == sessionMoisId);
+
+  @override
+  Future<void> ouvrirMois({
+    required SessionMois mois,
+    required List<ObligationMensuelle> obligations,
+    required DateTime ouvertLe,
+  }) => transaction(() async {
+    moisOuverts.add(mois.ouvrir(le: ouvertLe));
+    for (final o in obligations) {
+      // Meme chemin qu'en base reelle : l insert passe par le port des
+      // obligations (l index unique y refuse tout doublon).
+      await obligationsDuPort!.inserer(o);
+    }
+  });
+
+  /// Le port partage que le test inspecte (FakeObligationRepository du test).
+  ObligationRepository? obligationsDuPort;
+
+  /// Écrans de l'automate 3.1 dans le fake.
+  final List<SessionMois> moisOuverts = [];
 
   @override
   Future<int> insererAdhesionFamille(AdhesionFamille a) async {

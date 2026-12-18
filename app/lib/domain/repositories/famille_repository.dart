@@ -2,7 +2,9 @@ import '../models/adhesion_cotisation.dart';
 import '../models/adhesion_famille.dart';
 import '../models/famille.dart';
 import '../models/journal_audit.dart';
+import '../models/obligation_mensuelle.dart';
 import '../models/personne.dart';
+import '../models/session_mois.dart';
 
 /// Port de persistance de l'annuaire (Familles, Personnes, adhésions).
 ///
@@ -28,6 +30,19 @@ abstract interface class FamilleRepository {
   /// Adhésions `planifiee` d'une session (bascule d'ouverture, 2.3/3.1).
   Future<List<AdhesionCotisation>> adhesionsPlanifieesDeSession(int sessionId);
 
+  /// Adhésions `planifiee` de toutes les sessions (automate 3.1).
+  Future<List<AdhesionCotisation>> adhesionsPlanifieesDeToutesSessions();
+
+  /// Adhésions dont la période d'effet couvre le mois [premierDuMois]
+  /// (règle 12 : début inclus, fin exclusive) — l'automate de facturation 3.1.
+  Future<List<AdhesionCotisation>> adhesionsCouvrantMois(
+    DateTime premierDuMois,
+  );
+
+  /// Le mois est-il déjà `ouvert` ? — lecture directe de l'**état persisté**,
+  /// garde d'idempotence de l'automate (3.1) : deux exécutions = un seul effet.
+  Future<bool> moisEstOuvert(int sessionMoisId);
+
   Future<int> insererAdhesionFamille(AdhesionFamille adhesion);
   Future<void> majAdhesionFamille(AdhesionFamille adhesion);
   Future<AdhesionFamille?> adhesionFamilleParId(int id);
@@ -45,4 +60,15 @@ abstract interface class FamilleRepository {
 
   /// Exécute [action] dans une transaction : tout ou rien.
   Future<T> transaction<T>(Future<T> Function() action);
+
+  /// Ouverture de mois (3.1) : transaction **interne** — la base est ouverte en
+  /// mode `READ UNCOMMITTED` (cf. database.dart), les transactions imbriquées
+  /// drift y sont interdites. L'automate passe donc par cette méthode, qui
+  /// écrit les obligations **et** l'ouverture du mois dans **une seule**
+  /// transaction (tout ou rien, par mois).
+  Future<void> ouvrirMois({
+    required SessionMois mois,
+    required List<ObligationMensuelle> obligations,
+    required DateTime ouvertLe,
+  });
 }

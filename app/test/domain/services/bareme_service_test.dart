@@ -63,6 +63,22 @@ class FakeSessionRepository implements SessionRepository {
 
   @override
   Stream<List<Session>> watchTout() => Stream.value(sessions.values.toList());
+
+  @override
+  Future<void> majMois(SessionMois mois) async {}
+
+  @override
+  Future<void> cloturerSessionsEchues(DateTime maintenant) async {
+    for (final s in sessions.values.where(
+      (s) =>
+          s.statut == StatutSession.active &&
+          !s.dateFin.isAfter(
+            DateTime(maintenant.year, maintenant.month, maintenant.day),
+          ),
+    )) {
+      sessions[s.id!] = s.cloturer();
+    }
+  }
 }
 
 class FakeBaremeRepository implements BaremeRepository {

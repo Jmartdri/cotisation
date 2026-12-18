@@ -4,7 +4,9 @@ import '../../domain/models/adhesion_cotisation.dart';
 import '../../domain/models/adhesion_famille.dart';
 import '../../domain/models/famille.dart';
 import '../../domain/models/journal_audit.dart';
+import '../../domain/models/obligation_mensuelle.dart';
 import '../../domain/models/personne.dart';
+import '../../domain/models/session_mois.dart' as dom;
 import '../../domain/repositories/famille_repository.dart';
 import '../../domain/values/periode_effet.dart';
 import '../../domain/values/statuts.dart';
@@ -249,4 +251,66 @@ class FamilleRepositoryImpl implements FamilleRepository {
     motifFin: r.motifFin,
     periode: PeriodeEffet(debutEffet: r.debutEffet, finEffet: r.finEffet),
   );
+
+  @override
+  Future<List<AdhesionCotisation>> adhesionsPlanifieesDeToutesSessions() async {
+    final q = _db.select(_db.adhesionCotisations)
+      ..where((t) => t.statut.equalsValue(StatutAdhesionCotisation.planifiee));
+    return (await q.get()).map(_acotisation).toList(growable: false);
+  }
+
+  @override
+  Future<List<AdhesionCotisation>> adhesionsCouvrantMois(
+    DateTime premierDuMois,
+  ) async {
+    // Règle 12 : toutes les adhésions dont l'effet couvre le 1er (début inclus,
+    // fin **exclusive**) ; le service filtre par session (adhésion → session →
+    // mois ouvert de cette session).
+    final q = _db.select(_db.adhesionCotisations)
+      ..where(
+        (t) =>
+            t.debutEffet.isSmallerOrEqualValue(premierDuMois) &
+            (t.finEffet.isNull() | t.finEffet.isBiggerThanValue(premierDuMois)),
+      );
+    return (await q.get()).map(_acotisation).toList(growable: false);
+  }
+
+  @override
+  Future<bool> moisEstOuvert(int sessionMoisId) async {
+    final row = await (_db.select(
+      _db.sessionMois,
+    )..where((t) => t.id.equals(sessionMoisId))).getSingle();
+    return row.statut == StatutSessionMois.ouvert;
+  }
+
+  @override
+  Future<void> ouvrirMois({
+    required dom.SessionMois mois,
+    required List<ObligationMensuelle> obligations,
+    required DateTime ouvertLe,
+  }) => _db.transaction(() async {
+    for (final o in obligations) {
+      await _db
+          .into(_db.obligationMensuelles)
+          .insert(
+            ObligationMensuellesCompanion.insert(
+              adhesionCotisationId: o.adhesionCotisationId,
+              sessionMoisId: o.sessionMoisId,
+              baremeId: o.baremeId,
+              effectif: o.effectif,
+              montantDue: o.montantDue.value,
+              montantPaye: Value(o.montantPaye.value),
+              statut: o.statut,
+            ),
+          );
+    }
+    await (_db.update(
+      _db.sessionMois,
+    )..where((t) => t.id.equals(mois.id!))).write(
+      SessionMoisCompanion(
+        statut: Value(StatutSessionMois.ouvert),
+        ouvertLe: Value(ouvertLe),
+      ),
+    );
+  });
 }

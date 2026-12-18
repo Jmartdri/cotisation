@@ -126,6 +126,40 @@ class SessionRepositoryImpl implements SessionRepository {
   }
 
   @override
+  Future<void> majMois(SessionMois mois) async {
+    final id = mois.id;
+    if (id == null) {
+      throw ArgumentError('majMois exige un mois persisté (id null).');
+    }
+    await (_db.update(_db.sessionMois)..where((t) => t.id.equals(id))).write(
+      SessionMoisCompanion(
+        debut: Value(mois.debut),
+        fin: Value(mois.fin),
+        statut: Value(mois.statut),
+        ouvertLe: Value(mois.ouvertLe),
+      ),
+    );
+  }
+
+  @override
+  Future<void> cloturerSessionsEchues(DateTime maintenant) async {
+    final echues =
+        await (_db.select(_db.sessions)..where(
+              (t) =>
+                  t.statut.equalsValue(StatutSession.active) &
+                  t.dateFin.isSmallerOrEqualValue(
+                    DateTime(maintenant.year, maintenant.month, maintenant.day),
+                  ),
+            ))
+            .get();
+    for (final row in echues) {
+      await (_db.update(_db.sessions)..where((t) => t.id.equals(row.id))).write(
+        SessionsCompanion(statut: Value(StatutSession.cloturee)),
+      );
+    }
+  }
+
+  @override
   Future<List<Session>> tout() async {
     final q = _db.select(_db.sessions)
       ..orderBy([(t) => OrderingTerm.asc(t.dateDebut)]);

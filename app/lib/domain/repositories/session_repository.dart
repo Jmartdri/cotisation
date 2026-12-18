@@ -21,6 +21,12 @@ abstract interface class SessionRepository {
   Future<List<SessionMois>> moisDe(int sessionId);
   Stream<List<SessionMois>> watchMoisDe(int sessionId);
 
+  /// Persistance d'un mois (ouverture : statut `ouvert` + `ouvert_le`, tâche 3.1).
+  Future<void> majMois(SessionMois mois);
+
+  /// Clôture automatique (§4.1) : sessions actives dont `dateFin` est passée.
+  Future<void> cloturerSessionsEchues(DateTime maintenant);
+
   Future<List<Session>> tout();
 
   /// Flux réactif de toutes les sessions (début croissant).

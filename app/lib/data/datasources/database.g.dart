@@ -4778,7 +4778,7 @@ class VersementRow extends DataClass implements Insertable<VersementRow> {
   final int encaissePar;
   final StatutEcriture statut;
 
-  /// C1 provisoire (a) : nouvelle écriture → ancienne qu'elle remplace.
+  /// C1 provisoire (a) : nouvelle Ã©criture â†’ ancienne qu'elle remplace.
   final int? remplaceId;
   const VersementRow({
     required this.id,
