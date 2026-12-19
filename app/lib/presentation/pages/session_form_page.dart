@@ -29,6 +29,7 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
   final _formKey = GlobalKey<FormState>();
   final _libelle = TextEditingController();
   final _nbMois = TextEditingController(text: '12');
+  final _bareme = TextEditingController();
   DateTime? _debut;
   bool _enCours = false;
 
@@ -44,7 +45,8 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
   }
 
   Future<void> _charge() async {
-    // Correction d'un brouillon : on repart de la session existante.
+    // Correction d'un brouillon : on repart de la session existante, barème
+    // actif compris (le formulaire en est désormais le point de saisie).
     try {
       final sessions = await ref.read(sessionRepositoryProvider).tout();
       final s = sessions.where((x) => x.id == widget.sessionId).firstOrNull;
@@ -53,11 +55,16 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
         setState(() => _chargementEchoue = true);
         return;
       }
+      final baremeActif = await ref.read(baremeRepositoryProvider).actif(s.id!);
+      if (!mounted) return;
       setState(() {
         _sessionChargee = s;
         _libelle.text = s.libelle;
         _nbMois.text = '${s.nbMois}';
         _debut = s.dateDebut;
+        if (baremeActif != null) {
+          _bareme.text = '${baremeActif.montant.value}';
+        }
       });
     } catch (_) {
       if (mounted) setState(() => _chargementEchoue = true);
@@ -68,6 +75,7 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
   void dispose() {
     _libelle.dispose();
     _nbMois.dispose();
+    _bareme.dispose();
     super.dispose();
   }
 
@@ -148,6 +156,22 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
                 return null;
               },
             ),
+            TextFormField(
+              key: const Key('champ-bareme'),
+              controller: _bareme,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: AppTexts.montantDeCotisation,
+                helperText: AppTexts.aideBaremeSession,
+              ),
+              validator: (v) {
+                final montant = int.tryParse(v?.trim() ?? '');
+                if (montant == null || montant < 1) {
+                  return AppTexts.erreurMontantInvalide;
+                }
+                return null;
+              },
+            ),
             const SizedBox(height: AppSpacing.s),
             Text(
               finValide
@@ -179,6 +203,7 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
               dateDebut: _debut!,
               dateFin: _fin,
               nbMois: int.parse(_nbMois.text.trim()),
+              montantBareme: int.parse(_bareme.text.trim()),
             )
           : await modifierBrouillonCommand(
               ref,
@@ -187,6 +212,7 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
               dateDebut: _debut,
               dateFin: _fin,
               nbMois: int.tryParse(_nbMois.text.trim()),
+              montantBareme: int.tryParse(_bareme.text.trim()),
             );
       if (!mounted) return;
       ref.read(activeSessionProvider.notifier).selectionner(session.id!);

@@ -128,6 +128,10 @@ class FakeBaremeRepository implements BaremeRepository {
   @override
   Stream<List<Bareme>> watchHistorique(int sessionId) =>
       Stream.fromFuture(historique(sessionId));
+
+  @override
+  Stream<List<Bareme>> watchHistoriqueUtilise(int sessionId) =>
+      Stream.fromFuture(historique(sessionId));
 }
 
 Bareme? _premier(Iterable<Bareme> lignes) =>
@@ -271,6 +275,20 @@ void main() {
         ),
         throwsA(isA<ValidationError>()),
       );
+    });
+
+    test('saisie à l’identique du montant courant → on reprend l’existant, '
+        'aucune nouvelle version', () async {
+      final id = await sessionActiveAvecBareme();
+      final avant = await baremes.actif(id);
+      final resultat = await service.changerMontant(
+        id,
+        montant: dix,
+        dateDebut: DateTime(2026, 3, 1),
+      );
+      expect(resultat.id, avant!.id);
+      expect(await baremes.historique(id), hasLength(1));
+      expect(baremes.temoinAppels, 0, reason: 'aucun passage de témoin');
     });
 
     test(

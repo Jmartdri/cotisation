@@ -1,8 +1,10 @@
-import 'package:cotisation/data/datasources/database.dart';
+﻿import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
 import 'package:cotisation/domain/models/session.dart';
 import 'package:cotisation/domain/services/session_service.dart';
 import 'package:cotisation/domain/values/mois_calendaire.dart';
+import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/statuts.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,7 +18,7 @@ void main() {
   setUp(() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     repo = SessionRepositoryImpl(db);
-    service = SessionService(repo);
+    service = SessionService(repo, baremes: BaremeRepositoryImpl(db));
   });
   tearDown(() => db.close());
 
@@ -27,7 +29,7 @@ void main() {
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
     );
-    await service.validerSession(s.id!);
+    await service.validerSession(s.id!, montantBareme: Montant.positif(10));
     return s.id!;
   }
 
@@ -115,7 +117,7 @@ void main() {
       dateFin: DateTime(2026, 6, 30),
       nbMois: 6,
     );
-    await service.validerSession(s.id!);
+    await service.validerSession(s.id!, montantBareme: Montant.positif(10));
     await Future<void>.delayed(Duration.zero);
 
     // Le dernier état émis reflète la validation (drift peut fusionner des

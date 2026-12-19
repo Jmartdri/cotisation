@@ -1,4 +1,4 @@
-import 'package:cotisation/data/datasources/database.dart';
+﻿import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
 import 'package:cotisation/domain/models/bareme.dart';
@@ -14,11 +14,12 @@ void main() {
   late AppDatabase db;
   late BaremeService service;
   late SessionService sessions;
+  late SessionRepositoryImpl sessionRepo;
 
   setUp(() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
-    final sessionRepo = SessionRepositoryImpl(db);
-    sessions = SessionService(sessionRepo);
+    sessionRepo = SessionRepositoryImpl(db);
+    sessions = SessionService(sessionRepo, baremes: BaremeRepositoryImpl(db));
     service = BaremeService(sessionRepo, BaremeRepositoryImpl(db));
   });
   tearDown(() => db.close());
@@ -30,7 +31,13 @@ void main() {
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
     );
-    await sessions.validerSession(s.id!);
+    // Ces tests SQL construisent eux-mêmes leurs lignes : ils valident la
+    // session par le dépôt, sans barème (le prérequis de démarrage est testé
+    // dans session_service_test).
+    final brouillon = (await sessionRepo.tout()).firstWhere(
+      (x) => x.id == s.id,
+    );
+    await sessionRepo.maj(brouillon.valider());
     return s.id!;
   }
 

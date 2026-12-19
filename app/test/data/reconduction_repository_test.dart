@@ -1,9 +1,11 @@
-import 'package:cotisation/data/datasources/database.dart';
+﻿import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
 import 'package:cotisation/domain/services/famille_service.dart';
 import 'package:cotisation/domain/services/reconduction_service.dart';
 import 'package:cotisation/domain/services/session_service.dart';
+import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/statuts.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,7 +24,7 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     final sessionRepo = SessionRepositoryImpl(db);
     familles = FamilleRepositoryImpl(db);
-    sessions = SessionService(sessionRepo);
+    sessions = SessionService(sessionRepo, baremes: BaremeRepositoryImpl(db));
     annuaire = FamilleService(sessionRepo, familles, horloge: _horloge);
     reconduction = ReconductionService(
       familles,
@@ -35,7 +37,7 @@ void main() {
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
     );
-    await sessions.validerSession(s.id!);
+    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10000));
   });
   tearDown(() => db.close());
 

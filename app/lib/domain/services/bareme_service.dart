@@ -72,6 +72,9 @@ class BaremeService {
     if (ancien == null) {
       throw ValidationError('Aucun barème actif sur cette session.');
     }
+    // Saisie à l'identique : ce n'est pas un changement — on reprend
+    // l'existant, aucune nouvelle version (D9 ne versionne que le nouveau).
+    if (ancien.montant == montant) return ancien;
     if (!dateDebut.isAfter(ancien.dateDebut)) {
       throw OverlapError(
         'Le nouveau barème doit commencer après le 1er '

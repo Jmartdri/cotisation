@@ -13,10 +13,12 @@ final echeancierProvider = StreamProvider.family<List<SessionMois>, int>(
       ref.watch(sessionRepositoryProvider).watchMoisDe(sessionId),
 );
 
-/// Historique des barèmes d'une session, réactif.
+/// Historique **utilisé** des barèmes d'une session, réactif : uniquement les
+/// enregistrements actifs ou ayant facturé au moins un mois (le menu Barème
+/// n'affiche pas les versions abandonnées sans effet).
 final historiqueBaremeProvider = StreamProvider.family<List<Bareme>, int>(
   (ref, sessionId) =>
-      ref.watch(baremeRepositoryProvider).watchHistorique(sessionId),
+      ref.watch(baremeRepositoryProvider).watchHistoriqueUtilise(sessionId),
 );
 
 /// Dernier barème connu de la session courante (le plus récent en dateDebut).
@@ -38,6 +40,7 @@ Future<Session> creerSessionCommand(
   required DateTime dateDebut,
   required DateTime dateFin,
   required int nbMois,
+  int? montantBareme,
 }) => ref
     .read(sessionServiceProvider)
     .creerSession(
@@ -45,6 +48,9 @@ Future<Session> creerSessionCommand(
       dateDebut: dateDebut,
       dateFin: dateFin,
       nbMois: nbMois,
+      montantBareme: montantBareme == null
+          ? null
+          : Montant.positif(montantBareme),
     );
 
 /// Commande de correction d'un brouillon (mêmes règles que la création).
@@ -55,6 +61,7 @@ Future<Session> modifierBrouillonCommand(
   DateTime? dateDebut,
   DateTime? dateFin,
   int? nbMois,
+  int? montantBareme,
 }) => ref
     .read(sessionServiceProvider)
     .modifierBrouillon(
@@ -63,6 +70,9 @@ Future<Session> modifierBrouillonCommand(
       dateDebut: dateDebut,
       dateFin: dateFin,
       nbMois: nbMois,
+      montantBareme: montantBareme == null
+          ? null
+          : Montant.positif(montantBareme),
     );
 
 /// Clôture explicite d'une session (le déclencheur d'office par l'automate

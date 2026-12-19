@@ -46,7 +46,10 @@ final obligationRepositoryProvider = Provider(
 );
 
 final sessionServiceProvider = Provider(
-  (ref) => SessionService(ref.watch(sessionRepositoryProvider)),
+  (ref) => SessionService(
+    ref.watch(sessionRepositoryProvider),
+    baremes: ref.watch(baremeRepositoryProvider),
+  ),
 );
 
 final baremeServiceProvider = Provider(

@@ -1,10 +1,14 @@
 import 'package:cotisation/domain/errors.dart';
+import 'package:cotisation/domain/models/bareme.dart';
 import 'package:cotisation/domain/models/session.dart';
 import 'package:cotisation/domain/models/session_mois.dart';
 import 'package:cotisation/domain/repositories/session_repository.dart';
 import 'package:cotisation/domain/services/session_service.dart';
+import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/statuts.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'bareme_service_test.dart' show FakeBaremeRepository;
 
 /// Double de test 100 % domaine : le service se teste sans base (stratégie
 /// « unit tests domaine/logique uniquement »).
@@ -99,11 +103,13 @@ class FakeSessionRepository implements SessionRepository {
 
 void main() {
   late FakeSessionRepository repo;
+  late FakeBaremeRepository baremes;
   late SessionService service;
 
   setUp(() {
     repo = FakeSessionRepository();
-    service = SessionService(repo);
+    baremes = FakeBaremeRepository();
+    service = SessionService(repo, baremes: baremes);
   });
 
   Future<int> creerSession2026() async => (await service.creerSession(
@@ -112,6 +118,8 @@ void main() {
     dateFin: DateTime(2026, 12, 31),
     nbMois: 12,
   )).id!;
+
+  Montant m(int v) => Montant.positif(v);
 
   group('CreateSession (règle 1, §4.1)', () {
     test('brouillon + échéancier 12 mois séquentés', () async {
@@ -158,7 +166,7 @@ void main() {
 
     test('dates figées hors brouillon → refus', () async {
       final id = await creerSession2026();
-      await service.validerSession(id);
+      await service.validerSession(id, montantBareme: m(10000));
       expect(
         () => service.modifierBrouillon(id, libelle: 'triché'),
         throwsA(isA<IllegalTransitionError>()),
@@ -169,7 +177,7 @@ void main() {
   group('ValidateSession + règle 3 (chevauchement)', () {
     test('brouillon → active', () async {
       final id = await creerSession2026();
-      final validee = await service.validerSession(id);
+      final validee = await service.validerSession(id, montantBareme: m(10000));
       expect(validee.statut, StatutSession.active);
     });
 
@@ -177,7 +185,7 @@ void main() {
       'S2 [06/2026..05/2027] chevauche S1 [01/2026..12/2026] → refus',
       () async {
         await creerSession2026();
-        await service.validerSession(1);
+        await service.validerSession(1, montantBareme: m(10000));
 
         final s2 = await service.creerSession(
           libelle: 'S2',
@@ -186,7 +194,7 @@ void main() {
           nbMois: 12,
         );
         await expectLater(
-          service.validerSession(s2.id!),
+          service.validerSession(s2.id!, montantBareme: m(10000)),
           throwsA(isA<OverlapError>()),
         );
         expect(
@@ -199,7 +207,7 @@ void main() {
 
     test('sessions adjacentes sans recoupement → OK', () async {
       await creerSession2026();
-      await service.validerSession(1);
+      await service.validerSession(1, montantBareme: m(10000));
       final s2 = await service.creerSession(
         libelle: 'S2 2027',
         dateDebut: DateTime(2027, 1, 1),
@@ -207,25 +215,117 @@ void main() {
         nbMois: 12,
       );
       expect(
-        (await service.validerSession(s2.id!)).statut,
+        (await service.validerSession(s2.id!, montantBareme: m(10000))).statut,
         StatutSession.active,
       );
     });
 
     test('double validation → transition illégale', () async {
       final id = await creerSession2026();
-      await service.validerSession(id);
+      await service.validerSession(id, montantBareme: m(10000));
       expect(
-        () => service.validerSession(id),
+        () => service.validerSession(id, montantBareme: m(10000)),
         throwsA(isA<IllegalTransitionError>()),
       );
+    });
+  });
+
+  group('Démarrer une session : barème prérequis et reprise à l’identique', () {
+    test(
+      'aucun barème nulle part → refus explicite, session laissée en brouillon',
+      () async {
+        final id = await creerSession2026();
+        await expectLater(
+          service.validerSession(id),
+          throwsA(isA<ValidationError>()),
+        );
+        expect(repo.sessions[id]!.statut, StatutSession.brouillon);
+      },
+    );
+
+    test(
+      'démarrer avec un montant crée le barème au 1er de la session',
+      () async {
+        final id = await creerSession2026();
+        await service.validerSession(id, montantBareme: m(12000));
+        final actif = await baremes.actif(id);
+        expect(actif!.montant, m(12000));
+        expect(actif.dateDebut, DateTime(2026, 1, 1));
+        expect(await baremes.historique(id), hasLength(1));
+      },
+    );
+
+    test('montant identique au barème existant → on reprend l’existant, '
+        'aucune nouvelle version', () async {
+      final id = await creerSession2026();
+      await baremes.inserer(
+        Bareme.creer(
+          sessionId: id,
+          montant: m(10000),
+          dateDebut: DateTime(2026, 1, 1),
+        ),
+      );
+      await service.validerSession(id, montantBareme: m(10000));
+      final historique = await baremes.historique(id);
+      expect(historique, hasLength(1));
+      expect(historique.single.montant, m(10000));
+    });
+
+    test('montant différent sur un brouillon → l’enregistrement unique est '
+        'corrigé sur place', () async {
+      final id = await creerSession2026();
+      await baremes.inserer(
+        Bareme.creer(
+          sessionId: id,
+          montant: m(10000),
+          dateDebut: DateTime(2026, 1, 1),
+        ),
+      );
+      await service.validerSession(id, montantBareme: m(15000));
+      final historique = await baremes.historique(id);
+      expect(historique, hasLength(1));
+      expect(historique.single.montant, m(15000));
+    });
+
+    test('saisie sur le formulaire (création et correction de brouillon) : '
+        'le barème suit le montant demandé, sans doublon', () async {
+      final s = await service.creerSession(
+        libelle: 'S1 2026',
+        dateDebut: DateTime(2026, 1, 1),
+        dateFin: DateTime(2026, 12, 31),
+        nbMois: 12,
+        montantBareme: m(9000),
+      );
+      expect((await baremes.actif(s.id!))!.montant, m(9000));
+      await service.modifierBrouillon(s.id!, montantBareme: m(9000));
+      expect(await baremes.historique(s.id!), hasLength(1));
+      await service.modifierBrouillon(s.id!, montantBareme: m(11000));
+      final historique = await baremes.historique(s.id!);
+      expect(historique, hasLength(1));
+      expect(historique.single.montant, m(11000));
+    });
+
+    test('chevauchement détecté avant toute écriture de barème', () async {
+      await creerSession2026();
+      await service.validerSession(1, montantBareme: m(10000));
+      final s2 = await service.creerSession(
+        libelle: 'S2',
+        dateDebut: DateTime(2026, 6, 1),
+        dateFin: DateTime(2027, 5, 31),
+        nbMois: 12,
+      );
+      await expectLater(
+        service.validerSession(s2.id!, montantBareme: m(5000)),
+        throwsA(isA<OverlapError>()),
+      );
+      expect(await baremes.historique(s2.id!), isEmpty);
     });
   });
 
   group('CloseSession (§4.1, idempotent)', () {
     test('active → cloturee ; reclôture sans effet', () async {
       final id = await creerSession2026();
-      await service.validerSession(id);
+      await service.validerSession(id, montantBareme: m(10000));
       expect(
         (await service.cloturerSession(id))!.statut,
         StatutSession.cloturee,
@@ -240,7 +340,7 @@ void main() {
       'clôtures automatiques : uniquement les actives dont dateFin est passée',
       () async {
         final id = await creerSession2026();
-        await service.validerSession(id);
+        await service.validerSession(id, montantBareme: m(10000));
         // brouillon dont la dateFin est passée : ne se clôture pas tout seul.
         await service.creerSession(
           libelle: 'Vieux brouillon',
@@ -281,7 +381,7 @@ void main() {
       'verifierChevauchement : avertit avant même de créer (règle 3)',
       () async {
         await creerSession2026();
-        await service.validerSession(1);
+        await service.validerSession(1, montantBareme: m(10000));
 
         await expectLater(
           service.verifierChevauchement(

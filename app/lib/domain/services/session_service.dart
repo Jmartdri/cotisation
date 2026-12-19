@@ -1,8 +1,11 @@
 import '../errors.dart';
+import '../models/bareme.dart';
 import '../models/session.dart';
 import '../models/session_mois.dart';
+import '../repositories/bareme_repository.dart';
 import '../repositories/session_repository.dart';
 import '../values/date_effects.dart';
+import '../values/montant.dart';
 import '../values/statuts.dart';
 
 /// Tâche 1.1 — Cycle de vie d'une session (règles 1 & 3, §4.1).
@@ -10,10 +13,16 @@ import '../values/statuts.dart';
 /// Commands CQRS : chacune charge l'agrégat, applique les invariants du
 /// domaine (usines `Session`), vérifie les règles transverses (chevauchement)
 /// puis persiste. Les erreurs sont typées (`DomainError`) pour l'UI.
+///
+/// Le barème est le **prérequis du démarrage** : aucune session ne devient
+/// active sans montant de cotisation (la saisie vit dans le formulaire
+/// session ; valeur identique à l'existant → on reprend l'existant).
 class SessionService {
-  SessionService(this._sessions);
+  SessionService(this._sessions, {required BaremeRepository baremes})
+    : _baremes = baremes;
 
   final SessionRepository _sessions;
+  final BaremeRepository _baremes;
 
   /// `CreateSession` → brouillon + échéancier généré (séquences 1..nbMois).
   Future<Session> creerSession({
@@ -21,6 +30,7 @@ class SessionService {
     required DateTime dateDebut,
     required DateTime dateFin,
     required int nbMois,
+    Montant? montantBareme,
   }) async {
     final session = Session.brouillon(
       libelle: libelle,
@@ -30,6 +40,9 @@ class SessionService {
     );
     final id = await _sessions.inserer(session);
     await _sessions.syncEcheancier(id, dateDebut, nbMois);
+    if (montantBareme != null) {
+      await _appliquerMontant(id, montantBareme, premierDuMois(dateDebut));
+    }
     return session.copyWith(id: id);
   }
 
@@ -41,6 +54,7 @@ class SessionService {
     DateTime? dateDebut,
     DateTime? dateFin,
     int? nbMois,
+    Montant? montantBareme,
   }) async {
     final courante = await _parIdOuErreur(id);
     final maj = courante.modifierBrouillon(
@@ -55,14 +69,24 @@ class SessionService {
     if (datesChangees) {
       await _sessions.syncEcheancier(id, maj.dateDebut, maj.nbMois);
     }
+    if (montantBareme != null) {
+      await _appliquerMontant(id, montantBareme, premierDuMois(maj.dateDebut));
+    }
     return maj;
   }
 
   /// `ValidateSession` : brouillon → active, dates figées.
   /// Chevauchement refusé ici (commande) — la base a sa propre garde (règle 3).
-  Future<Session> validerSession(int id) async {
+  Future<Session> validerSession(int id, {Montant? montantBareme}) async {
     final courante = await _parIdOuErreur(id);
     final validee = courante.valider();
+
+    if (montantBareme == null && await _baremes.actif(id) == null) {
+      throw ValidationError(
+        'Barème requis : aucune session ne démarre sans montant de '
+        'cotisation. Saisissez-le dans le formulaire de la session.',
+      );
+    }
 
     final conflits = await _sessions.chevauchant(
       validee.dateDebut,
@@ -77,8 +101,53 @@ class SessionService {
       );
     }
 
+    // Le démarrage active aussi le barème : créé au 1er de la session, ou
+    // corrigé sur place si le brouillon en portait un (valeur identique →
+    // on reprend l'existant, aucune nouvelle version).
+    if (montantBareme != null) {
+      await _appliquerMontant(
+        id,
+        montantBareme,
+        premierDuMois(validee.dateDebut),
+      );
+    }
     await _sessions.maj(validee);
     return validee;
+  }
+
+  /// Montant saisi sur le brouillon : absent → création au 1er ; identique →
+  /// reprise ; différent → l'enregistrement unique est corrigé sur place
+  /// (règle 2 : le brouillon n'a jamais d'historique).
+  Future<void> _appliquerMontant(
+    int sessionId,
+    Montant montant,
+    DateTime premier,
+  ) async {
+    final existant = await _baremes.actif(sessionId);
+    if (existant == null) {
+      await _baremes.inserer(
+        Bareme.creer(
+          sessionId: sessionId,
+          montant: montant,
+          dateDebut: premier,
+        ),
+      );
+      return;
+    }
+    if (existant.montant == montant && !existant.dateDebut.isBefore(premier)) {
+      return;
+    }
+    // Un brouillon dont on a décalé le début laisse un barème hors période :
+    // on le recale sur le 1ᵉʳ de la session. Un barème volontairement
+    // décalé en milieu de session (saison) est conservé tel quel.
+    await _baremes.maj(
+      existant.copyWith(
+        montant: montant,
+        dateDebut: existant.dateDebut.isBefore(premier)
+            ? premier
+            : existant.dateDebut,
+      ),
+    );
   }
 
   /// `CloseSession` : active → cloturee. Idempotent — consommé par

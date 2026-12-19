@@ -5,7 +5,6 @@ import 'package:cotisation/data/repositories/famille_repository_impl.dart';
 import 'package:cotisation/data/repositories/obligation_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
 import 'package:cotisation/domain/errors.dart';
-import 'package:cotisation/domain/models/bareme.dart';
 import 'package:cotisation/domain/services/famille_service.dart';
 import 'package:cotisation/domain/services/financial/versement_service.dart';
 import 'package:cotisation/domain/services/membership_service.dart';
@@ -69,7 +68,7 @@ void main() {
     familles = FamilleRepositoryImpl(db);
     baremes = BaremeRepositoryImpl(db);
     cash = EncaissementRepositoryImpl(db);
-    sessions = SessionService(sessionRepo);
+    sessions = SessionService(sessionRepo, baremes: baremes);
     annuaire = FamilleService(sessionRepo, familles, horloge: () => maintenant);
     maintenant = DateTime(2026, 1, 1);
   });
@@ -82,14 +81,7 @@ void main() {
       dateFin: DateTime(2026, 9, 30),
       nbMois: 12,
     );
-    await sessions.validerSession(s.id!);
-    await baremes.inserer(
-      Bareme.creer(
-        sessionId: s.id!,
-        montant: Montant.positif(10),
-        dateDebut: DateTime(2025, 10, 1),
-      ),
-    );
+    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10));
     return s.id!;
   }
 

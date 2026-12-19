@@ -58,6 +58,9 @@ abstract final class AppTexts {
   static const String nouveauMontant = 'Nouveau montant';
   static const String montantDeCotisation = 'Montant de cotisation';
   static const String aideMontantBareme = 'Entier positif, en Ariary.';
+  static const String aideBaremeSession =
+      "Requis : aucune session ne démarre sans barème. Saisie identique au "
+      "barème existant → il est repris, aucune nouvelle version.";
   static const String baremeEnregistre = 'Barème enregistré.';
   static const String aPartirDu = 'à partir du';
 

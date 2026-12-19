@@ -21,4 +21,9 @@ abstract interface class BaremeRepository {
   Future<List<Bareme>> historique(int sessionId);
 
   Stream<List<Bareme>> watchHistorique(int sessionId);
+
+  /// Historique **utilisé** : enregistrements actifs ou ayant servi à
+  /// facturer au moins un mois. Un barème abandonné sans effet (brouillon
+  /// remplacé avant la première ouverture) n'a rien à afficher.
+  Stream<List<Bareme>> watchHistoriqueUtilise(int sessionId);
 }

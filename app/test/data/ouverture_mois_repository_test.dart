@@ -1,9 +1,8 @@
-import 'package:cotisation/data/datasources/database.dart';
+﻿import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
 import 'package:cotisation/data/repositories/obligation_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
-import 'package:cotisation/domain/models/bareme.dart';
 import 'package:cotisation/domain/services/famille_service.dart';
 import 'package:cotisation/domain/services/ouverture_mois_service.dart';
 import 'package:cotisation/domain/services/session_service.dart';
@@ -35,22 +34,15 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     sessionRepo = SessionRepositoryImpl(db);
     familles = FamilleRepositoryImpl(db);
-    sessions = SessionService(sessionRepo);
     baremes = BaremeRepositoryImpl(db);
+    sessions = SessionService(sessionRepo, baremes: baremes);
     final s = await sessions.creerSession(
       libelle: 'S1 2026',
       dateDebut: DateTime(2026, 10, 1),
       dateFin: DateTime(2027, 3, 31),
       nbMois: 6,
     );
-    await sessions.validerSession(s.id!);
-    await baremes.inserer(
-      Bareme.creer(
-        sessionId: s.id!,
-        montant: Montant.positif(10000),
-        dateDebut: DateTime(2026, 10, 1),
-      ),
-    );
+    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10000));
     annuaire = FamilleService(sessionRepo, familles, horloge: _horloge);
   });
   tearDown(() => db.close());

@@ -2,7 +2,6 @@ import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
 import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:cotisation/data/datasources/database.dart';
-import 'package:cotisation/domain/models/bareme.dart';
 import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/presentation/preferences_store.dart';
 import 'package:cotisation/presentation/routes.dart';
@@ -46,7 +45,9 @@ void main() {
   );
 
   /// Session active 2025, famille de 2 têtes admise au 05/02 (règle 5 : effet
-  /// 01/03) → au 15/03, seul mars est dû. [avecBareme] insère le barème.
+  /// 01/03) → au 15/03, seul mars est dû. [avecBareme] valide avec le barème ;
+  /// sinon on simule une donnée ancienne (session active sans barème, état
+  /// plusreachable par le formulaire) en passant par le dépôt.
   Future<(int sessionId, int familleId)> setupFamille({
     required bool avecBareme,
   }) async {
@@ -57,17 +58,15 @@ void main() {
       dateFin: DateTime(2025, 12, 31),
       nbMois: 12,
     );
-    await sessions.validerSession(s.id!);
     if (avecBareme) {
-      await container
-          .read(baremeRepositoryProvider)
-          .inserer(
-            Bareme.creer(
-              sessionId: s.id!,
-              montant: Montant.positif(10000),
-              dateDebut: DateTime(2025, 1, 1),
-            ),
-          );
+      await sessions.validerSession(
+        s.id!,
+        montantBareme: Montant.positif(10000),
+      );
+    } else {
+      final repo = container.read(sessionRepositoryProvider);
+      final brouillon = (await repo.tout()).firstWhere((x) => x.id == s.id);
+      await repo.maj(brouillon.valider());
     }
     final annuaire = container.read(familleServiceProvider);
     final p1 = await annuaire.creerPersonne(nom: 'A');

@@ -1,10 +1,9 @@
-import 'package:cotisation/data/datasources/database.dart';
+﻿import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/encaissement_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
 import 'package:cotisation/data/repositories/obligation_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
-import 'package:cotisation/domain/models/bareme.dart';
 import 'package:cotisation/domain/models/obligation_mensuelle.dart';
 import 'package:cotisation/domain/services/famille_service.dart';
 import 'package:cotisation/domain/services/financial/versement_service.dart';
@@ -35,7 +34,7 @@ void main() {
     final familles = FamilleRepositoryImpl(db);
     baremes = BaremeRepositoryImpl(db);
     cash = EncaissementRepositoryImpl(db);
-    sessions = SessionService(sessionRepo);
+    sessions = SessionService(sessionRepo, baremes: baremes);
     final annuaire = FamilleService(sessionRepo, familles, horloge: _horloge);
     final s = await sessions.creerSession(
       libelle: 'S1',
@@ -43,15 +42,8 @@ void main() {
       dateFin: DateTime(2026, 3, 31),
       nbMois: 6,
     );
-    await sessions.validerSession(s.id!);
+    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10));
     sessionId = s.id!;
-    await baremes.inserer(
-      Bareme.creer(
-        sessionId: sessionId,
-        montant: Montant.positif(10),
-        dateDebut: DateTime(2025, 10, 1),
-      ),
-    );
     final p = await annuaire.creerPersonne(nom: 'Awa');
     final creee = await annuaire.creerFamille(
       nom: 'R',
@@ -156,7 +148,7 @@ void main() {
         dateFin: DateTime(2026, 9, 30),
         nbMois: 6,
       );
-      await sessions.validerSession(s2.id!);
+      await sessions.validerSession(s2.id!, montantBareme: Montant.positif(10));
       final avrilId = await moisOuvertAvecDette(DateTime(2026, 4, 1));
 
       await caisse().encaisser(

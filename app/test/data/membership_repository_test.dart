@@ -1,9 +1,11 @@
-import 'package:cotisation/data/datasources/database.dart';
+﻿import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
 import 'package:cotisation/domain/services/famille_service.dart';
 import 'package:cotisation/domain/services/membership_service.dart';
 import 'package:cotisation/domain/services/session_service.dart';
+import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/motifs.dart';
 import 'package:cotisation/domain/values/statuts.dart';
 import 'package:drift/native.dart';
@@ -24,7 +26,10 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     final sessionRepo = SessionRepositoryImpl(db);
     familles = FamilleRepositoryImpl(db);
-    final sessions = SessionService(sessionRepo);
+    final sessions = SessionService(
+      sessionRepo,
+      baremes: BaremeRepositoryImpl(db),
+    );
     annuaire = FamilleService(sessionRepo, familles, horloge: horloge);
     mouvements = MembershipService(familles, sessionRepo, horloge: horloge);
     final s = await sessions.creerSession(
@@ -33,7 +38,7 @@ void main() {
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
     );
-    await sessions.validerSession(s.id!);
+    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10000));
   });
   tearDown(() => db.close());
 

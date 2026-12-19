@@ -2,6 +2,7 @@ import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
 import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/presentation/active_session_provider.dart';
 import 'package:cotisation/presentation/preferences_store.dart';
 import 'package:cotisation/presentation/routes.dart';
@@ -54,7 +55,7 @@ void main() {
       dateFin: DateTime(2025, 12, 31),
       nbMois: 12,
     );
-    await sessions.validerSession(s.id!);
+    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10000));
     container.read(activeSessionProvider.notifier).selectionner(s.id!);
   }
 

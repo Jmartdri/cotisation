@@ -116,14 +116,31 @@ class BaremePage extends ConsumerWidget {
     if (montant == null || !context.mounted) return;
 
     try {
-      // 1ᵉʳ jour du mois courant : le nouveau montant s'applique d'ici, pas
-      // en rétroactif (les mois déjà facturés gardent leur montant figé).
+      // Date d'effet = 1ᵉʳ du mois courant, mais jamais en deçà du barème
+      // actif ni hors de la session : le « mois courant » brut faisait
+      // échouer l'enregistrement sans explication pour une session ancienne.
       final maintenant = ref.read(horlogeProvider)();
+      final premierSession = DateTime(
+        session.dateDebut.year,
+        session.dateDebut.month,
+      );
+      final dernierMois = DateTime(session.dateFin.year, session.dateFin.month);
+      DateTime effet = DateTime(maintenant.year, maintenant.month);
+      if (session.estBrouillon) {
+        effet = premierSession;
+      } else {
+        final courant = ref.read(baremeCourantProvider);
+        if (courant != null && !effet.isAfter(courant.dateDebut)) {
+          effet = DateTime(courant.dateDebut.year, courant.dateDebut.month + 1);
+        }
+        if (effet.isAfter(dernierMois)) effet = dernierMois;
+        if (effet.isBefore(premierSession)) effet = premierSession;
+      }
       await definirBaremeCommand(
         ref,
         sessionId: session.id!,
         montant: montant,
-        dateDebut: DateTime(maintenant.year, maintenant.month),
+        dateDebut: effet,
         sessionBrouillon: session.estBrouillon,
       );
       if (context.mounted) {

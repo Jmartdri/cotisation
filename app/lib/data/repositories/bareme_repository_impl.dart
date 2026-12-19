@@ -90,6 +90,36 @@ class BaremeRepositoryImpl implements BaremeRepository {
     return q.watch().map((rows) => rows.map(_toDomain).toList(growable: false));
   }
 
+  @override
+  Stream<List<Bareme>> watchHistoriqueUtilise(int sessionId) => _db
+      .customSelect(
+        '''
+        SELECT id, session_id, montant, date_debut, date_fin, actif
+        FROM baremes
+        WHERE session_id = ?
+          AND (actif = 1 OR EXISTS (
+            SELECT 1 FROM obligation_mensuelles o WHERE o.bareme_id = baremes.id
+          ))
+        ORDER BY date_debut ASC
+        ''',
+        variables: [Variable<int>(sessionId)],
+        readsFrom: {_db.baremes, _db.obligationMensuelles},
+      )
+      .watch()
+      .map(
+        (rows) => [
+          for (final r in rows)
+            Bareme(
+              id: r.read<int>('id'),
+              sessionId: r.read<int>('session_id'),
+              montant: Montant.positif(r.read<int>('montant')),
+              dateDebut: r.read<DateTime>('date_debut'),
+              dateFin: r.read<DateTime?>('date_fin'),
+              actif: r.read<bool>('actif'),
+            ),
+        ],
+      );
+
   BaremesCompanion _companion(Bareme b) => BaremesCompanion.insert(
     sessionId: b.sessionId,
     montant: b.montant.value,
