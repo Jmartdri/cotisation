@@ -1,0 +1,214 @@
+import 'package:cotisation/composition/providers.dart';
+import 'package:cotisation/core/textes/app_texts.dart';
+import 'package:cotisation/core/theme/app_theme.dart';
+import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/presentation/active_session_provider.dart';
+import 'package:cotisation/presentation/preferences_store.dart';
+import 'package:cotisation/presentation/routes.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Parcours F2 complet à l'écran (DoD 2.4) : annuaire → famille créée avec
+/// membres à la volée → effet au mois suivant affiché (règle 5) → ajout,
+/// retrait motivé, transfert vers une autre famille. Horloge figée au
+/// 15/03/2025 : l'effet de tout événement saisi aujourd'hui est le 1ᵉʳ avril.
+void main() {
+  late AppDatabase db;
+  late ProviderContainer container;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await PreferencesStore.initialiser();
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        horlogeProvider.overrideWithValue(() => DateTime(2025, 3, 15)),
+      ],
+    );
+  });
+
+  tearDown(() async {
+    container.dispose();
+    // Fermeture best-effort : un flux resté ouvert ne doit pas faire
+    // expirer le test, la base mémoire est jetée de toute façon.
+    await db.close().timeout(const Duration(seconds: 5));
+  });
+
+  Widget boot() => UncontrolledProviderScope(
+    container: container,
+    child: MaterialApp.router(
+      theme: AppTheme.de(Brightness.light),
+      routerConfig: container.read(goRouterProvider),
+    ),
+  );
+
+  Future<void> creerSession() async {
+    final sessions = container.read(sessionServiceProvider);
+    final s = await sessions.creerSession(
+      libelle: 'Session 2025',
+      dateDebut: DateTime(2025, 1, 1),
+      dateFin: DateTime(2025, 12, 31),
+      nbMois: 12,
+    );
+    await sessions.validerSession(s.id!);
+    container.read(activeSessionProvider.notifier).selectionner(s.id!);
+  }
+
+  testWidgets('parcours familles : creation, effet au 1er, retrait, transfert', (
+    tester,
+  ) async {
+    await creerSession();
+    await tester.pumpWidget(boot());
+    await tester.pumpAndSettle();
+
+    // 1. Écran Familles vide, avec l'appel à créer.
+    container.read(goRouterProvider).go('/familles');
+    await tester.pumpAndSettle();
+    expect(find.text(AppTexts.aucuneFamille), findsOneWidget);
+
+    // 2. Formulaire famille : deux personnes créées à la volée.
+    await tester.tap(find.byKey(const Key('bouton-nouvelle-famille')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('champ-nom-famille')),
+      'Rakoto',
+    );
+    for (final nom in ['Rana', 'Bina']) {
+      await tester.enterText(
+        find.byKey(const Key('champ-recherche-membre')),
+        nom,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('creer-personne-a-la-volee')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const Key('bouton-enregistrer-famille')));
+    await tester.pumpAndSettle();
+
+    // La liste montre la famille, active.
+    expect(find.text('Rakoto'), findsWidgets);
+    expect(
+      find.text(AppTexts.familleEnregistree),
+      findsNothing,
+    ); // pop, pas snackBar
+
+    // 3. Fiche : les 2 membres entrent au 1ᵉʳ avril (règle 5, saisie le 15/03).
+    await tester.tap(find.text('Rakoto').first);
+    await tester.pumpAndSettle();
+    final effetAvril = AppTexts.membreComptera(DateTime(2025, 4, 1));
+    expect(find.text('Rana'), findsOneWidget);
+    expect(find.text('Bina'), findsOneWidget);
+    expect(find.text(effetAvril), findsNWidgets(2));
+
+    // 4. Ajout d'un troisième membre (création à la volée depuis la fiche).
+    await tester.enterText(
+      find.byKey(const Key('champ-ajouter-membre')),
+      'Vojo',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('creer-personne-a-la-volee')));
+    await tester.pumpAndSettle();
+    expect(find.text('Vojo'), findsOneWidget);
+    // Le SnackBar d'ajout reprend le même texte que les lignes : le laisser
+    // passer avant de compter les membres (sinon il en reste un quatrième).
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text(effetAvril), findsNWidgets(3));
+
+    // 5. Retrait motivé de Bina : devient « ne compte plus ».
+    await _menuMembre(tester, 'Bina');
+    await tester.tap(find.text(AppTexts.retirerMembre));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('motif-retrait')));
+    await tester.pumpAndSettle();
+    expect(find.text(AppTexts.membreRetire), findsOneWidget);
+    expect(
+      find.text(AppTexts.membreNeComptePlusLe(DateTime(2025, 4, 1))),
+      findsOneWidget,
+    );
+    // Laisser le SnackBar disparaître : la file Material met le suivant en
+    // attente tant que le précédent est affiché.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    // 6. Transfert de Rana vers une autre famille (créée par le moteur pour
+    // que l'écran n'ait qu'à choisir la destination).
+    final annuaire = container.read(familleServiceProvider);
+    final p = await annuaire.creerPersonne(nom: 'X');
+    final raso = await annuaire.creerFamille(
+      nom: 'Raso',
+      membres: [p],
+      sessionId: null,
+    );
+    await tester.pumpAndSettle();
+
+    await _menuMembre(tester, 'Rana');
+    await tester.tap(find.text(AppTexts.transfertMembre));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(Key('destination-transfert-${raso.famille.id}')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(AppTexts.membreTransfere), findsOneWidget);
+    // Chez Rakoto, le départ de Rana est tracé (« ne compte plus », D19) :
+    // deux lignes fermées désormais (Bina retirée + Rana transférée).
+    expect(
+      find.text(AppTexts.membreNeComptePlusLe(DateTime(2025, 4, 1))),
+      findsNWidgets(2),
+    );
+  });
+
+  testWidgets('annuaire : creation et renommage tracé', (tester) async {
+    await creerSession();
+    await tester.pumpWidget(boot());
+    await tester.pumpAndSettle();
+
+    container.read(goRouterProvider).go('/familles');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('ouverture-annuaire')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('bouton-nouvelle-personne')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('champ-nouveau-nom')), 'Rabe');
+    await tester.tap(find.byKey(const Key('bouton-confirmer-renommage')));
+    await tester.pumpAndSettle();
+    expect(find.text(AppTexts.personneEnregistree), findsOneWidget);
+    expect(find.text('Rabe'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    // Renommage : confirmation demandée (règle 31), le nom change partout.
+    await tester.tap(find.byKey(const Key('renommer-personne-1')));
+    await tester.pumpAndSettle();
+    expect(find.text(AppTexts.confirmationRenommage), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('champ-nouveau-nom')),
+      'Rabeau',
+    );
+    await tester.tap(find.byKey(const Key('bouton-confirmer-renommage')));
+    await tester.pumpAndSettle();
+    expect(find.text(AppTexts.nomRenomme), findsOneWidget);
+    expect(find.text('Rabeau'), findsOneWidget);
+  });
+}
+
+/// Ouvre le menu d'actions du membre dont le nom est affiché dans la même
+/// ligne (ListTile) que lui.
+Future<void> _menuMembre(WidgetTester tester, String nom) async {
+  final ligne = find.ancestor(
+    of: find.text(nom),
+    matching: find.byType(ListTile),
+  );
+  await tester.tap(
+    find.descendant(
+      of: ligne.last,
+      matching: find.byType(PopupMenuButton<String>),
+    ),
+  );
+  await tester.pumpAndSettle();
+}

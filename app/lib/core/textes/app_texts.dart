@@ -144,7 +144,77 @@ abstract final class AppTexts {
       "dans Barème pour le facturer.";
   static const String moisOuvertsTitre = 'Mois ouverts';
   static const String moisAucunOuvert = 'Aucun mois ouvert pour l\'instant.';
+
+  // Familles & Membres (F2, tâche 2.4)
+  static const String nouvelleFamille = 'Nouvelle famille';
+  static const String annuaire = 'Annuaire';
+  static const String annuairePersonnes = 'Annuaire des personnes';
+  static const String nouvellePersonne = 'Nouvelle personne';
+  static const String nom = 'Nom';
+  static const String prenomOptionnel = 'Prénom (facultatif)';
+  static const String membres = 'Membres';
+  static const String membresFamille = 'Membres de la famille';
+  static const String ajouterMembre = 'Ajouter un membre';
+  static const String retirer = 'Retirer';
+  static const String retirerMembre = 'Retirer ce membre';
+  static const String transferer = 'Transférer';
+  static const String transfertMembre = 'Transférer vers une autre famille';
+  static const String familleVers = 'Famille d\'accueil';
+  static const String compteCeMois = 'Compte ce mois';
+  static const String compteraAPartirDe = 'Comptera à partir de';
+  static const String neComptePlus = 'Ne compte plus';
+  static const String motif = 'Motif';
+  static const String motifTransfert = 'Transfert';
+  static const String motifRetrait = 'Retrait';
+  static const String motifAutre = 'Autre';
+  static const String dateEntree = 'Date d\'entrée';
+  static const String aucuneFamille =
+      'Aucune famille dans cette session : créez-en une pour cotiser.';
+  static const String aucunePersonne = 'Aucune personne trouvée.';
+  static const String familleEnregistree = 'Famille créée.';
+  static const String personneEnregistree = 'Personne ajoutée à l\'annuaire.';
+  static const String membreAjoute = 'Membre ajouté.';
+  static const String membreRetire = 'Membre retiré.';
+  static const String membreTransfere = 'Membre transféré.';
+  static const String familleSortieMarquee = 'Famille marquée sortie.';
+  static const String marquerSortie = 'Marquer sortie';
+  static const String confirmerMarquerSortie =
+      'Marquer cette famille comme sortie ? Le départ du dernier membre est '
+      'définitif ; le crédit éventuel reste en attente (jamais perdu).';
+  static const String renommer = 'Renommer';
+  static const String renommerFamille = 'Renommer la famille';
+  static const String renommerPersonne = 'Renommer la personne';
+  static const String confirmationRenommage =
+      'Le renommage est tracé dans le journal. Continuer ?';
+  static const String nomRenomme = 'Nom mis à jour (tracé au journal).';
+  static const String duesDeLaFamille = 'Dues de la famille';
+  static const String choisirPersonne = 'Choisir une personne…';
+  static String creerPersonnePour(String terme) =>
+      'Créer la personne « $terme »';
+  static const String credit = 'Crédit';
+  static const String reconnaissance = 'Reconduction';
+  static const String reconductionTitre = 'Reconduction des familles';
+  static const String reconductionAucune =
+      'Aucune famille active à reconduire depuis la session précédente.';
+  static const String reconductionSansPrecedente =
+      'Aucune session précédente : rien à reconduire.';
+  static const String reconduireSelection = 'Reconduire la sélection';
+  static const String reconductionValidee =
+      '\$familles famille(s) reconduite(s) : adhésions planifiées au 1ᵉʳ de la '
+      'nouvelle session.';
+  static String membreComptera(DateTime d) =>
+      'Comptera à partir du 1ᵉʳ ${moisCourt[d.month - 1]} ${d.year}';
+  static String membreNeComptePlusLe(DateTime d) =>
+      'Ne compte plus depuis le 1ᵉʳ ${moisCourt[d.month - 1]} ${d.year}';
+
+  static String statutFamille(StatutFamilleUi s) => switch (s) {
+    StatutFamilleUi.active => 'Active',
+    StatutFamilleUi.sortie => 'Sortie',
+  };
 }
+
+/// Miroir UI des statuts de famille (même logique que StatutSessionUi).
+enum StatutFamilleUi { active, sortie }
 
 /// Miroir UI des statuts de session (couche présentation, pas d'import
 /// domaine ici : les textes sont tout en bas de la pyramide UI).

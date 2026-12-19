@@ -13,6 +13,7 @@ import 'session_switcher.dart';
 /// Libellé court (le nom du mois en détail s'affiche dans l'écran, pas ici).
 enum _Destination {
   sessions('/sessions', Icons.groups, AppTexts.sessions),
+  familles('/familles', Icons.home_work_outlined, AppTexts.familles),
   mois('/mois', Icons.event_available, AppTexts.mois);
 
   const _Destination(this.route, this.icone, this.libelle);
@@ -22,7 +23,8 @@ enum _Destination {
 }
 
 int _destinationActive(String chemin) {
-  if (chemin.startsWith('/mois')) return 1;
+  if (chemin.startsWith('/mois')) return 2;
+  if (chemin.startsWith('/familles')) return 1;
   return 0;
 }
 
@@ -36,7 +38,8 @@ enum _Parametrage {
     AppTexts.nouvelleSession,
   ),
   bareme('/bareme', Icons.payments_outlined, AppTexts.bareme),
-  echeancier('/echeancier', Icons.calendar_month_outlined, AppTexts.echeancier);
+  echeancier('/echeancier', Icons.calendar_month_outlined, AppTexts.echeancier),
+  reconduction('/reconduction', Icons.sync, AppTexts.reconnaissance);
 
   const _Parametrage(this.route, this.icone, this.libelle);
   final String route;

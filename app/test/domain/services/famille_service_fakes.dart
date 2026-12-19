@@ -295,6 +295,15 @@ class FakeFamilleRepository implements FamilleRepository {
       );
 
   @override
+  Stream<List<(AdhesionFamille, Personne)>> watchMembresDeFamilleAvecNom(
+    int familleId,
+  ) => watchMembresDeFamille(familleId).map(
+    (l) => [
+      for (final a in l) (a, annuaire.firstWhere((p) => p.id == a.personneId)),
+    ],
+  );
+
+  @override
   Future<AdhesionFamille?> adhesionFamilleEnCours(int personneId) async =>
       membres.values
           .where((a) => a.personneId == personneId && a.estEnCours)

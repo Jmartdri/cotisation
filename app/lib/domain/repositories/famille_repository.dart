@@ -52,6 +52,14 @@ abstract interface class FamilleRepository {
   /// d'une famille.
   Stream<List<AdhesionFamille>> watchMembresDeFamille(int familleId);
 
+  /// Mêmes adhésions, appariées à leur personne : le JOIN se fait en SQL.
+  /// (Un `asyncMap` côté présentation peut se mettre en pause à la
+  /// démontage de l'écran et ne jamais reprendre — la jointure SQL, elle,
+  /// se met en pause et reprend proprement.)
+  Stream<List<(AdhesionFamille, Personne)>> watchMembresDeFamilleAvecNom(
+    int familleId,
+  );
+
   Stream<List<AdhesionCotisation>> watchAdhesionsDeSession(int sessionId);
 
   /// Le membre [personneId] a-t-il déjà une adhésion famille en cours ?

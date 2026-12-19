@@ -12,6 +12,11 @@ StatutSessionUi statutSessionUi(StatutSession statut) => switch (statut) {
   StatutSession.cloturee => StatutSessionUi.cloturee,
 };
 
+StatutFamilleUi statutFamilleUi(StatutFamille statut) => switch (statut) {
+  StatutFamille.active => StatutFamilleUi.active,
+  StatutFamille.sortie => StatutFamilleUi.sortie,
+};
+
 /// Libellé court d'un mois de l'échéancier : « janv. 2026 · 1/12 ».
 String libelleMois(SessionMois mois, int total) {
   final nom = AppTexts.moisCourt[mois.mois.numero - 1];

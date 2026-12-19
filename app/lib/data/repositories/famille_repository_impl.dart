@@ -8,6 +8,7 @@ import '../../domain/models/obligation_mensuelle.dart';
 import '../../domain/models/personne.dart';
 import '../../domain/models/session_mois.dart' as dom;
 import '../../domain/repositories/famille_repository.dart';
+import '../../domain/values/motifs.dart';
 import '../../domain/values/periode_effet.dart';
 import '../../domain/values/statuts.dart';
 import '../datasources/database.dart';
@@ -218,6 +219,50 @@ class FamilleRepositoryImpl implements FamilleRepository {
       ..orderBy([(t) => OrderingTerm.asc(t.debut)]);
     return q.watch().map((rows) => rows.map(_membred).toList(growable: false));
   }
+
+  @override
+  Stream<List<(AdhesionFamille, Personne)>> watchMembresDeFamilleAvecNom(
+    int familleId,
+  ) => _db
+      .customSelect(
+        '''
+        SELECT af.*, p.nom AS personne_nom, p.prenom AS personne_prenom
+        FROM adhesion_familles af
+        JOIN personnes p ON p.id = af.personne_id
+        WHERE af.famille_id = ?
+        ORDER BY af.debut ASC
+        ''',
+        variables: [Variable<int>(familleId)],
+        readsFrom: {_db.adhesionFamilles, _db.personnes},
+      )
+      .watch()
+      .map(
+        (rows) => [for (final r in rows) (_membreBrut(r), _personneBrute(r))],
+      );
+
+  /// Ligne brute de la jointure adhesion_familles ⋈ personnes : colonnes lues
+  /// à la main (le `customSelect` ne produit pas de ligne typée).
+  AdhesionFamille _membreBrut(QueryRow r) {
+    final motif = r.read<String?>('motif_fin');
+    return AdhesionFamille(
+      id: r.read<int>('id'),
+      personneId: r.read<int>('personne_id'),
+      familleId: r.read<int>('famille_id'),
+      debut: r.read<DateTime>('debut'),
+      fin: r.read<DateTime?>('fin'),
+      motifFin: motif == null ? null : MotifFinAdhesion.values.byName(motif),
+      periode: PeriodeEffet(
+        debutEffet: r.read<DateTime>('debut_effet'),
+        finEffet: r.read<DateTime?>('fin_effet'),
+      ),
+    );
+  }
+
+  Personne _personneBrute(QueryRow r) => Personne(
+    id: r.read<int>('personne_id'),
+    nom: r.read<String>('personne_nom'),
+    prenom: r.read<String?>('personne_prenom'),
+  );
 
   @override
   Future<AdhesionFamille?> adhesionFamilleEnCours(int personneId) async {

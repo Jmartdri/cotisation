@@ -7,7 +7,9 @@ import '../data/repositories/obligation_repository_impl.dart';
 import '../data/repositories/session_repository_impl.dart';
 import '../domain/services/bareme_service.dart';
 import '../domain/services/famille_service.dart';
+import '../domain/services/membership_service.dart';
 import '../domain/services/ouverture_mois_service.dart';
+import '../domain/services/reconduction_service.dart';
 import '../domain/services/session_service.dart';
 import '../domain/values/horloge.dart';
 
@@ -56,6 +58,24 @@ final familleServiceProvider = Provider(
   (ref) => FamilleService(
     ref.watch(sessionRepositoryProvider),
     ref.watch(familleRepositoryProvider),
+    horloge: ref.watch(horlogeProvider),
+  ),
+);
+
+/// Mouvements de membres (2.2) : entrée, sortie, transfert F→G.
+final membershipServiceProvider = Provider(
+  (ref) => MembershipService(
+    ref.watch(familleRepositoryProvider),
+    ref.watch(sessionRepositoryProvider),
+    horloge: ref.watch(horlogeProvider),
+  ),
+);
+
+/// Reconduction des familles dans une nouvelle session (2.3, §4.5).
+final reconductionServiceProvider = Provider(
+  (ref) => ReconductionService(
+    ref.watch(familleRepositoryProvider),
+    ref.watch(sessionRepositoryProvider),
     horloge: ref.watch(horlogeProvider),
   ),
 );

@@ -29,6 +29,27 @@ class StatusChip extends StatelessWidget {
 }
 
 /// Pastille de statut d'obligation (en attente / partielle / soldée / annulée).
+/// Pastille de statut de famille (active / sortie).
+class FamilleStatusChip extends StatelessWidget {
+  const FamilleStatusChip(this.statut, {super.key});
+
+  final StatutFamilleUi statut;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantiques.de(context);
+    final couleur = switch (statut) {
+      StatutFamilleUi.active => s.entree,
+      StatutFamilleUi.sortie => s.sortie,
+    };
+    return Chip(
+      label: Text(AppTexts.statutFamille(statut)),
+      backgroundColor: couleur,
+      labelStyle: const TextStyle(color: AppColors.blanc),
+    );
+  }
+}
+
 class ObligationStatusChip extends StatelessWidget {
   const ObligationStatusChip(this.statut, {super.key});
 

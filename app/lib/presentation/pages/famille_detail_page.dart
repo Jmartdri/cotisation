@@ -1,0 +1,520 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../composition/providers.dart';
+import '../../core/format/app_formats.dart';
+import '../../core/textes/app_texts.dart';
+import '../../core/theme/app_dims.dart';
+import '../../core/widgets/amount_text.dart';
+import '../../core/widgets/section_card.dart';
+import '../../core/widgets/status_chip.dart';
+import '../../domain/models/adhesion_famille.dart';
+import '../../domain/models/famille.dart';
+import '../../domain/values/motifs.dart';
+import '../familles_controllers.dart';
+import '../ui_mapper.dart';
+
+/// Fiche famille (2.4) : entête (nom, statut, crédit), membres avec effet au
+/// mois suivant visualisé, mouvements (ajouter / retirer / transférer),
+/// marquer sortie, accès dues et transactions. Consultation éternelle (D19).
+class FamilleDetailPage extends ConsumerWidget {
+  const FamilleDetailPage({required this.familleId, super.key});
+
+  final int familleId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final detail = ref.watch(familleDetailProvider(familleId));
+    final membres = ref.watch(membresAvecNomProvider(familleId));
+    final credit = ref.watch(soldeFamilleProvider(familleId));
+    return detail.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text(messageErreur(e))),
+      data: (d) => ListView(
+        padding: const EdgeInsets.all(AppSpacing.m),
+        children: [
+          _entete(context, ref, d.famille, credit),
+          SectionCard(
+            titre: AppTexts.membresFamille,
+            enfant: membres.when(
+              loading: () => const LinearProgressIndicator(),
+              error: (e, _) => Text(messageErreur(e)),
+              data: (lignes) => _membres(context, ref, d.famille, lignes),
+            ),
+          ),
+          SectionCard(
+            titre: AppTexts.ajouterMembre,
+            enfant: _AjoutMembre(familleId: familleId),
+          ),
+          SectionCard(
+            titre: AppTexts.duesDeLaFamille,
+            enfant: ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(AppTexts.duesDeLaFamille),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/familles/$familleId/obligations'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _entete(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+    AsyncValue<int> credit,
+  ) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.m),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    famille.nom,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                FamilleStatusChip(statutFamilleUi(famille.statut)),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(AppFormats.date(famille.dateCreation)),
+            const SizedBox(height: AppSpacing.xs),
+            Row(
+              children: [
+                Text(AppTexts.credit),
+                const SizedBox(width: AppSpacing.s),
+                credit.when(
+                  loading: () => const Text(AppTexts.montantVide),
+                  error: (e, _) => Text(messageErreur(e)),
+                  data: (c) => AmountText(c, solde: true),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.s),
+            Wrap(
+              spacing: AppSpacing.s,
+              children: [
+                TextButton.icon(
+                  key: const Key('renommer-famille'),
+                  icon: const Icon(Icons.drive_file_rename_outline),
+                  label: const Text(AppTexts.renommer),
+                  onPressed: () => _renommer(context, ref, famille),
+                ),
+                if (famille.estActive)
+                  TextButton.icon(
+                    key: const Key('marquer-sortie'),
+                    icon: const Icon(Icons.logout),
+                    label: const Text(AppTexts.marquerSortie),
+                    onPressed: () => _marquerSortie(context, ref, famille),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _membres(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+    List<MembreAvecNom> lignes,
+  ) {
+    if (lignes.isEmpty) return Text(AppTexts.aucunePersonne);
+    final premier = _premierDuMoisCourant(ref);
+    return Column(
+      children: [
+        for (final l in lignes)
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.nom),
+            subtitle: Text(_statutMembre(l.adhesion, premier)),
+            trailing: l.adhesion.estEnCours && famille.estActive
+                ? _actionsMembre(context, ref, famille, l)
+                : null,
+          ),
+      ],
+    );
+  }
+
+  String _statutMembre(AdhesionFamille a, DateTime premier) {
+    if (a.compteAu(premier)) return AppTexts.compteCeMois;
+    if (!a.estEnCours && a.periode.finEffet != null) {
+      return AppTexts.membreNeComptePlusLe(a.periode.finEffet!);
+    }
+    return AppTexts.membreComptera(a.periode.debutEffet);
+  }
+
+  Widget _actionsMembre(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+    MembreAvecNom l,
+  ) {
+    return PopupMenuButton<String>(
+      key: Key('actions-membre-${l.adhesion.id}'),
+      onSelected: (v) {
+        if (v == 'retirer') {
+          _retirer(context, ref, l);
+        } else if (v == 'transfert') {
+          _transfere(context, ref, famille, l);
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: 'retirer',
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.person_remove_outlined),
+            title: const Text(AppTexts.retirerMembre),
+          ),
+        ),
+        PopupMenuItem(
+          value: 'transfert',
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.swap_horiz),
+            title: const Text(AppTexts.transfertMembre),
+          ),
+        ),
+      ],
+    );
+  }
+
+  DateTime _premierDuMoisCourant(WidgetRef ref) {
+    final maintenant = ref.read(horlogeProvider)();
+    return DateTime(maintenant.year, maintenant.month);
+  }
+
+  // --- Actions (chacune confirmée : DoD 2.4) --------------------------------
+
+  Future<void> _renommer(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(familleServiceProvider);
+    final maintenant = ref.read(horlogeProvider)();
+    final nom = await _saisieNom(
+      context,
+      titre: AppTexts.renommerFamille,
+      initial: famille.nom,
+      warning: true,
+    );
+    if (nom == null || nom.trim().isEmpty) return;
+    try {
+      await service.changerNomFamille(
+        familleId: famille.id!,
+        nouveauNom: nom.trim(),
+        auteur: service.auteur,
+        date: maintenant,
+      );
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.nomRenomme)),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+    }
+  }
+
+  Future<void> _marquerSortie(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(familleServiceProvider);
+    final ok = await _confirmer(
+      context,
+      titre: AppTexts.marquerSortie,
+      message: AppTexts.confirmerMarquerSortie,
+    );
+    if (!ok) return;
+    try {
+      await service.marquerFamilleSortie(famille.id!);
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.familleSortieMarquee)),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+    }
+  }
+
+  Future<void> _retirer(
+    BuildContext context,
+    WidgetRef ref,
+    MembreAvecNom l,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(membershipServiceProvider);
+    final motif = await _choisirMotif(context);
+    if (motif == null) return;
+    try {
+      final r = await service.retirerMembre(
+        adhesionId: l.adhesion.id!,
+        motifFin: motif,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            r.creditEnAttente
+                ? '${AppTexts.membreRetire} ${AppTexts.credit}.'
+                : AppTexts.membreRetire,
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+    }
+  }
+
+  Future<void> _transfere(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+    MembreAvecNom l,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(membershipServiceProvider);
+    // `future` et non `value` : la liste peut ne pas encore être chargée si
+    // seule cette fiche est ouverte (personne n'écoute le flux en amont).
+    final List<Famille> familles;
+    try {
+      familles = await ref.read(famillesSessionProvider.future);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+      return;
+    }
+    final cibles = familles
+        .where((f) => f.id != famille.id && f.estActive)
+        .toList();
+    if (cibles.isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.aucuneFamille)),
+      );
+      return;
+    }
+    if (!context.mounted) return;
+    final vers = await showDialog<Famille>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text(AppTexts.familleVers),
+        children: [
+          for (final f in cibles)
+            SimpleDialogOption(
+              key: Key('destination-transfert-${f.id}'),
+              onPressed: () => Navigator.pop(context, f),
+              child: Text(f.nom),
+            ),
+        ],
+      ),
+    );
+    if (vers == null) return;
+    try {
+      await service.transfererMembre(
+        personneId: l.adhesion.personneId,
+        familleDeId: famille.id!,
+        familleVersId: vers.id!,
+      );
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.membreTransfere)),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+    }
+  }
+}
+
+/// Bloc d'ajout : recherche d'annuaire, tap = ajout ; effet au mois suivant
+/// annoncé immédiatement (règles 5/7 — le moteur calcule, l'écran affiche).
+class _AjoutMembre extends ConsumerStatefulWidget {
+  const _AjoutMembre({required this.familleId});
+
+  final int familleId;
+
+  @override
+  ConsumerState<_AjoutMembre> createState() => _AjoutMembreState();
+}
+
+class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
+  final _recherche = TextEditingController();
+
+  @override
+  void dispose() {
+    _recherche.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final terme = _recherche.text.trim();
+    return Column(
+      children: [
+        TextField(
+          key: const Key('champ-ajouter-membre'),
+          controller: _recherche,
+          decoration: const InputDecoration(
+            labelText: AppTexts.choisirPersonne,
+            prefixIcon: Icon(Icons.search),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        if (terme.isNotEmpty)
+          ref
+              .watch(recherchePersonnesProvider(terme))
+              .when(
+                loading: () => const LinearProgressIndicator(),
+                error: (e, _) => Text(messageErreur(e)),
+                data: (personnes) => Column(
+                  children: [
+                    for (final p in personnes)
+                      ListTile(
+                        key: Key('ajouter-personne-${p.id}'),
+                        dense: true,
+                        leading: const Icon(Icons.person_add_alt),
+                        title: Text(p.nomComplet),
+                        onTap: () => _ajouter(p.id!),
+                      ),
+                    if (personnes.isEmpty)
+                      ListTile(
+                        key: const Key('creer-personne-a-la-volee'),
+                        dense: true,
+                        leading: const Icon(Icons.person_add_alt),
+                        title: Text(AppTexts.creerPersonnePour(terme)),
+                        onTap: () => _creerEtAjouter(terme),
+                      ),
+                  ],
+                ),
+              ),
+      ],
+    );
+  }
+
+  Future<void> _ajouter(int personneId) async {
+    final service = ref.read(membershipServiceProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final a = await service.ajouterMembre(
+        familleId: widget.familleId,
+        personneId: personneId,
+      );
+      _recherche.clear();
+      setState(() {});
+      messenger.showSnackBar(
+        SnackBar(content: Text(AppTexts.membreComptera(a.periode.debutEffet))),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+    }
+  }
+
+  /// Création à la volée (formulaire famille) : personne d'abord, puis ajout.
+  Future<void> _creerEtAjouter(String nom) async {
+    final annuaire = ref.read(familleServiceProvider);
+    final id = await annuaire.creerPersonne(nom: nom);
+    ref.invalidate(recherchePersonnesProvider);
+    await _ajouter(id);
+  }
+}
+
+Future<String?> _saisieNom(
+  BuildContext context, {
+  required String titre,
+  String? initial,
+  bool warning = false,
+}) {
+  final controller = TextEditingController(text: initial);
+  return showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(titre),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            key: const Key('champ-nouveau-nom'),
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: AppTexts.nom),
+          ),
+          if (warning)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s),
+              child: Text(
+                AppTexts.confirmationRenommage,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text(AppTexts.annuler),
+        ),
+        FilledButton(
+          key: const Key('bouton-confirmer-renommage'),
+          onPressed: () => Navigator.pop(context, controller.text),
+          child: const Text(AppTexts.confirmerValidationSession),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<bool> _confirmer(
+  BuildContext context, {
+  required String titre,
+  required String message,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(titre),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text(AppTexts.annuler),
+        ),
+        FilledButton(
+          key: const Key('bouton-confirmer'),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text(AppTexts.valider),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
+Future<MotifFinAdhesion?> _choisirMotif(BuildContext context) {
+  return showDialog<MotifFinAdhesion>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: const Text(AppTexts.motif),
+      children: [
+        for (final (motif, libelle) in const [
+          (MotifFinAdhesion.retrait, AppTexts.motifRetrait),
+          (MotifFinAdhesion.autre, AppTexts.motifAutre),
+        ])
+          SimpleDialogOption(
+            key: Key('motif-${motif.name}'),
+            onPressed: () => Navigator.pop(context, motif),
+            child: Text(libelle),
+          ),
+      ],
+    ),
+  );
+}
