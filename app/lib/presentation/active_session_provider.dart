@@ -20,6 +20,12 @@ class ActiveSessionNotifier extends Notifier<int?> {
     PreferencesStore.ecrireInt(clePreference, sessionId);
   }
 
+  /// Retire la sélection (session courante supprimée).
+  void retirer() {
+    state = null;
+    PreferencesStore.ecrireInt(clePreference, null);
+  }
+
   static const String clePreference = 'session_active_id';
 }
 

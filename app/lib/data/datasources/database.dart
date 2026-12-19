@@ -228,7 +228,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -238,7 +238,45 @@ class AppDatabase extends _$AppDatabase {
       await _createIndexes();
       await _createTriggers();
     },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        // v2 : le brouillon devient supprimable → gardes de suppression
+        // conditionnelles pour sessions et barèmes (D19 reste sinon).
+        await customStatement(
+          'DROP TRIGGER IF EXISTS trg_sessions_pas_de_delete',
+        );
+        await customStatement(
+          'DROP TRIGGER IF EXISTS trg_baremes_pas_de_delete',
+        );
+        await _createDraftDeleteGuards();
+      }
+    },
   );
+
+  /// DELETE autorisés tant que la session est brouillon ; interdits ensuite.
+  Future<void> _createDraftDeleteGuards() async {
+    await customStatement('''
+      CREATE TRIGGER trg_sessions_pas_de_delete
+      BEFORE DELETE ON sessions
+      FOR EACH ROW
+      WHEN OLD.statut <> 'brouillon'
+      BEGIN
+        SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
+      END
+    ''');
+    await customStatement('''
+      CREATE TRIGGER trg_baremes_pas_de_delete
+      BEFORE DELETE ON baremes
+      FOR EACH ROW
+      WHEN NOT EXISTS (
+        SELECT 1 FROM sessions s
+        WHERE s.id = OLD.session_id AND s.statut = 'brouillon'
+      )
+      BEGIN
+        SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
+      END
+    ''');
+  }
 
   /// Vue (pas une table) â€” README Â§2. Le crÃ©dit reste >= 0 (D29) parce que
   /// les commandes refusent toute Ã©criture qui le rendrait nÃ©gatif.
@@ -332,7 +370,11 @@ class AppDatabase extends _$AppDatabase {
       'journal_audits',
     ];
     for (final table in tables) {
-      if (table == 'session_mois') continue; // exception justifiée ci-dessous
+      if (table == 'session_mois' ||
+          table == 'sessions' ||
+          table == 'baremes') {
+        continue; // exceptions conditionnelles, créées ci-dessous
+      }
       await customStatement('''
         CREATE TRIGGER trg_${table}_pas_de_delete
         BEFORE DELETE ON $table
@@ -356,6 +398,9 @@ class AppDatabase extends _$AppDatabase {
         SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
       END
     ''');
+    // Suppression du brouillon (demande utilisateur 19/12) : voir l'aide
+    // dédiée, également utilisée par la migration v2.
+    await _createDraftDeleteGuards();
     // Chevauchement de sessions interdit (rÃ¨gle 3, D10) â€” garde base ;
     // les brouillons sont exclus (la commande tranche avant validation).
     await customStatement('''

@@ -38,6 +38,13 @@ class FakeSessionRepository implements SessionRepository {
   Future<Session?> parId(int id) async => sessions[id];
 
   @override
+  Future<int> nbAdhesionsDe(int sessionId) async => 0;
+
+  @override
+  Future<void> supprimerBrouillon(int sessionId) async =>
+      sessions.remove(sessionId);
+
+  @override
   Future<List<Session>> chevauchant(
     DateTime debut,
     DateTime fin, {

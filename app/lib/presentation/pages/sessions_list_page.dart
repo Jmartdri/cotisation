@@ -77,6 +77,11 @@ class SessionsListPage extends ConsumerWidget {
                 title: const Text(AppTexts.valider),
                 onTap: () => Navigator.pop(context, 'valider'),
               ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text(AppTexts.supprimer),
+                onTap: () => Navigator.pop(context, 'supprimer'),
+              ),
             ],
             if (session.statut == StatutSession.active)
               ListTile(
@@ -97,6 +102,38 @@ class SessionsListPage extends ConsumerWidget {
         _valider(context, ref, session.id!);
       case 'cloturer':
         _cloturer(context, ref, session.id!);
+      case 'supprimer':
+        _supprimer(context, ref, session.id!);
+    }
+  }
+
+  Future<void> _supprimer(BuildContext context, WidgetRef ref, int id) async {
+    final confirme = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: const Text(AppTexts.confirmerSuppressionBrouillon),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text(AppTexts.annuler),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(AppTexts.supprimer),
+          ),
+        ],
+      ),
+    );
+    if (confirme != true || !context.mounted) return;
+    try {
+      await ref.read(sessionServiceProvider).supprimerBrouillon(id);
+      // Si la session supprimée était la sélection courante, on la retire.
+      if (ref.read(sessionCouranteProvider)?.id == id) {
+        ref.read(activeSessionProvider.notifier).retirer();
+      }
+      if (context.mounted) _snack(context, AppTexts.brouillonSupprime);
+    } catch (e) {
+      if (context.mounted) _snack(context, messageErreur(e));
     }
   }
 

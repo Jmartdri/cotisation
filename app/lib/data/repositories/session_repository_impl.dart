@@ -233,4 +233,22 @@ class SessionRepositoryImpl implements SessionRepository {
     statut: row.statut,
     ouvertLe: row.ouvertLe,
   );
+
+  @override
+  Future<int> nbAdhesionsDe(int sessionId) async => (await (_db.select(
+    _db.adhesionCotisations,
+  )..where((t) => t.sessionId.equals(sessionId))).get()).length;
+
+  @override
+  Future<void> supprimerBrouillon(int sessionId) => _db.transaction(() async {
+    // Ordre imposé par les FK restrict ; les triggers n'autorisent ces
+    // DELETE que tant que la session est brouillon.
+    await (_db.delete(
+      _db.baremes,
+    )..where((t) => t.sessionId.equals(sessionId))).go();
+    await (_db.delete(
+      _db.sessionMois,
+    )..where((t) => t.sessionId.equals(sessionId))).go();
+    await (_db.delete(_db.sessions)..where((t) => t.id.equals(sessionId))).go();
+  });
 }

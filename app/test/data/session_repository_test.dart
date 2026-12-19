@@ -127,4 +127,53 @@ void main() {
     expect(emissions.last.single.statut, StatutSession.active);
     await sub.cancel();
   });
+
+  group('Suppression du brouillon (exception D19)', () {
+    test(
+      'brouillon avec échéancier et barème : tout part, rien d\'autre',
+      () async {
+        final garde = await creerEtValider2026();
+        final s = await service.creerSession(
+          libelle: 'Brouillon à jeter',
+          dateDebut: DateTime(2030, 1, 1),
+          dateFin: DateTime(2030, 12, 31),
+          nbMois: 12,
+          montantBareme: Montant.positif(10),
+        );
+        await service.supprimerBrouillon(s.id!);
+
+        expect(await repo.parId(s.id!), isNull);
+        expect(await repo.moisDe(s.id!), isEmpty);
+        final id = s.id!;
+        expect(
+          await (db.select(
+            db.baremes,
+          )..where((t) => t.sessionId.equals(id))).get(),
+          isEmpty,
+        );
+        // La session validée d'à côté est intacte.
+        expect(await repo.parId(garde), isNotNull);
+        expect(await repo.moisDe(garde), hasLength(12));
+      },
+    );
+
+    test(
+      'garde base : DELETE interdit sur une session validée et son barème',
+      () async {
+        final id = await creerEtValider2026();
+        await expectLater(
+          db.customUpdate('DELETE FROM sessions WHERE id = $id'),
+          throwsA(
+            predicate<Object>((e) => '$e'.contains('suppression physique')),
+          ),
+        );
+        await expectLater(
+          db.customUpdate('DELETE FROM baremes WHERE session_id = $id'),
+          throwsA(
+            predicate<Object>((e) => '$e'.contains('suppression physique')),
+          ),
+        );
+      },
+    );
+  });
 }

@@ -15,6 +15,7 @@ import 'bareme_service_test.dart' show FakeBaremeRepository;
 class FakeSessionRepository implements SessionRepository {
   final Map<int, Session> sessions = {};
   final Map<int, List<SessionMois>> echeanciers = {};
+  final Map<int, int> nbAdhesionsParSession = {};
   int _prochainId = 1;
 
   @override
@@ -76,6 +77,16 @@ class FakeSessionRepository implements SessionRepository {
 
   @override
   Stream<List<Session>> watchTout() => Stream.value(sessions.values.toList());
+
+  @override
+  Future<int> nbAdhesionsDe(int sessionId) async =>
+      nbAdhesionsParSession[sessionId] ?? 0;
+
+  @override
+  Future<void> supprimerBrouillon(int sessionId) async {
+    sessions.remove(sessionId);
+    echeanciers.remove(sessionId);
+  }
 
   @override
   Stream<List<SessionMois>> watchMoisEnRetard() => Stream.value(const []);
@@ -319,6 +330,56 @@ void main() {
         throwsA(isA<OverlapError>()),
       );
       expect(await baremes.historique(s2.id!), isEmpty);
+    });
+  });
+
+  group('Supprimer un brouillon (D19 : seul le brouillon disparaît)', () {
+    test('session active → refus, elle reste en base', () async {
+      final id = await creerSession2026();
+      await service.validerSession(id, montantBareme: m(10000));
+      await expectLater(
+        service.supprimerBrouillon(id),
+        throwsA(isA<IllegalTransitionError>()),
+      );
+      expect(repo.sessions[id]!.statut, StatutSession.active);
+    });
+
+    test('session clôturée → refus', () async {
+      final id = await creerSession2026();
+      await service.validerSession(id, montantBareme: m(10000));
+      await service.cloturerSession(id);
+      await expectLater(
+        service.supprimerBrouillon(id),
+        throwsA(isA<IllegalTransitionError>()),
+      );
+      expect(repo.sessions.containsKey(id), isTrue);
+    });
+
+    test('brouillon → disparaît de la base (session + échéancier)', () async {
+      final id = await creerSession2026();
+      await service.supprimerBrouillon(id);
+      expect(repo.sessions.containsKey(id), isFalse);
+      expect(repo.echeanciers.containsKey(id), isFalse);
+    });
+
+    test(
+      'brouillon avec familles rattachées → refus explicite, rien ne part',
+      () async {
+        final id = await creerSession2026();
+        repo.nbAdhesionsParSession[id] = 2;
+        await expectLater(
+          service.supprimerBrouillon(id),
+          throwsA(isA<ValidationError>()),
+        );
+        expect(repo.sessions.containsKey(id), isTrue);
+      },
+    );
+
+    test('session inconnue → erreur explicite', () {
+      expect(
+        () => service.supprimerBrouillon(99),
+        throwsA(isA<ValidationError>()),
+      );
     });
   });
 

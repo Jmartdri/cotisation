@@ -115,6 +115,27 @@ class SessionService {
     return validee;
   }
 
+  /// Suppression d'un **brouillon** avec ses dépendances (échéancier, barème).
+  /// Exception assumée à D19 : un brouillon n'a aucune valeur fiscale ; une
+  /// session validée reste à vie. Une session déjà peuplée de familles est
+  /// refusée — ces enregistrements-là sont protégés par D19.
+  Future<void> supprimerBrouillon(int id) async {
+    final courante = await _parIdOuErreur(id);
+    if (!courante.estBrouillon) {
+      throw IllegalTransitionError(
+        'Seule une session en brouillon se supprime : une session validée '
+        'reste à vie (D19).',
+      );
+    }
+    if (await _sessions.nbAdhesionsDe(id) > 0) {
+      throw ValidationError(
+        'Des familles sont déjà rattachées à ce brouillon : leur historique '
+        'est protégé (D19), la session ne peut plus être supprimée.',
+      );
+    }
+    await _sessions.supprimerBrouillon(id);
+  }
+
   /// Montant saisi sur le brouillon : absent → création au 1er ; identique →
   /// reprise ; différent → l'enregistrement unique est corrigé sur place
   /// (règle 2 : le brouillon n'a jamais d'historique).
