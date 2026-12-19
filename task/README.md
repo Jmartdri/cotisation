@@ -32,7 +32,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 **Légende** : ⬜ Non commencée · 🟡 En cours · ✅ Terminée (DoD vérifié) · ⛔ Bloquée (motif dans le journal)
 
-**Avancement global : 11 / 16 (69 %)**
+**Avancement global : 12 / 16 (75 %)**
 
 | ID | Tâche | Statut | Début | Fin | Commit(s) |
 |----|-------|--------|-------|-----|-----------|
@@ -47,7 +47,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 | 2.4 | **UI Familles & Membres** | ✅ | 19/12/2026 | 19/12/2026 | d2e4d19 |
 | 3.1 | Ouverture de mois (moteur) | ✅ | 18/12/2026 | 18/12/2026 | 504ec35 |
 | 3.2 | **UI Ouverture de Mois** | ✅ | 18/12/2026 | 18/12/2026 | 8e2ae3e |
-| 4.1 | Encaissements (Versement & FIFO) | ⬜ | — | — | — |
+| 4.1 | Encaissements (Versement & FIFO) | ✅ | 19/12/2026 | 19/12/2026 | d814bfa |
 | 4.2 | Sorties de caisse | ⬜ | — | — | — |
 | 4.3 | Ajustements & remboursement cotisation | ⬜ | — | — | — |
 | 4.4 | **UI Caisse** | ⬜ | — | — | — |
@@ -57,6 +57,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 | Date | Tâche | Événement |
 |------|-------|-----------|
+| 19/12/2026 | 4.1 | ✅ terminée (commit `d814bfa`) — **cœur financier F4**, moteur pur (pas d'APK, règle du 18/12 ; les écrans caisse viennent en 4.4). `fifo_engine.dart` **100 % pur, 0 import base** : ordre mois le plus ancien (règle 17, inter-sessions vérifiée en base), mois ouvert uniquement (règle 16), `min(reste, dû net − payé)` (règle 19), `seq_fifo` **par versement** qui reprend son compteur à chaque passage (§5.1 : 1, 2, 3 sur trois mois). `VersementService` : `encaisser` (déclencheur a — versement + lettrage **une seule transaction**), `imputerCredit` (déclencheur b — branché à `onMoisOuvert` dans la composition : le crédit éponge l'ouverture du mois, y compris l'arriéré d'une autre session), `replayFifo` (remise à plat + rejeu canonique — outille la contre-passation de 4.2). Règle 14 : montant ≤ 0 refusé avant toute écriture. Port `EncaissementRepository` + impl Drift (cibles et versements lus via la vue `obligation_detail`, crédit via `solde_famille`, `watchImputations`). **246 tests verts** (+29) dont **§5.1 Rakoto reproduit de bout en bout** (95 → janvier soldé 40, crédit 55, Jean part le 20/01, février 30 soldé par crédit, mars partiel −5) et **property tests** : 5 invariants × 1000 scénarios aléatoires à graines figées. analyze 0 issue. |
 | 19/12/2026 | 2.4 | ✅ terminée (commit `d2e4d19`) — **UI F2**, APK arm64 22,5 Mo. 5 écrans : **Familles** (3ᵉ onglet : recherche, solde coloré, pastille statut), formulaire famille (membres existants ou créés à la volée, atome règle 10), **fiche famille** (crédit, membres avec « comptera à partir du 1ᵉʳ… »/« ne compte plus depuis… », ajouter/retirer motivé/transférer, marquer sortie, renommage confirmé règle 31), **Annuaire** (création + renommage tracé), **Reconduction** (menu : cases à cocher session précédente + effectifs prévisionnels, validation en bloc §4.5). Transfert F→G = dialogue de destination (une écriture logique, pas d'écran séparé). Providers Drift réactifs ; **jointure membres⋈personnes en SQL** : un `asyncMap` de présentation se met en pause au démontage de l'écran et ne reprend jamais → `db.close()` ne revenait plus (trouvé au test widget, corrigé avant livraison). `FamilleRepository.watchMembresDeFamilleAvecNom` (+ fake). **217 tests verts** (+2 widget F2 bout en bout : création → effet 1ᵉʳ avril → retrait → transfert), analyze 0 issue. Différé : erreurs reconduction famille par famille (message atomique unique aujourd'hui). |
 | 18/12/2026 | 3.2 | Suivi après clôture (`ee5ee50`, `9fc6c14`, `530a961`, **poussés**) — menu popup Paramétrages + entrée « Nouvelle session » ; **ouverture de mois 100 % automatique** : `openMonth()` au démarrage + à chaque changement de session (bouton « Ouvrir le mois » supprimé, carte = reflet réactif, mois sans barème expliqué) ; fix : `watchMoisEnRetard` filtrait sur l'heure système → horloge injectée dans `SessionRepositoryImpl` ; barème absent = mois non ouvert (jamais de mois à 0) ; `messageErreur` affiche la raison du domaine. 215 tests verts à la clôture de ce suivi. |
 | 18/12/2026 | 1.3 | ✅ terminée (commit `68407f8`) — **première tranche UI du projet** : socle applicatif (vrai `main.dart`, `composition/providers.dart`, GoRouter + `AppShell` + `SessionSwitcher` persistant via `shared_preferences`), 4 écrans (`sessions_list`, `session_form`, `echeancier`, `bareme`), `ui_mapper` = seul point lecture des enums domaine. `SessionRepository.watchMoisDe` ajouté (port + impl + fakes). **172 tests verts** (dont 4 widget shell), `flutter analyze` 0 issue, grep zéro texte/couleur en dur hors `core/`. **APK arm64 release built (22,1 Mo)** → install testée sur l'appareil pour clôture finale. Reportés/ledgerés : détail dû-par-famille (→ F4), auteur/horodatage barème (→ identité 5.2). |
@@ -108,7 +109,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 *Objectif métier : encaisser et laisser le système lettrer ; sortir uniquement sur demande ; régulariser sans réécrire.*
 | Tâche | Document | Dépend de | Statut |
 |-------|----------|-----------|--------|
-| 4.1 — Encaissements (Versement & FIFO) | [4-1-inbound-money.md](4-1-inbound-money.md) | 3.1 | ⬜ |
+| 4.1 — Encaissements (Versement & FIFO) | [4-1-inbound-money.md](4-1-inbound-money.md) | 3.1 | ✅ |
 | 4.2 — Sorties de caisse (Decaissement, remboursement, contre-passation) | [4-2-outbound-money.md](4-2-outbound-money.md) | 4.1 | ⬜ |
 | 4.3 — Ajustements & remboursement de cotisation | [4-3-adjustment-engine.md](4-3-adjustment-engine.md) | 4.1, 4.2 | ⬜ |
 | 4.4 — **UI Caisse** (+ tableau de bord) | [4-4-ui-caisse.md](4-4-ui-caisse.md) | 4.1–4.3, 3.2 | ⬜ |
@@ -205,6 +206,6 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 | Exemple README | Testé dans | Test écrit ? |
 |----------------|-----------|--------------|
 | §4.9 Contre-passation refusée (D29) | 4.2 (DoD) | ⬜ |
-| §5.1 Famille Rakoto | 3.1 + 4.1 (DoD) | ⬜ |
+| §5.1 Famille Rakoto | 3.1 + 4.1 (DoD) | ✅ |
 | §5.2 Transfert F→G | 2.2 (DoD) | ⬜ |
 | §5.3 Remboursement partiel de cotisation | 4.3 (DoD) | ⬜ |
