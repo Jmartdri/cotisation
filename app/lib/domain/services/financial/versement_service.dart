@@ -1,0 +1,105 @@
+import '../../errors.dart';
+import '../../models/versement.dart';
+import '../../repositories/encaissement_repository.dart';
+import '../../values/horloge.dart';
+import '../../values/montant.dart';
+import 'fifo_engine.dart';
+
+/// Résultat visible à l'écran après encaissement : ce qui a été lettré et
+/// ce qui est devenu crédit (workflow §4.2, points 2–3).
+class ResultatEncaissement {
+  const ResultatEncaissement({
+    required this.versement,
+    required this.lettres,
+    required this.reliquat,
+  });
+
+  final Versement versement;
+  final List<LettreFifo> lettres;
+  final Montant reliquat;
+}
+
+/// Encaissement et lettrage automatique (README §3.4, D1/D11) : l'opérateur
+/// saisit un montant, **le système décide** sur quels mois il s'applique.
+class VersementService {
+  VersementService({
+    required EncaissementRepository encaissements,
+    required Horloge horloge,
+  }) : _cash = encaissements,
+       _horloge = horloge;
+
+  final EncaissementRepository _cash;
+  final Horloge _horloge;
+
+  /// Déclencheur a (règle 18) : la ligne `Versement` et son lettrage FIFO
+  /// forment une seule écriture logique — jamais un mois non ouvert,
+  /// jamais un montant ≤ 0 (règle 14).
+  Future<ResultatEncaissement> encaisser({
+    required int familleId,
+    required int payeurPersonneId,
+    required Montant montant,
+    required DateTime date,
+    required int encaissePar,
+    String? transactionRef,
+    int? remplaceId,
+  }) async {
+    if (!montant.isPositive) {
+      throw ValidationError(
+        'Un versement est une entrée d’argent strictement positive '
+        '(règle 14, reçu: ${montant.value}).',
+      );
+    }
+    final versement = Versement.encaisser(
+      familleId: familleId,
+      payeurPersonneId: payeurPersonneId,
+      montant: montant,
+      date: date,
+      transactionRef: transactionRef,
+      encaissePar: encaissePar,
+      remplaceId: remplaceId,
+    );
+    final cibles = await _cash.ciblesDeFamille(familleId);
+    final plan = planFifo(cibles: cibles, disponible: versement.montant);
+    final ecrit = await _cash.enregistrerVersementEtLettrage(
+      versement: versement,
+      lettres: plan.lettres,
+    );
+    return ResultatEncaissement(
+      versement: ecrit,
+      lettres: plan.lettres,
+      reliquat: plan.reliquat,
+    );
+  }
+
+  /// Déclencheur b (règle 18) : branché à l'ouverture de mois par la
+  /// composition. Chaque famille endettée éponge son arriéré avec le crédit
+  /// disponible, versements les plus anciens d'abord. FIFO oblige, un mois
+  /// qui s'ouvre peut réveiller l'arriéré d'une autre session : le passage
+  /// est donc familial, pas limité au mois qui vient de naître.
+  Future<void> imputerCredit() async {
+    final date = _horloge();
+    for (final familleId in await _cash.famillesImputables()) {
+      await _lettrer(familleId, date);
+    }
+  }
+
+  /// Contre-passation (4.2) : après annulation d'une écriture, le lettrage
+  /// n'a plus de raison d'être historique — on remet à plat et on rejoue
+  /// le FIFO canonique de tous les versements encore valides.
+  Future<void> replayFifo(int familleId) async {
+    await _cash.annulerLettragesDeFamille(familleId);
+    await _lettrer(familleId, _horloge());
+  }
+
+  Future<void> _lettrer(int familleId, DateTime date) async {
+    final resultat = lettrerFamille(
+      versements: await _cash.versementsImputables(familleId),
+      cibles: await _cash.ciblesDeFamille(familleId),
+    );
+    if (resultat.lettresParVersement.isEmpty) return;
+    await _cash.appliquerLettrage(
+      lettresParVersement: resultat.lettresParVersement,
+      date: date,
+    );
+  }
+}

@@ -2,11 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/datasources/database.dart';
 import '../data/repositories/bareme_repository_impl.dart';
+import '../data/repositories/encaissement_repository_impl.dart';
 import '../data/repositories/famille_repository_impl.dart';
 import '../data/repositories/obligation_repository_impl.dart';
 import '../data/repositories/session_repository_impl.dart';
 import '../domain/services/bareme_service.dart';
 import '../domain/services/famille_service.dart';
+import '../domain/services/financial/versement_service.dart';
 import '../domain/services/membership_service.dart';
 import '../domain/services/ouverture_mois_service.dart';
 import '../domain/services/reconduction_service.dart';
@@ -81,6 +83,18 @@ final reconductionServiceProvider = Provider(
 );
 
 /// Automate d'ouverture de mois (3.1) — un seul exemplaire pour l'app.
+/// Caisse (4.1) : encaissements et lettrage FIFO automatique.
+final encaissementRepositoryProvider = Provider(
+  (ref) => EncaissementRepositoryImpl(ref.watch(databaseProvider)),
+);
+
+final versementServiceProvider = Provider(
+  (ref) => VersementService(
+    encaissements: ref.watch(encaissementRepositoryProvider),
+    horloge: ref.watch(horlogeProvider),
+  ),
+);
+
 final ouvertureMoisServiceProvider = Provider(
   (ref) => OuvertureMoisService(
     sessions: ref.watch(sessionRepositoryProvider),
@@ -88,5 +102,8 @@ final ouvertureMoisServiceProvider = Provider(
     baremes: ref.watch(baremeRepositoryProvider),
     obligations: ref.watch(obligationRepositoryProvider),
     horloge: ref.watch(horlogeProvider),
+    // Déclencheur b (règle 18) : le crédit disponible éponge la nouvelle
+    // obligation dans la transaction même du mois.
+    onMoisOuvert: (_, _) => ref.watch(versementServiceProvider).imputerCredit(),
   ),
 );
