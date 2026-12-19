@@ -32,7 +32,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 **Légende** : ⬜ Non commencée · 🟡 En cours · ✅ Terminée (DoD vérifié) · ⛔ Bloquée (motif dans le journal)
 
-**Avancement global : 10 / 16 (63 %)**
+**Avancement global : 11 / 16 (69 %)**
 
 | ID | Tâche | Statut | Début | Fin | Commit(s) |
 |----|-------|--------|-------|-----|-----------|
@@ -44,7 +44,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 | 2.3 | Reconduction des familles (moteur) | ✅ | 18/12/2026 | 18/12/2026 | 38f759d |
 | 5.3 | Design System (réduit) | ✅ | 18/12/2026 | 18/12/2026 | 2041c50 |
 | 1.3 | **UI Sessions & Barème** (1ʳᵉ app utilisable) | ✅ | 18/12/2026 | 18/12/2026 | 68407f8 |
-| 2.4 | **UI Familles & Membres** | ⬜ | — | — | — |
+| 2.4 | **UI Familles & Membres** | ✅ | 19/12/2026 | 19/12/2026 | d2e4d19 |
 | 3.1 | Ouverture de mois (moteur) | ✅ | 18/12/2026 | 18/12/2026 | 504ec35 |
 | 3.2 | **UI Ouverture de Mois** | ✅ | 18/12/2026 | 18/12/2026 | 8e2ae3e |
 | 4.1 | Encaissements (Versement & FIFO) | ⬜ | — | — | — |
@@ -57,6 +57,8 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 | Date | Tâche | Événement |
 |------|-------|-----------|
+| 19/12/2026 | 2.4 | ✅ terminée (commit `d2e4d19`) — **UI F2**, APK arm64 22,5 Mo. 5 écrans : **Familles** (3ᵉ onglet : recherche, solde coloré, pastille statut), formulaire famille (membres existants ou créés à la volée, atome règle 10), **fiche famille** (crédit, membres avec « comptera à partir du 1ᵉʳ… »/« ne compte plus depuis… », ajouter/retirer motivé/transférer, marquer sortie, renommage confirmé règle 31), **Annuaire** (création + renommage tracé), **Reconduction** (menu : cases à cocher session précédente + effectifs prévisionnels, validation en bloc §4.5). Transfert F→G = dialogue de destination (une écriture logique, pas d'écran séparé). Providers Drift réactifs ; **jointure membres⋈personnes en SQL** : un `asyncMap` de présentation se met en pause au démontage de l'écran et ne reprend jamais → `db.close()` ne revenait plus (trouvé au test widget, corrigé avant livraison). `FamilleRepository.watchMembresDeFamilleAvecNom` (+ fake). **217 tests verts** (+2 widget F2 bout en bout : création → effet 1ᵉʳ avril → retrait → transfert), analyze 0 issue. Différé : erreurs reconduction famille par famille (message atomique unique aujourd'hui). |
+| 18/12/2026 | 3.2 | Suivi après clôture (`ee5ee50`, `9fc6c14`, `530a961`, **poussés**) — menu popup Paramétrages + entrée « Nouvelle session » ; **ouverture de mois 100 % automatique** : `openMonth()` au démarrage + à chaque changement de session (bouton « Ouvrir le mois » supprimé, carte = reflet réactif, mois sans barème expliqué) ; fix : `watchMoisEnRetard` filtrait sur l'heure système → horloge injectée dans `SessionRepositoryImpl` ; barème absent = mois non ouvert (jamais de mois à 0) ; `messageErreur` affiche la raison du domaine. 215 tests verts à la clôture de ce suivi. |
 | 18/12/2026 | 1.3 | ✅ terminée (commit `68407f8`) — **première tranche UI du projet** : socle applicatif (vrai `main.dart`, `composition/providers.dart`, GoRouter + `AppShell` + `SessionSwitcher` persistant via `shared_preferences`), 4 écrans (`sessions_list`, `session_form`, `echeancier`, `bareme`), `ui_mapper` = seul point lecture des enums domaine. `SessionRepository.watchMoisDe` ajouté (port + impl + fakes). **172 tests verts** (dont 4 widget shell), `flutter analyze` 0 issue, grep zéro texte/couleur en dur hors `core/`. **APK arm64 release built (22,1 Mo)** → install testée sur l'appareil pour clôture finale. Reportés/ledgerés : détail dû-par-famille (→ F4), auteur/horodatage barème (→ identité 5.2). |
 | 18/12/2026 | 2.2 | ✅ terminée (commit `9bd806e`) — `MembershipService` : entrée/sortie/transfert d'adhésion avec effet au 1er du mois suivant (règles 5-6, D30), transfert F→G en une seule opération sans écriture financière (`fin_effet` F = `debut_effet` G, règle 8, D15), événement tardif = max(1er suivant, premier mois non ouvert) (règle 7), dernier membre parti → famille `sortie` + adhésion `sortieFamille` + crédit en attente exposé (§4.6, règle 10, y compris après transfert), O3 = erreur explicite, jamais de réactivation. Queries `effectifAu` (D2) + `watchMembresActifs`. Port `FamilleRepository` +2 méthodes (impl Drift + fake). **187 tests verts** (13 service + 2 SQLite réel), `membership_service.dart` **0 ligne non couverte**, analyze 0 issue. Moteur pur : pas d'APK (règle build), le montant exact du crédit en attente vient en 3.x. |
 | 18/12/2026 | 2.3 | ✅ terminée (commit `38f759d`) — `ReconductionService` : `reconduireFamille` / `reconduireEnBloc` **atomique** (§4.5.4), adhésion `planifiee` effet au 1er mois de la nouvelle session (règle 4, D8) // O4 pending ; `activerAdhesionsPlanifiees` = la bascule O4 pour l'automate 3.1 (garde temporelle au 1er du 1er mois, ancienne → `venueATerme` clôturée à la **veille** de l'effet, nouvelle → `active` : jamais deux actives, D10 vérifié sur SQLite réel via l'index partiel) ; `watchFamillesActives` = liste de reconduction (familles `sortie` jamais proposées, O3). Port +1 méthode (`adhesionsPlanifieesDeSession`). **198 tests verts** (9 service **0 ligne non couverte** + 2 SQLite réel), analyze 0 issue. Moteur pur : pas d'APK. |
@@ -84,7 +86,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 |-------|----------|-----------|--------|
 | 1.1 — Cycle de vie d'une session (moteur) | [1-1-cycle-vie-session.md](1-1-cycle-vie-session.md) | 5.1 | ✅ |
 | 1.2 — Barème versionné (moteur) | [1-2-bareme-versionne.md](1-2-bareme-versionne.md) | 1.1 | ✅ |
-| 1.3 — **UI Sessions & Barème** (1ʳᵉ app utilisable) | [1-3-ui-sessions-bareme.md](1-3-ui-sessions-bareme.md) | 5.3, 1.1, 1.2 | ⬜ |
+| 1.3 — **UI Sessions & Barème** (1ʳᵉ app utilisable) | [1-3-ui-sessions-bareme.md](1-3-ui-sessions-bareme.md) | 5.3, 1.1, 1.2 | ✅ |
 
 ## F2 — Familles & Membres (cotisation solidaire)
 *Objectif métier : qui cotise, quand ça compte, comment on change de session.*
@@ -93,7 +95,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 | 2.1 — Familles & Personnes (moteur) | [2-1-familles-personnes.md](2-1-familles-personnes.md) | 5.1, 1.1 | ✅ |
 | 2.2 — Mouvements de membres (moteur d'effet) | [2-2-membres-mouvements.md](2-2-membres-mouvements.md) | 2.1 | ✅ |
 | 2.3 — Reconduction des familles (moteur) | [2-3-reconduction.md](2-3-reconduction.md) | 2.2, 1.1 | ✅ |
-| 2.4 — **UI Familles & Membres** | [2-4-ui-familles-membres.md](2-4-ui-familles-membres.md) | 1.3, 2.2, 2.3 | ⬜ |
+| 2.4 — **UI Familles & Membres** | [2-4-ui-familles-membres.md](2-4-ui-familles-membres.md) | 1.3, 2.2, 2.3 | ✅ |
 
 ## F3 — Facturation mensuelle
 *Objectif métier : chaque 1er du mois, le dû de chaque famille naît, figé et définitif.*
