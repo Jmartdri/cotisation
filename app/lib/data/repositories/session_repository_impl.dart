@@ -149,24 +149,6 @@ class SessionRepositoryImpl implements SessionRepository {
   }
 
   @override
-  Future<void> cloturerSessionsEchues(DateTime maintenant) async {
-    final echues =
-        await (_db.select(_db.sessions)..where(
-              (t) =>
-                  t.statut.equalsValue(StatutSession.active) &
-                  t.dateFin.isSmallerOrEqualValue(
-                    DateTime(maintenant.year, maintenant.month, maintenant.day),
-                  ),
-            ))
-            .get();
-    for (final row in echues) {
-      await (_db.update(_db.sessions)..where((t) => t.id.equals(row.id))).write(
-        SessionsCompanion(statut: Value(StatutSession.cloturee)),
-      );
-    }
-  }
-
-  @override
   Stream<List<SessionMois>> watchMoisEnRetard() {
     final q =
         _db.select(_db.sessionMois).join([

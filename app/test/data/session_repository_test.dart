@@ -88,13 +88,10 @@ void main() {
     },
   );
 
-  test('tout() + clôture des sessions échues sur base réelle', () async {
+  test('tout() sur base réelle', () async {
     final id = await creerEtValider2026();
     expect(await repo.tout(), hasLength(1));
-
-    final closes = await service.cloturerSessionsEchues(DateTime(2027, 1, 15));
-    expect(closes.map((s) => s.id), [id]);
-    expect((await repo.parId(id))!.statut, StatutSession.cloturee);
+    expect((await repo.parId(id))!.statut, StatutSession.active);
   });
 
   test('maj d\'une session non persistée → garde ArgumentError', () async {

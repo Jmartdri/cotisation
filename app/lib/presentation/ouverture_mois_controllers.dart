@@ -52,6 +52,16 @@ final moisEnRetardProvider = StreamProvider<List<SessionMois>>(
   (ref) => ref.watch(sessionRepositoryProvider).watchMoisEnRetard(),
 );
 
+/// Vrai si un barème couvre le 1ᵉʳ de ce mois en attente : la carte ne
+/// prétend « aucun barème ne couvre » que quand c'est réellement le cas.
+final baremeCouvreMoisProvider = FutureProvider.family<bool, SessionMois>(
+  (ref, mois) async =>
+      await ref
+          .watch(baremeRepositoryProvider)
+          .appliquantAu(mois.sessionId, mois.debut) !=
+      null,
+);
+
 /// Dus du mois par famille (obligations non annulées + nom famille), réactif :
 /// l'écran se met à jour dès que l'automate écrit, sans refresh.
 final obligationsDuMoisProvider =

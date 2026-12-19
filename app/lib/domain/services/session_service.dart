@@ -133,6 +133,15 @@ class SessionService {
         'est protégé (D19), la session ne peut plus être supprimée.',
       );
     }
+    // Défense en profondeur : un barème ayant déjà facturé ne peut partir
+    // avec un brouillon (normalement impossible : pas d'obligation avant
+    // validation — la garde l'écrit noir sur blanc).
+    if (await _baremes.nbObligationsFacturees(id) > 0) {
+      throw ValidationError(
+        'Le barème de cette session a déjà servi à facturer : la suppression '
+        'est refusée (D19).',
+      );
+    }
     await _sessions.supprimerBrouillon(id);
   }
 
@@ -181,18 +190,6 @@ class SessionService {
     final cloturee = courante.cloturer();
     await _sessions.maj(cloturee);
     return cloturee;
-  }
-
-  /// Clôtures automatiques dues : toutes les actives dont `dateFin` est passée.
-  Future<List<Session>> cloturerSessionsEchues(DateTime maintenant) async {
-    final closes = <Session>[];
-    for (final s in await _sessions.tout()) {
-      if (s.statut == StatutSession.active &&
-          dateOnly(s.dateFin).isBefore(dateOnly(maintenant))) {
-        closes.add((await cloturerSession(s.id!))!);
-      }
-    }
-    return closes;
   }
 
   Future<List<SessionMois>> echeancier(int sessionId) =>

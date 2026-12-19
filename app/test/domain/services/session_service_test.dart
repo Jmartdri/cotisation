@@ -97,19 +97,6 @@ class FakeSessionRepository implements SessionRepository {
     liste.removeWhere((m) => m.id == mois.id);
     liste.add(mois);
   }
-
-  @override
-  Future<void> cloturerSessionsEchues(DateTime maintenant) async {
-    for (final s in sessions.values.where(
-      (s) =>
-          s.statut == StatutSession.active &&
-          !s.dateFin.isAfter(
-            DateTime(maintenant.year, maintenant.month, maintenant.day),
-          ),
-    )) {
-      sessions[s.id!] = s.cloturer();
-    }
-  }
 }
 
 void main() {
@@ -375,6 +362,19 @@ void main() {
       },
     );
 
+    test(
+      'brouillon dont le barème a déjà facturé → refus (barème utilisé)',
+      () async {
+        final id = await creerSession2026();
+        baremes.facturesParSession[id] = 3;
+        await expectLater(
+          service.supprimerBrouillon(id),
+          throwsA(isA<ValidationError>()),
+        );
+        expect(repo.sessions.containsKey(id), isTrue);
+      },
+    );
+
     test('session inconnue → erreur explicite', () {
       expect(
         () => service.supprimerBrouillon(99),
@@ -397,26 +397,29 @@ void main() {
       );
     });
 
-    test(
-      'clôtures automatiques : uniquement les actives dont dateFin est passée',
-      () async {
-        final id = await creerSession2026();
-        await service.validerSession(id, montantBareme: m(10000));
-        // brouillon dont la dateFin est passée : ne se clôture pas tout seul.
-        await service.creerSession(
-          libelle: 'Vieux brouillon',
-          dateDebut: DateTime(2025, 1, 1),
-          dateFin: DateTime(2025, 12, 31),
-          nbMois: 12,
-        );
+    test('la clôture reste manuelle : dateFin passée ne clôture rien '
+        '(arbitrage 19/12/2026)', () async {
+      final id = await creerSession2026();
+      await service.validerSession(id, montantBareme: m(10000));
+      await service.creerSession(
+        libelle: 'Vieux brouillon',
+        dateDebut: DateTime(2025, 1, 1),
+        dateFin: DateTime(2025, 12, 31),
+        nbMois: 12,
+      );
 
-        final closes = await service.cloturerSessionsEchues(
-          DateTime(2027, 1, 15),
-        );
-        expect(closes.map((s) => s.id), [id]);
-        expect(repo.sessions[2]!.statut, StatutSession.brouillon);
-      },
-    );
+      // Rien dans le domaine ne clôture « par le temps » : seule
+      // cloturerSession (bouton) fait passer active → cloturee.
+      expect(
+        repo.sessions[id]!.statut,
+        StatutSession.active,
+        reason: 'aucun service ne clôture automatiquement',
+      );
+      expect(
+        repo.sessions.values.where((s) => s.statut == StatutSession.cloturee),
+        isEmpty,
+      );
+    });
 
     test('session inconnue → erreur explicite', () async {
       expect(

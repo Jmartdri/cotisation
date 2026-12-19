@@ -299,20 +299,20 @@ void main() {
     },
   );
 
-  test(
-    'session echue cloturee : ses mois restants ne s ouvrent plus (4.1)',
-    () async {
-      sessions.sessions[1] = seance.copyWith(
-        dateFin: DateTime(2026, 10, 31),
-        nbMois: 1,
-      );
-      sessions.moisParSession[1] = [echeancier().first];
-      // Decembre : dateFin passee -> cloturee, rien a ouvrir.
-      final r = await service(DateTime(2026, 12, 1)).openMonth();
-      expect(r.rienAFaire, isTrue);
-      expect(sessions.sessions[1]!.statut, StatutSession.cloturee);
-    },
-  );
+  test('session échue : l\'automate ne clôture JAMAIS (arbitrage 19/12), '
+      'il ouvre seulement les mois dus', () async {
+    sessions.sessions[1] = seance.copyWith(
+      dateFin: DateTime(2026, 10, 31),
+      nbMois: 1,
+    );
+    sessions.moisParSession[1] = [echeancier().first];
+    // Décembre : dateFin passée → plus de clôture automatique ; le seul
+    // mois reste ouvert normalement (saisie des données anciennes).
+    final r = await service(DateTime(2026, 12, 1)).openMonth();
+    expect(sessions.sessions[1]!.statut, StatutSession.active);
+    expect(r.rienAFaire, isFalse);
+    expect(r.moisOuverts, hasLength(1));
+  });
 
   test(
     'hook onMoisOuvert appele par mois ouvert (accroche 4.1 credit)',

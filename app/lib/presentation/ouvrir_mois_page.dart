@@ -16,9 +16,10 @@ import 'sessions_controllers.dart' show echeancierProvider;
 import 'ui_mapper.dart';
 
 /// Carte « Mois en attente d'ouverture » (3.2) : **pur état**, jamais un bouton.
-/// L'automate tourne au démarrage et à chaque changement de session (rattrape
-/// les 1ers passés). Si un mois reste ici, c'est qu'aucun barème ne le couvre :
-/// on l'explique et on renvoie vers Barème, au lieu de proposer un clic.
+/// L'automate tourne au démarrage, à chaque changement de session et après
+/// validation. Si un mois reste ici alors qu'un barème le couvre, l'automate
+/// l'ouvrira à sa prochaine passe ; sans barème, on l'explique et on renvoie
+/// vers Barème, au lieu de proposer un clic.
 class OuvrirMoisCard extends ConsumerWidget {
   const OuvrirMoisCard({super.key});
 
@@ -39,6 +40,8 @@ class OuvrirMoisCard extends ConsumerWidget {
           );
         }
         final prochain = mois.first;
+        final couvert =
+            ref.watch(baremeCouvreMoisProvider(prochain)).value ?? true;
         return SectionCard(
           titre: AppTexts.moisEnRetardTitre,
           enfant: Column(
@@ -49,8 +52,10 @@ class OuvrirMoisCard extends ConsumerWidget {
                     ? AppTexts.moisEnRetardUn(prochain.debut)
                     : AppTexts.moisEnRetardPlusieurs(mois.length),
               ),
-              const SizedBox(height: AppSpacing.s),
-              const Text(AppTexts.moisEnAttenteBareme),
+              if (!couvert) ...[
+                const SizedBox(height: AppSpacing.s),
+                const Text(AppTexts.moisEnAttenteBareme),
+              ],
             ],
           ),
         );

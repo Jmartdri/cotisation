@@ -119,19 +119,6 @@ class FakeSessionRepository implements SessionRepository {
       liste.add(mois);
     }
   }
-
-  @override
-  Future<void> cloturerSessionsEchues(DateTime maintenant) async {
-    for (final id in sessions.keys.toList()) {
-      final s = sessions[id]!;
-      if (s.statut == StatutSession.active &&
-          !s.dateFin.isAfter(
-            DateTime(maintenant.year, maintenant.month, maintenant.day),
-          )) {
-        sessions[id] = s.cloturer();
-      }
-    }
-  }
 }
 
 class FakeFamilleRepository implements FamilleRepository {

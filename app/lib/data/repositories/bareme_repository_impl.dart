@@ -120,6 +120,17 @@ class BaremeRepositoryImpl implements BaremeRepository {
         ],
       );
 
+  @override
+  Future<int> nbObligationsFacturees(int sessionId) async {
+    final q = _db.select(_db.obligationMensuelles).join([
+      innerJoin(
+        _db.baremes,
+        _db.baremes.id.equalsExp(_db.obligationMensuelles.baremeId),
+      ),
+    ])..where(_db.baremes.sessionId.equals(sessionId));
+    return (await q.get()).length;
+  }
+
   BaremesCompanion _companion(Bareme b) => BaremesCompanion.insert(
     sessionId: b.sessionId,
     montant: b.montant.value,

@@ -1,0 +1,94 @@
+import 'package:cotisation/composition/providers.dart';
+import 'package:cotisation/core/textes/app_texts.dart';
+import 'package:cotisation/core/theme/app_theme.dart';
+import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/domain/values/montant.dart';
+import 'package:cotisation/domain/values/statuts.dart';
+import 'package:cotisation/presentation/preferences_store.dart';
+import 'package:cotisation/presentation/routes.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Régression (19/12/2026) : valider une session déclenche le rattrapage de
+/// l'automate **immédiatement** — parcours rapporté : session 2026 (janv →
+/// déc) validée le 19/12/2026, l'onglet Mois affichait « tout est à jour »
+/// sans que les mois aient jamais été ouverts (il fallait redémarrer).
+void main() {
+  late AppDatabase db;
+  late ProviderContainer container;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await PreferencesStore.initialiser();
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        horlogeProvider.overrideWithValue(() => DateTime(2026, 12, 19)),
+      ],
+    );
+  });
+
+  tearDown(() async {
+    container.dispose();
+    await db.close().timeout(const Duration(seconds: 5));
+  });
+
+  Widget boot() => UncontrolledProviderScope(
+    container: container,
+    child: MaterialApp.router(
+      theme: AppTheme.de(Brightness.light),
+      routerConfig: container.read(goRouterProvider),
+    ),
+  );
+
+  testWidgets(
+    'validation depuis la liste : les 12 mois dus sont ouverts de suite, '
+    'la session reste active (pas de clôture automatique)',
+    (tester) async {
+      final sessions = container.read(sessionServiceProvider);
+      final s = await sessions.creerSession(
+        libelle: 'Session 2026',
+        dateDebut: DateTime(2026, 1, 1),
+        dateFin: DateTime(2026, 12, 31),
+        nbMois: 12,
+        montantBareme: Montant.positif(10000),
+      );
+      await tester.pumpWidget(boot());
+      await tester.pumpAndSettle();
+
+      // Parcours écran : appui long → Valider → confirmation.
+      await tester.longPress(find.text('Session 2026'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, AppTexts.valider));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, AppTexts.valider));
+      await tester.pumpAndSettle();
+      expect(find.text(AppTexts.sessionValidee), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      final mois = await container
+          .read(sessionRepositoryProvider)
+          .moisDe(s.id!);
+      expect(
+        mois.where((m) => m.statut == StatutSessionMois.ouvert),
+        hasLength(12),
+        reason: 'le rattrapage suit la validation, sans redémarrage',
+      );
+      final validee = await container
+          .read(sessionRepositoryProvider)
+          .parId(s.id!);
+      expect(validee!.statut, StatutSession.active);
+
+      // L'onglet Mois devient cohérent : file vide, mois ouverts listés.
+      container.read(goRouterProvider).go('/mois');
+      await tester.pumpAndSettle();
+      expect(find.text(AppTexts.moisEnRetardAucun), findsOneWidget);
+      expect(find.text(AppTexts.moisOuvertsTitre), findsOneWidget);
+    },
+  );
+}

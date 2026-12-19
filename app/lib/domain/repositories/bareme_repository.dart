@@ -26,4 +26,8 @@ abstract interface class BaremeRepository {
   /// facturer au moins un mois. Un barème abandonné sans effet (brouillon
   /// remplacé avant la première ouverture) n'a rien à afficher.
   Stream<List<Bareme>> watchHistoriqueUtilise(int sessionId);
+
+  /// Obligations déjà facturées avec un barème de cette session (garde de la
+  /// suppression de brouillon : un barème ayant servi ne disparaît jamais).
+  Future<int> nbObligationsFacturees(int sessionId);
 }

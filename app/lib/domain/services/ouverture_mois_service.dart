@@ -65,10 +65,9 @@ class OuvertureMoisService {
     // 1. Bascule O4 (2.3) avant la facturation du mois : // O4 pending
     await _activerPlanifiees(maintenant);
 
-    // 2. Clôture automatique des sessions dont dateFin est passée (§4.1).
-    await _sessions.cloturerSessionsEchues(maintenant);
-
-    // 3. Mois à ouvrir, dans l'ordre chronologique (rattrapage).
+    // 2. Mois à ouvrir, dans l'ordre chronologique (rattrapage). La clôture
+    // n'est plus automatique (arbitrage 19/12/2026, saisie des anciennes
+    // données) : `active → cloturee` reste un acte manuel.
     for (final (session, mois) in await _moisDuAVenir(maintenant)) {
       if (await _familles.moisEstOuvert(mois.id!)) continue; // idempotence
       // Pas de barème en vigueur → on n'ouvre pas le mois (il reste `aVenir`,

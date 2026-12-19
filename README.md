@@ -198,9 +198,13 @@ SoldeFamille (= vue, pas une table)
 
 ### 4.1 Cycle de vie d'une Session
 ```
-brouillon ──valider (dates figées)──▶ active ──date de fin──▶ cloturee
+brouillon ──valider (dates figées)──▶ active ──clôture manuelle──▶ cloturee
    ▲ seul état où les dates de la session sont modifiables
 ```
+**Aucune clôture automatique** (décision 19/12/2026, saisie des données
+anciennes) : le dépassement de `date_fin` ne change rien ; l'opérateur clôture
+lui-même quand il le décide. Une session active dont la date de fin est passée
+continue donc d'être traitée par l'automate (rattrapage de ses mois).
 
 ### 4.2 Enregistrement d'un versement (automatique, 1 écran)
 1. Saisir : famille, payeur (personne), montant, date, référence.

@@ -157,6 +157,13 @@ class SessionsListPage extends ConsumerWidget {
     if (confirme != true || !context.mounted) return;
     try {
       await ref.read(sessionServiceProvider).validerSession(id);
+      // Rattrapage immédiat (arbitrage 19/12/2026) : valider une session
+      // déclenche l'automate dans la foulée — l'onglet Mois n'attend plus un
+      // redémarrage de l'app. Erreurs silencieuses : les listes se recalculent
+      // d'elles-mêmes (même politique qu'au démarrage).
+      try {
+        await ref.read(ouvertureMoisServiceProvider).openMonth();
+      } catch (_) {}
       if (context.mounted) {
         _snack(context, AppTexts.sessionValidee);
       }

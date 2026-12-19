@@ -76,23 +76,11 @@ class FakeSessionRepository implements SessionRepository {
 
   @override
   Future<void> majMois(SessionMois mois) async {}
-
-  @override
-  Future<void> cloturerSessionsEchues(DateTime maintenant) async {
-    for (final s in sessions.values.where(
-      (s) =>
-          s.statut == StatutSession.active &&
-          !s.dateFin.isAfter(
-            DateTime(maintenant.year, maintenant.month, maintenant.day),
-          ),
-    )) {
-      sessions[s.id!] = s.cloturer();
-    }
-  }
 }
 
 class FakeBaremeRepository implements BaremeRepository {
   final Map<int, Bareme> lignes = {};
+  final Map<int, int> facturesParSession = {};
   int _prochainId = 1;
   int temoinAppels = 0;
 
@@ -139,6 +127,10 @@ class FakeBaremeRepository implements BaremeRepository {
   @override
   Stream<List<Bareme>> watchHistoriqueUtilise(int sessionId) =>
       Stream.fromFuture(historique(sessionId));
+
+  @override
+  Future<int> nbObligationsFacturees(int sessionId) async =>
+      facturesParSession[sessionId] ?? 0;
 }
 
 Bareme? _premier(Iterable<Bareme> lignes) =>
