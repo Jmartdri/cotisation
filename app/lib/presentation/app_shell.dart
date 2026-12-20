@@ -6,8 +6,10 @@ import '../core/textes/app_texts.dart';
 import '../core/theme/app_dims.dart';
 import '../core/widgets/empty_state.dart';
 import 'active_session_provider.dart';
+import 'caisse_controllers.dart' show exportCsvProvider;
 import 'ouverture_mois_controllers.dart';
 import 'session_switcher.dart';
+import 'ui_mapper.dart' show messageErreur;
 
 /// Destinations de la barre du bas (README_UI §1.1) : Accueil · Familles ·
 /// Caisse · Plus, chaque branche conservant son état (indexedStack).
@@ -46,6 +48,9 @@ class AppShell extends ConsumerWidget {
       appBar: AppBar(
         title: Text(_titre(chemin)),
         automaticallyImplyLeading: false,
+        // S17 : les deux commandes globales de la caisse vivent dans
+        // l'AppBar ; l'export porte la période filtrée affichée (A24).
+        actions: chemin == '/caisse' ? _actionsCaisse(context, ref) : null,
       ),
       // FAB « + Versement » (README_UI §1.1) : sur Accueil et Caisse. La
       // branche Familles garde son propre FAB « + Famille » (même coin) ;
@@ -96,6 +101,39 @@ class AppShell extends ConsumerWidget {
     );
   }
 }
+
+/// Actions S17 : « Décaisser » (S18, aucune famille pré-choisie) et export
+/// CSV de la période filtrée (A24). L'export écrit dans le dossier de
+/// l'app puis confirme par le nom du fichier — le partage viendra avec S26.
+List<Widget> _actionsCaisse(BuildContext context, WidgetRef ref) => [
+  TextButton.icon(
+    key: const Key('action-decaisser'),
+    icon: const Icon(Icons.call_made),
+    label: const Text(AppTexts.decaisser),
+    onPressed: () => context.push('/decaissement/nouveau'),
+  ),
+  // `value` non null : PopupMenuButton considère un résultat null comme une
+  // fermeture sans sélection et n'appelle pas onSelected.
+  PopupMenuButton<String>(
+    key: const Key('menu-export-csv'),
+    tooltip: AppTexts.exporterPeriodeCsv,
+    icon: const Icon(Icons.file_download_outlined),
+    onSelected: (_) async {
+      final messenger = ScaffoldMessenger.of(context);
+      try {
+        final nom = await ref.read(exportCsvProvider)();
+        messenger.showSnackBar(
+          SnackBar(content: Text(AppTexts.exportCsvFait(nom))),
+        );
+      } catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+      }
+    },
+    itemBuilder: (_) => const [
+      PopupMenuItem(value: 'csv', child: Text(AppTexts.exporterPeriodeCsv)),
+    ],
+  ),
+];
 
 String _titre(String chemin) => switch (chemin) {
   '/familles' => AppTexts.familles,

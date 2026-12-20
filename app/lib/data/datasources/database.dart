@@ -579,6 +579,19 @@ class AppDatabase extends _$AppDatabase {
         (rows) => rows.map(TransactionEntry.fromRow).toList(growable: false),
       );
 
+  /// S17 — journal global de caisse (toutes familles) avec le nom de la
+  /// famille ; la page filtre la période et les motifs, jamais le SQL.
+  Stream<List<TransactionEntry>> watchTransactionsGlobales() =>
+      customSelect(
+        '''SELECT tf.*, f.nom AS famille_nom
+       FROM transactions_famille tf
+       JOIN familles f ON f.id = tf.famille_id
+       ORDER BY tf.date DESC, tf.id DESC''',
+        readsFrom: {versements, decaissements, familles},
+      ).watch().map(
+        (rows) => rows.map(TransactionEntry.fromRow).toList(growable: false),
+      );
+
   /// S15 — détail d'un versement : entête, payeur, ventilation (mois →
   /// montant) et lien `remplace`. Lecture pure, jamais d'UPDATE ici.
   Future<VersementDetail?> detailVersement(int id) async {
@@ -886,29 +899,39 @@ class TransactionEntry {
   const TransactionEntry({
     required this.type,
     required this.id,
+    required this.familleId,
     required this.montant,
     required this.date,
     required this.statut,
     this.motif,
+    this.familleNom,
   });
 
   /// 'versement' | 'decaissement'.
   final String type;
   final int id;
+  final int familleId;
   final Montant montant;
   final DateTime date;
   final StatutEcriture statut;
   final MotifDecaissement? motif;
 
+  /// Présent seulement sur le journal global (S17).
+  final String? familleNom;
+
   factory TransactionEntry.fromRow(QueryRow row) => TransactionEntry(
     type: row.read<String>('type'),
     id: row.read<int>('id'),
+    familleId: row.read<int>('famille_id'),
     montant: Montant.derive(row.read<int>('montant')),
     date: row.read<DateTime>('date'),
     statut: const StatutEcritureConverter().fromSql(row.read<String>('statut')),
     motif: row.read<String?>('motif') == null
         ? null
         : const MotifDecaissementConverter().fromSql(row.read('motif')),
+    familleNom: row.data.containsKey('famille_nom')
+        ? row.read<String>('famille_nom')
+        : null,
   );
 }
 

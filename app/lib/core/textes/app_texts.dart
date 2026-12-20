@@ -270,6 +270,7 @@ abstract final class AppTexts {
 
   static const String nouveauDecaissement = 'Nouveau décaissement';
   static const String decaisser = 'Décaisser';
+  static const String decaissement = 'Décaissement';
   static const String motifRembourseCredit = 'Rembourser le crédit';
   static const String motifRembourseCotisation = 'Rembourser une cotisation';
   static const String motifSecours = 'Secours';
@@ -301,6 +302,22 @@ abstract final class AppTexts {
 
   static const String mouvementsCaisse = 'Mouvements de caisse';
   static const String aucunMouvement = 'Aucun mouvement pour cette famille.';
+
+  // --- S17 — Caisse (toutes familles) ---------------------------------------
+
+  static const String periodeCeMois = 'Ce mois';
+  static const String periodeChoixSession = 'Session';
+  static const String periodePersonnalisee = 'Personnalisée';
+  static const String filtreTout = 'Tout';
+  static const String filtreVersements = 'Versements';
+  static const String filtreDecaissements = 'Décaissements';
+  static const String exporterPeriodeCsv = 'Exporter la période (CSV)';
+  static const String entreesPeriode = 'Entrées de la période';
+  static const String sortiesPeriode = 'Sorties de la période';
+  static const String aucuneEcriturePeriode =
+      'Aucune écriture sur cette période avec ces filtres.';
+  static String exportCsvFait(String nom) => 'Export CSV : $nom';
+  static const String soldeOrigine = 'depuis l’origine';
 
   // --- S15 — détail d'une écriture -----------------------------------------
 
