@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/textes/app_texts.dart';
+import '../domain/values/motifs.dart';
 import 'app_shell.dart';
+import 'decaissement_page.dart';
 import 'famille_obligations_page.dart';
 import 'ouvrir_mois_page.dart';
 import 'pages/accueil_page.dart';
@@ -152,11 +154,34 @@ final goRouterProvider = Provider<GoRouter>(
         path: '/versement/nouveau',
         builder: (_, state) => VersementPage(
           familleId: int.tryParse(state.uri.queryParameters['familleId'] ?? ''),
+          corrigeId: int.tryParse(state.uri.queryParameters['corrige'] ?? ''),
+          reversement: int.tryParse(
+            state.uri.queryParameters['reversement'] ?? '',
+          ),
+          commande: int.tryParse(state.uri.queryParameters['commande'] ?? ''),
         ),
       ),
       GoRoute(
         path: '/versement/recu',
         builder: (_, state) => RecuPage(args: state.extra! as RecuArgs),
+      ),
+      // F4 — sortir : un seul formulaire, le motif décide du reste (S18).
+      GoRoute(
+        path: '/decaissement/nouveau',
+        builder: (_, state) {
+          final motifNom = state.uri.queryParameters['motif'];
+          return DecaissementPage(
+            familleId: int.tryParse(
+              state.uri.queryParameters['familleId'] ?? '',
+            ),
+            motifInitial: motifNom == null
+                ? null
+                : MotifDecaissement.values.firstWhere(
+                    (m) => m.name == motifNom,
+                    orElse: () => MotifDecaissement.rembourseCredit,
+                  ),
+          );
+        },
       ),
       // Fiches et détails.
       GoRoute(

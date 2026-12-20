@@ -9,9 +9,12 @@ import '../../core/theme/app_dims.dart';
 import '../../core/widgets/amount_text.dart';
 import '../../core/widgets/section_card.dart';
 import '../../core/widgets/status_chip.dart';
+import '../../data/datasources/database.dart' show TransactionEntry;
 import '../../domain/models/adhesion_famille.dart';
 import '../../domain/models/famille.dart';
 import '../../domain/values/motifs.dart';
+import '../../domain/values/statuts.dart';
+import '../ecriture_detail_sheet.dart';
 import '../familles_controllers.dart';
 import '../ui_mapper.dart';
 
@@ -56,9 +59,83 @@ class FamilleDetailPage extends ConsumerWidget {
               onTap: () => context.push('/familles/$familleId/obligations'),
             ),
           ),
+          SectionCard(
+            titre: AppTexts.mouvementsCaisse,
+            enfant: _mouvements(context, ref),
+          ),
         ],
       ),
     );
+  }
+
+  /// Journal des écritures (S15) : tap = feuille de détail ; plus les deux
+  /// commandes de caisse qui partent de la famille (F1 encaisser, F4 sortir).
+  Widget _mouvements(BuildContext context, WidgetRef ref) {
+    return Column(
+      children: [
+        Wrap(
+          spacing: AppSpacing.s,
+          children: [
+            TextButton.icon(
+              key: const Key('nouveau-versement-depuis-famille'),
+              icon: const Icon(Icons.call_received),
+              label: const Text(AppTexts.nouveauVersement),
+              onPressed: () =>
+                  context.push('/versement/nouveau?familleId=$familleId'),
+            ),
+            TextButton.icon(
+              key: const Key('nouveau-decaissement'),
+              icon: const Icon(Icons.call_made),
+              label: const Text(AppTexts.nouveauDecaissement),
+              onPressed: () =>
+                  context.push('/decaissement/nouveau?familleId=$familleId'),
+            ),
+          ],
+        ),
+        ref
+            .watch(transactionsFamilleProvider(familleId))
+            .when(
+              loading: () => const LinearProgressIndicator(minHeight: 2),
+              error: (e, _) => Text(messageErreur(e)),
+              data: (lignes) => lignes.isEmpty
+                  ? Text(AppTexts.aucunMouvement)
+                  : Column(
+                      children: [
+                        for (final t in lignes)
+                          ListTile(
+                            key: Key('mouvement-${t.type}-${t.id}'),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(
+                              t.type == 'versement'
+                                  ? Icons.call_received
+                                  : Icons.call_made,
+                            ),
+                            title: Text(
+                              '${t.type == 'versement' ? '+' : '−'}'
+                              '${AppFormats.montant(t.montant.value)}',
+                            ),
+                            subtitle: Text(_ligneSecondaire(t)),
+                            trailing: t.statut == StatutEcriture.annule
+                                ? const Text(AppTexts.ecritureAnnulee)
+                                : null,
+                            onTap: () =>
+                                showEcritureDetailSheet(context, ref, t),
+                          ),
+                      ],
+                    ),
+            ),
+      ],
+    );
+  }
+
+  String _ligneSecondaire(TransactionEntry t) {
+    final partes = <String>[
+      AppFormats.date(t.date),
+      if (t.type == 'decaissement' && t.motif != null)
+        libelleMotifDecaissement(t.motif!),
+    ];
+    return partes.join(' · ');
   }
 
   Widget _entete(

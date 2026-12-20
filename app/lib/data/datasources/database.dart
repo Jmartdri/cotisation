@@ -1,4 +1,4 @@
-﻿import 'package:drift/drift.dart';
+import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../../domain/models/journal_audit.dart';
@@ -579,6 +579,167 @@ class AppDatabase extends _$AppDatabase {
         (rows) => rows.map(TransactionEntry.fromRow).toList(growable: false),
       );
 
+  /// S15 — détail d'un versement : entête, payeur, ventilation (mois →
+  /// montant) et lien `remplace`. Lecture pure, jamais d'UPDATE ici.
+  Future<VersementDetail?> detailVersement(int id) async {
+    final t = await (select(
+      versements,
+    )..where((v) => v.id.equals(id))).getSingleOrNull();
+    if (t == null) return null;
+    final familleRow = await (select(
+      familles,
+    )..where((f) => f.id.equals(t.familleId))).getSingle();
+    final payeurRow = await customSelect(
+      _nomPersonneSql,
+      variables: [Variable<int>(t.payeurPersonneId)],
+    ).getSingleOrNull();
+    final lettres = await customSelect(
+      '''SELECT od.mois_debut AS mois, im.montant AS montant
+         FROM imputations im
+         JOIN obligation_detail od ON od.id = im.obligation_id
+         WHERE im.versement_id = ? AND im.statut = 'valide'
+         ORDER BY od.mois_debut ASC''',
+      variables: [Variable<int>(id)],
+    ).get();
+    final successeur = await customSelect(
+      "SELECT id FROM versements WHERE remplace_id = ? AND statut = 'valide' LIMIT 1",
+      variables: [Variable<int>(id)],
+    ).getSingleOrNull();
+    return VersementDetail(
+      id: t.id,
+      familleId: t.familleId,
+      familleNom: familleRow.nom,
+      montant: t.montant,
+      date: t.date,
+      statut: t.statut,
+      transactionRef: t.transactionRef,
+      payeurNom: payeurRow?.read<String?>('nom'),
+      remplaceId: t.remplaceId,
+      remplaceParId: successeur?.read<int>('id'),
+      ventilation: [
+        for (final l in lettres)
+          (mois: l.read<DateTime>('mois'), montant: l.read<int>('montant')),
+      ],
+    );
+  }
+
+  /// S15 — détail d'un décaissement : bénéficiaires nommés, session, mois de
+  /// l'ajustement lié si `rembourseCotisation` (règle 31).
+  Future<DecaissementDetail?> detailDecaissement(int id) async {
+    final t = await (select(
+      decaissements,
+    )..where((d) => d.id.equals(id))).getSingleOrNull();
+    if (t == null) return null;
+    final familleRow = await (select(
+      familles,
+    )..where((f) => f.id.equals(t.familleId))).getSingle();
+    final sessionRow = await (select(
+      sessions,
+    )..where((s) => s.id.equals(t.sessionId))).getSingleOrNull();
+    final ben = await customSelect(
+      '''SELECT $_nomPersonneSelect AS nom
+         FROM decaissement_beneficiaires b
+         JOIN personnes pr ON pr.id = b.personne_id
+         WHERE b.decaissement_id = ? ORDER BY pr.nom ASC''',
+      variables: [Variable<int>(id)],
+    ).get();
+    final ajuste = await customSelect(
+      '''SELECT od.mois_debut AS mois
+         FROM ajustements_obligations a
+         JOIN obligation_detail od ON od.id = a.obligation_id
+         WHERE a.decaissement_id = ? AND a.statut = 'valide' LIMIT 1''',
+      variables: [Variable<int>(id)],
+    ).getSingleOrNull();
+    return DecaissementDetail(
+      id: t.id,
+      familleId: t.familleId,
+      familleNom: familleRow.nom,
+      montant: t.montant,
+      motif: t.motif,
+      date: t.date,
+      statut: t.statut,
+      note: t.note,
+      sessionLibelle: sessionRow?.libelle,
+      beneficiaires: [for (final b in ben) b.read<String>('nom')],
+      ajustementMois: ajuste?.read<DateTime?>('mois'),
+    );
+  }
+
+  /// S18 — mois payés remboursables (le choix de « Rembourser une
+  /// cotisation ») : obligations avec `montant_paye` > 0, jamais `annulee`.
+  Future<List<MoisPaye>> moisPayesPourRemboursement(int familleId) =>
+      customSelect(
+        '''SELECT od.id AS obligation_id, od.mois_debut AS mois,
+                  od.montant_due - od.total_ajustements AS du_net,
+                  od.montant_paye AS paye
+         FROM obligation_detail od
+         WHERE od.famille_id = ? AND od.montant_paye > 0
+           AND od.statut <> 'annulee'
+         ORDER BY od.mois_debut ASC''',
+        variables: [Variable<int>(familleId)],
+        readsFrom: {obligationMensuelles, ajustementsObligations},
+      ).get().then(
+        (rows) => [
+          for (final r in rows)
+            MoisPaye(
+              obligationId: r.read<int>('obligation_id'),
+              mois: r.read<DateTime>('mois'),
+              duNet: r.read<int>('du_net'),
+              paye: r.read<int>('paye'),
+            ),
+        ],
+      );
+
+  /// Ligne « Session 2026 » en lecture seule (S18, O1 provisoire) : la
+  /// session qui couvre la date saisie, `date_fin` incluse (jour civil).
+  Future<String?> sessionCouvrantLaDate(DateTime date) async {
+    final jour = DateTime(date.year, date.month, date.day);
+    final row = await customSelect(
+      '''SELECT libelle FROM sessions
+         WHERE statut <> 'brouillon' AND date_debut <= ?
+           AND ? < date_fin + ?
+         ORDER BY date_debut DESC LIMIT 1''',
+      variables: [
+        Variable<DateTime>(jour),
+        Variable<DateTime>(jour),
+        Variable<int>(const Duration(days: 1).inSeconds),
+      ],
+    ).getSingleOrNull();
+    return row?.read<String?>('libelle');
+  }
+
+  /// S15 — état des mois ouverts non annulés (dû net + payé actuel) : base
+  /// de l'aperçu « que ferait l'annulation » après rejeu propre du FIFO.
+  Future<List<({DateTime mois, int duNet, int paye})>> etatMoisOuverts(
+    int familleId,
+  ) =>
+      customSelect(
+        '''SELECT od.mois_debut AS mois,
+              od.montant_due - od.total_ajustements AS du_net,
+              od.montant_paye AS paye
+       FROM obligation_detail od
+       JOIN session_mois sm ON sm.id = od.session_mois_id
+       WHERE od.famille_id = ? AND od.statut <> 'annulee'
+         AND sm.statut = 'ouvert'
+       ORDER BY od.mois_debut ASC''',
+        variables: [Variable<int>(familleId)],
+        readsFrom: {obligationMensuelles, ajustementsObligations, sessionMois},
+      ).get().then(
+        (rows) => [
+          for (final r in rows)
+            (
+              mois: r.read<DateTime>('mois'),
+              duNet: r.read<int>('du_net'),
+              paye: r.read<int>('paye'),
+            ),
+        ],
+      );
+
+  static const _nomPersonneSelect =
+      "TRIM(COALESCE(pr.prenom || ' ', '') || COALESCE(pr.nom, ''))";
+  static const _nomPersonneSql =
+      'SELECT $_nomPersonneSelect AS nom FROM personnes pr WHERE pr.id = ?';
+
   /// Familles actives (id, nom), ordre alphabétique : sélecteur de famille
   /// de S13 (le reste de l'app passe par les dépôts).
   Stream<List<({int id, String nom})>> watchFamillesNommees() =>
@@ -768,4 +929,83 @@ class RetardFamille {
     manque: Montant.derive(row.read<int>('manque')),
     premierMois: row.read<DateTime>('premier_mois'),
   );
+}
+
+/// Ligne de détail d'un versement (feuille S15).
+class VersementDetail {
+  const VersementDetail({
+    required this.id,
+    required this.familleId,
+    required this.familleNom,
+    required this.montant,
+    required this.date,
+    required this.statut,
+    required this.transactionRef,
+    required this.payeurNom,
+    required this.remplaceId,
+    required this.remplaceParId,
+    required this.ventilation,
+  });
+
+  final int id;
+  final int familleId;
+  final String familleNom;
+  final int montant;
+  final DateTime date;
+  final StatutEcriture statut;
+  final String? transactionRef;
+  final String? payeurNom;
+  final int? remplaceId;
+  final int? remplaceParId;
+  final List<({DateTime mois, int montant})> ventilation;
+
+  bool get estValide => statut == StatutEcriture.valide;
+}
+
+/// Ligne de détail d'un décaissement (feuille S15).
+class DecaissementDetail {
+  const DecaissementDetail({
+    required this.id,
+    required this.familleId,
+    required this.familleNom,
+    required this.montant,
+    required this.motif,
+    required this.date,
+    required this.statut,
+    required this.note,
+    required this.sessionLibelle,
+    required this.beneficiaires,
+    required this.ajustementMois,
+  });
+
+  final int id;
+  final int familleId;
+  final String familleNom;
+  final int montant;
+  final MotifDecaissement motif;
+  final DateTime date;
+  final StatutEcriture statut;
+  final String? note;
+  final String? sessionLibelle;
+  final List<String> beneficiaires;
+
+  /// Mois de l'ajustement lié (prévu seulement pour rembourseCotisation).
+  final DateTime? ajustementMois;
+
+  bool get estValide => statut == StatutEcriture.valide;
+}
+
+/// Mois payé remboursable (sélecteur « Rembourser une cotisation », S18).
+class MoisPaye {
+  const MoisPaye({
+    required this.obligationId,
+    required this.mois,
+    required this.duNet,
+    required this.paye,
+  });
+
+  final int obligationId;
+  final DateTime mois;
+  final int duNet;
+  final int paye;
 }

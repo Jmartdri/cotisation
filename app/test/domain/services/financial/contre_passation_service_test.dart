@@ -375,6 +375,54 @@ void main() {
       expect((mars.paye, mars.statut), (0, 'enAttente'));
     });
   });
+
+  group('gardes des commandes (jamais d’écriture sur refus)', () {
+    test('versement inconnu : refus ; double annulation : refus', () async {
+      await sessionValideeAvecBareme();
+      final (famille, p) = await familleAvecNommes(['A']);
+      // Pas d'ouverture de mois : le versement part intégralement en crédit,
+      // donc son annulation ne démosse aucun mois (autorisée par D29).
+      final v = await encaisser(famille, p['A']!, 40, DateTime(2026, 1, 12));
+
+      await expectLater(
+        contrePassation().annulerVersement(versementId: 999),
+        throwsA(isA<ValidationError>()),
+      );
+      await contrePassation().annulerVersement(versementId: v.id!);
+      await expectLater(
+        contrePassation().annulerVersement(versementId: v.id!),
+        throwsA(isA<IllegalTransitionError>()),
+      );
+      expect(await caisse.soldeFamille(famille), 0);
+    });
+
+    test('décaissement inconnu : refus', () async {
+      await expectLater(
+        contrePassation().annulerDecaissement(decaissementId: 999),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+
+    test('montant de remplacement ≤ 0 : rien n’est annulé', () async {
+      await sessionValideeAvecBareme();
+      final (famille, p) = await familleAvecNommes(['A']);
+      await automate().openMonth();
+      final v = await encaisser(famille, p['A']!, 40, DateTime(2026, 1, 12));
+
+      await expectLater(
+        contrePassation().annulerEtRessaisirVersement(
+          versementId: v.id!,
+          montant: Montant.derive(0),
+          payeurPersonneId: p['A']!,
+          date: maintenant,
+          encaissePar: 1,
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+      final apres = await caisse.versementParId(v.id!);
+      expect(apres!.statut, StatutEcriture.valide); // l'ancien est intact
+    });
+  });
 }
 
 /// État lu sur la vue `obligation_detail`.

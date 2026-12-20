@@ -265,6 +265,86 @@ abstract final class AppTexts {
   static String enregistrerMontant(String montant) => 'Enregistrer $montant';
   static String recuNumero(int numero) => 'Reçu n° $numero';
   static String aLOuvertureDe(String mois) => 'imputé à l’ouverture de $mois';
+
+  // --- F4 sortie : S18 décaissement, S15 détail, S16 refus (4.2/4.3) ------
+
+  static const String nouveauDecaissement = 'Nouveau décaissement';
+  static const String decaisser = 'Décaisser';
+  static const String motifRembourseCredit = 'Rembourser le crédit';
+  static const String motifRembourseCotisation = 'Rembourser une cotisation';
+  static const String motifSecours = 'Secours';
+  static const String motifEntraide = 'Entraide';
+  static const String boutonTout = 'Tout';
+  static const String beneficiaires = 'Bénéficiaires (facultatif)';
+  static const String beneficiairesTous = 'Tous';
+  static const String beneficiairesAucun = 'Aucun';
+  static const String noteLabel = 'Note (facultatif)';
+  static const String sansEffetCredit = 'Sans effet sur le crédit';
+  static const String sessionLectureSeuleTitre = 'Session de rattachement';
+  static const String sessionAucune = 'Aucune session ne couvre cette date';
+  static const String choisirMoisRembourse = 'Mois à rembourser';
+  static const String aucunMoisRemboursable =
+      'Aucun mois payé à rembourser pour cette famille.';
+  static const String simulationTitre = 'Simulation';
+  static const String paye = 'payé';
+  static const String plafond = 'Plafond';
+  static const String ligneCreditAvant = 'Crédit avant';
+  static const String ligneApresLiberation = 'Après libération';
+  static const String ligneApresRemboursement = 'Après remboursement';
+  static String apercuCredit(String avant, String apres) =>
+      'Crédit $avant → $apres';
+  static String bandeauArriere(String montant) =>
+      'Arriéré : $montant. Cela n’empêche pas l’opération.';
+  static String boutonDecaisser(String montant) => 'Décaisser $montant';
+  static String decaissementEnregistre(String montant) =>
+      'Décaissement de $montant enregistré.';
+
+  static const String mouvementsCaisse = 'Mouvements de caisse';
+  static const String aucunMouvement = 'Aucun mouvement pour cette famille.';
+
+  // --- S15 — détail d'une écriture -----------------------------------------
+
+  static const String detailEcriture = 'Détail de l’écriture';
+  static const String ecritureValide = 'Enregistrée';
+  static const String ecritureAnnulee = 'Annulée';
+  static const String encaissePar = 'Encaissé par';
+  static const String traitePar = 'Traité par';
+  static const String sessionLabel = 'Session';
+  static const String remplaceEcriture = 'Remplace l’écriture';
+  static const String remplaceePar = 'Remplacée par l’écriture';
+  static const String annulerEtRessaisir = 'Annuler et ressaisir';
+  static const String confirmerAnnulation = 'Confirmer l’annulation';
+  static const String effetsCalcules = 'Effets calculés';
+  static const String motifFacultatif = 'Motif (facultatif)';
+  static String lettresDefaites(String montant) =>
+      'Lettrages à défaire : $montant';
+  static String moisTouche(String mois, String montant) =>
+      '$mois perdra $montant';
+  static String creditProjeteLigne(String avant, String apres) =>
+      'Crédit : $avant → $apres';
+  static String annuleAussiAjustement(String mois) =>
+      'Annule aussi l’ajustement de $mois.';
+  static const String ecritureAnnuleeConfirme = 'Écriture annulée.';
+
+  // --- S16 — refus du solde négatif ----------------------------------------
+
+  static const String refusSoldeTitre = 'Correction impossible pour le moment';
+  static const String refusVersementsApresCorr = 'Versements après corr.';
+  static const String refusImputations = 'Imputations';
+  static const String refusRemboursements = 'Remboursements';
+  static const String refusCreditObtenu = 'Crédit obtenu';
+  static const String fermer = 'Fermer';
+  static const String reversementReference =
+      'reversement d’un remboursement indu';
+  static String boutonReversement(String montant) =>
+      'Enregistrer un reversement de $montant';
+
+  // --- S13 mode correction (A3) --------------------------------------------
+
+  static String bandeauCorrection(String date, String montant) =>
+      'Correction du versement du $date ($montant)';
+  static const String correctionEnregistree =
+      'Versement corrigé : ancien annulé, nouveau enregistré.';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

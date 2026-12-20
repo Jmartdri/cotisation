@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,7 +11,11 @@ import '../core/theme/app_colors.dart';
 import '../core/theme/app_dims.dart';
 import '../core/widgets/money_keypad.dart';
 import '../core/widgets/section_card.dart';
+import '../domain/errors.dart';
+import '../domain/models/versement.dart';
 import '../domain/values/montant.dart';
+import 'ecriture_detail_sheet.dart'
+    show commandeEnAttenteProvider, showRefusSoldeNegatifSheet;
 import 'familles_controllers.dart' show membresAvecNomProvider;
 import 'ui_mapper.dart';
 import 'versement_controllers.dart';
@@ -43,10 +49,28 @@ class RecuArgs {
 /// S13 — Nouveau versement (flux F1) : famille → montant au pavé numérique →
 /// ventilation vérifiée → enregistrer. La famille est pré-sélectionnée
 /// quand l'écran s'ouvre depuis une fiche ([familleId]).
+/// Mode correction (A3, `?corrige=<id>`) : champs préremplis d'une écriture
+/// existante, l'enregistrement annule puis ressaisit dans la même transaction.
 class VersementPage extends ConsumerStatefulWidget {
-  const VersementPage({this.familleId, super.key});
+  const VersementPage({
+    this.familleId,
+    this.corrigeId,
+    this.reversement,
+    this.commande,
+    super.key,
+  });
 
   final int? familleId;
+
+  /// Écriture à corriger (S15 → « Annuler et ressaisir »).
+  final int? corrigeId;
+
+  /// Montant d'un reversement prérempli après refus S16.
+  final int? reversement;
+
+  /// Jeton de la commande interrompue à rejouer si cet enregistrement est
+  /// bien le reversement demandé (S16).
+  final int? commande;
 
   @override
   ConsumerState<VersementPage> createState() => _VersementPageState();
@@ -60,6 +84,7 @@ class _VersementPageState extends ConsumerState<VersementPage> {
   final _reference = TextEditingController();
   final _recherche = TextEditingController();
   bool _enCours = false;
+  Versement? _corrige;
 
   int get _montant => _chiffres.isEmpty ? 0 : (int.tryParse(_chiffres) ?? 0);
 
@@ -71,6 +96,24 @@ class _VersementPageState extends ConsumerState<VersementPage> {
   void initState() {
     super.initState();
     _date = ref.read(horlogeProvider)();
+    if (widget.reversement != null) {
+      _chiffres = '${widget.reversement}';
+      _reference.text = AppTexts.reversementReference;
+    }
+    if (widget.corrigeId != null) _chargerCorrection(widget.corrigeId!);
+  }
+
+  Future<void> _chargerCorrection(int id) async {
+    final v = await ref.read(encaissementRepositoryProvider).versementParId(id);
+    if (!mounted || v == null) return;
+    setState(() {
+      _corrige = v;
+      _familleId ??= v.familleId;
+      _chiffres = '${v.montant.value}';
+      _payeurChoisi = v.payeurPersonneId;
+      _date = v.date;
+      _reference.text = v.transactionRef ?? '';
+    });
   }
 
   @override
@@ -107,6 +150,11 @@ class _VersementPageState extends ConsumerState<VersementPage> {
     final payeur = _payeurEffectif(ref);
     if (familleId == null || payeur == null || _montant <= 0) return;
     setState(() => _enCours = true);
+    final corrige = _corrige;
+    if (corrige != null) {
+      await _enregistrerCorrection(payeur, corrige);
+      return;
+    }
     try {
       final resultat = await ref
           .read(versementServiceProvider)
@@ -121,6 +169,15 @@ class _VersementPageState extends ConsumerState<VersementPage> {
                 : _reference.text.trim(),
           );
       if (!mounted) return;
+      // Le reversement demandé (S16) rejoue la commande interrompue, et
+      // uniquement lui : le jeton de la route doit correspondre.
+      final jeton = widget.commande;
+      if (jeton != null) {
+        final attente = ref
+            .read(commandeEnAttenteProvider.notifier)
+            .consommer(jeton);
+        if (attente != null) unawaited(attente());
+      }
       final sim = ref
           .read(simulationVersementProvider(CleSimulation(familleId, _montant)))
           .value;
@@ -144,6 +201,53 @@ class _VersementPageState extends ConsumerState<VersementPage> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(messageErreur(e))));
+    }
+  }
+
+  /// Mode correction (A3) : annule puis ressaisit dans la même transaction.
+  /// Un refus D29 ouvre S16 ; le reversement fait, la correction reprend.
+  Future<void> _enregistrerCorrection(int payeur, Versement ancien) async {
+    Future<void> executer() => ref
+        .read(contrePassationServiceProvider)
+        .annulerEtRessaisirVersement(
+          versementId: ancien.id!,
+          montant: Montant.positif(_montant),
+          payeurPersonneId: payeur,
+          date: _date,
+          encaissePar: 1, // O1 provisoire : opérateur local unique.
+          transactionRef: _reference.text.trim().isEmpty
+              ? null
+              : _reference.text.trim(),
+        )
+        .then((_) {});
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await executer();
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.correctionEnregistree)),
+      );
+      context.pop();
+    } on InsufficientCreditError catch (e) {
+      if (!mounted) return;
+      setState(() => _enCours = false);
+      await showRefusSoldeNegatifSheet(
+        context,
+        ref,
+        projete:
+            e.projete ??
+            CreditProjete(
+              versements: 0,
+              imputations: 0,
+              remboursements: e.plafond ?? 0,
+            ),
+        familleId: ancien.familleId,
+        reprise: executer,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _enCours = false);
+      messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
     }
   }
 
@@ -406,6 +510,7 @@ class _VersementPageState extends ConsumerState<VersementPage> {
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.m),
             child: Text(AppTexts.sansMembrePayeur),
           ),
+        if (_corrige != null) _bandeauCorrection(),
         const SizedBox(height: AppSpacing.l),
         Center(
           key: const Key('champ-montant'),
@@ -464,6 +569,41 @@ class _VersementPageState extends ConsumerState<VersementPage> {
           ),
         ),
       ],
+    );
+  }
+
+  /// Bandeau A3 : ce qui est corrigé + « avant / après » en direct.
+  Widget _bandeauCorrection() {
+    final v = _corrige!;
+    return Container(
+      key: const Key('bandeau-correction'),
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+      padding: const EdgeInsets.all(AppSpacing.s),
+      decoration: BoxDecoration(
+        color: AppSemantiques.de(context).attention.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(AppRadius.s),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            AppTexts.bandeauCorrection(
+              AppFormats.date(v.date),
+              AppFormats.montant(v.montant.value),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '${AppFormats.montant(v.montant.value)} → '
+            '${AppFormats.montant(_montant)}',
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

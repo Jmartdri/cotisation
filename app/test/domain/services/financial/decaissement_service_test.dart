@@ -188,7 +188,9 @@ void main() {
           familleId: famille,
           montant: Montant.positif(5),
           motif: MotifDecaissement.secours,
-          date: DateTime(2027, 6, 1),
+          // Passée (sinon D38 répond avant la garde de session) et hors
+          // session (2025-10-01 → 2026-09-30).
+          date: DateTime(2024, 6, 1),
           traitePar: 1,
         ),
         throwsA(isA<ValidationError>()),

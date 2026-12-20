@@ -1,10 +1,19 @@
 import '../core/textes/app_texts.dart';
 import '../domain/errors.dart';
 import '../domain/models/session_mois.dart';
+import '../domain/values/motifs.dart';
 import '../domain/values/statuts.dart';
 
 /// Mappings domaine → présentation. **Seul** endroit où un écran lit un enum
 /// domaine ; lui seul change si un statut ou un libellé évolue.
+
+String libelleMotifDecaissement(MotifDecaissement motif) => switch (motif) {
+  MotifDecaissement.rembourseCredit => AppTexts.motifRembourseCredit,
+  MotifDecaissement.rembourseCotisation => AppTexts.motifRembourseCotisation,
+  MotifDecaissement.secours => AppTexts.motifSecours,
+  MotifDecaissement.entraide => AppTexts.motifEntraide,
+  MotifDecaissement.autre => AppTexts.motifAutre,
+};
 
 StatutSessionUi statutSessionUi(StatutSession statut) => switch (statut) {
   StatutSession.brouillon => StatutSessionUi.brouillon,

@@ -257,6 +257,35 @@ void main() {
       final apres = await duDuMois(famille, DateTime(2026, 1, 1));
       expect((apres.duNet, apres.paye, apres.statut), (4, 0, 'enAttente'));
     });
+
+    test('obligation inconnue ou déjà annulée : refus sans écriture', () async {
+      await expectLater(
+        regies().regulariser(
+          obligationId: 999,
+          montant: Montant.positif(1),
+          motif: 'x',
+          auteur: 1,
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+      final (famille, _) = await contexte53();
+      final fevrier = await obligationId(famille, DateTime(2026, 2, 1));
+      await regies().regulariser(
+        obligationId: fevrier,
+        montant: Montant.positif(40),
+        motif: 'mois facture a tort',
+        auteur: 1,
+      ); // → annulee
+      await expectLater(
+        regies().regulariser(
+          obligationId: fevrier,
+          montant: Montant.positif(1),
+          motif: 'encore',
+          auteur: 1,
+        ),
+        throwsA(isA<IllegalTransitionError>()),
+      );
+    });
   });
 
   group('rembourserCotisation — règle 26, README §5.3', () {
@@ -404,6 +433,22 @@ void main() {
       expect(await db.select(db.ajustementsObligations).get(), isEmpty);
       expect(await totalImputationsValides(), 120);
       expect(await caisse.soldeFamille(famille), 30);
+    });
+
+    test('motif personnalisé tracé sur l ajustement (sinon défaut)', () async {
+      final (famille, _) = await contexte53();
+      final fevrier = await obligationId(famille, DateTime(2026, 2, 1));
+
+      await regies().rembourserCotisation(
+        obligationId: fevrier,
+        montant: Montant.positif(15),
+        traitePar: 1,
+        motif: '  erreur de saisie  ',
+      );
+      expect(
+        (await db.select(db.ajustementsObligations).getSingle()).motif,
+        'erreur de saisie',
+      );
     });
   });
 }
