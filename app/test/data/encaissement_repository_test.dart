@@ -14,7 +14,10 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-DateTime _horloge() => DateTime(2026, 1, 1);
+/// Horloge qui peut avancer pendant le test (D38 : un payeur ne peut pas
+/// dater un encaissement plus tard que « maintenant »).
+var _maintenant = DateTime(2026, 1, 1);
+DateTime _horloge() => _maintenant;
 
 /// Sémantique SQL du port de caisse, là où l'automate ne sait pas mettre la
 /// base : une obligation en mois **non ouvert** ne peut naître que par
@@ -29,6 +32,7 @@ void main() {
   late int adhesionCotisationId;
 
   setUp(() async {
+    _maintenant = DateTime(2026, 1, 1);
     db = AppDatabase.forTesting(NativeDatabase.memory());
     final sessionRepo = SessionRepositoryImpl(db);
     final familles = FamilleRepositoryImpl(db);
@@ -101,6 +105,7 @@ void main() {
     final cibles = await cash.ciblesDeFamille(familleId);
     expect(cibles.single.moisOuvert, isFalse);
 
+    _maintenant = DateTime(2026, 1, 15);
     await caisse().encaisser(
       familleId: familleId,
       payeurPersonneId: 1,
@@ -114,6 +119,7 @@ void main() {
 
   test('watchImputations : lettres d’une obligation, ordre FIFO', () async {
     final obligationId = await moisOuvertAvecDette(DateTime(2026, 1, 1));
+    _maintenant = DateTime(2026, 1, 20);
     await caisse().encaisser(
       familleId: familleId,
       payeurPersonneId: 1,
@@ -151,6 +157,7 @@ void main() {
       await sessions.validerSession(s2.id!, montantBareme: Montant.positif(10));
       final avrilId = await moisOuvertAvecDette(DateTime(2026, 4, 1));
 
+      _maintenant = DateTime(2026, 4, 10);
       await caisse().encaisser(
         familleId: familleId,
         payeurPersonneId: 1,
@@ -171,6 +178,7 @@ void main() {
       await moisOuvertAvecDette(DateTime(2026, 1, 1));
       expect(await cash.famillesImputables(), isEmpty); // ni l'un ni l'autre
 
+      _maintenant = DateTime(2026, 1, 10);
       await caisse().encaisser(
         familleId: familleId,
         payeurPersonneId: 1,

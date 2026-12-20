@@ -49,6 +49,20 @@ class VersementService {
         '(règle 14, reçu: ${montant.value}).',
       );
     }
+    // D38 : un encaissement constaté en caisse ne peut pas porter une date
+    // postérieure à aujourd'hui. Comparaison au **jour civil** près : l'heure
+    // du clavier reste libre dans la journée (23 h 59 aujourd'hui = valide).
+    final aujourdhui = _horloge();
+    final franchitDemain = DateTime(
+      date.year,
+      date.month,
+      date.day,
+    ).isAfter(DateTime(aujourdhui.year, aujourdhui.month, aujourdhui.day));
+    if (franchitDemain) {
+      throw ValidationError(
+        'La date du versement ne peut pas être dans le futur (D38).',
+      );
+    }
     final versement = Versement.encaisser(
       familleId: familleId,
       payeurPersonneId: payeurPersonneId,

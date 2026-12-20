@@ -572,6 +572,87 @@ class AppDatabase extends _$AppDatabase {
         (rows) => rows.map(TransactionEntry.fromRow).toList(growable: false),
       );
 
+  /// Familles actives (id, nom), ordre alphabétique : sélecteur de famille
+  /// de S13 (le reste de l'app passe par les dépôts).
+  Stream<List<({int id, String nom})>> watchFamillesNommees() =>
+      customSelect(
+        "SELECT id, nom FROM familles WHERE statut = 'active' ORDER BY nom ASC",
+        readsFrom: {familles},
+      ).watch().map(
+        (rows) => [
+          for (final r in rows)
+            (id: r.read<int>('id'), nom: r.read<String>('nom')),
+        ],
+      );
+
+  /// Familles en retard (S01/S13) : somme des manques des obligations non
+  /// annulées des mois **ouverts**, plus ancien manque d'abord (S1 « manque
+  /// décroissant » s'appuie sur [manque], l'ordre ici sert de secours).
+  Stream<List<RetardFamille>> watchRetardsFamilles() => customSelect(
+    '''
+    SELECT od.famille_id AS famille_id,
+           SUM(od.montant_due - od.total_ajustements - od.montant_paye) AS manque,
+           MIN(od.mois_debut) AS premier_mois
+    FROM obligation_detail od
+    JOIN session_mois sm ON sm.id = od.session_mois_id
+    WHERE od.statut <> 'annulee' AND sm.statut = 'ouvert'
+    GROUP BY od.famille_id
+    HAVING manque > 0
+    ORDER BY manque DESC
+    ''',
+    readsFrom: {obligationMensuelles, sessionMois, ajustementsObligations},
+  ).watch().map((rows) => rows.map(RetardFamille.fromRow).toList());
+
+  /// Familles des derniers encaissements (raccourci « Récentes » de S13).
+  Stream<List<int>> watchFamillesRecentes({int limite = 5}) => customSelect(
+    '''
+    SELECT famille_id FROM versements WHERE statut = 'valide'
+    GROUP BY famille_id ORDER BY MAX(date) DESC, MAX(id) DESC LIMIT ?
+    ''',
+    variables: [Variable<int>(limite)],
+    readsFrom: {versements},
+  ).watch().map((rows) => rows.map((r) => r.read<int>('famille_id')).toList());
+
+  /// Payeur du dernier versement valide de la famille (S13 : payeur par
+  /// défaut), `null` si la famille n'a jamais encaissé.
+  Future<int?> dernierPayeurDeFamille(int familleId) async {
+    final rows = await customSelect(
+      '''
+      SELECT payeur_personne_id FROM versements
+      WHERE famille_id = ? AND statut = 'valide'
+      ORDER BY date DESC, id DESC LIMIT 1
+      ''',
+      variables: [Variable<int>(familleId)],
+      readsFrom: {versements},
+    ).get();
+    return rows.isEmpty ? null : rows.first.read<int>('payeur_personne_id');
+  }
+
+  /// Alerte **non bloquante** de doublon probable (S13, O5 provisoire) :
+  /// même famille, même montant, même jour civil, écriture valide.
+  Future<bool> versementDoublonProbable({
+    required int familleId,
+    required int montant,
+    required DateTime date,
+  }) async {
+    final debut = DateTime(date.year, date.month, date.day);
+    final rows = await customSelect(
+      '''
+      SELECT COUNT(*) AS n FROM versements
+      WHERE famille_id = ? AND montant = ? AND statut = 'valide'
+        AND date >= ? AND date < ?
+      ''',
+      variables: [
+        Variable<int>(familleId),
+        Variable<int>(montant),
+        Variable<DateTime>(debut),
+        Variable<DateTime>(debut.add(const Duration(days: 1))),
+      ],
+      readsFrom: {versements},
+    ).get();
+    return rows.first.read<int>('n') > 0;
+  }
+
   /// Trace une modification directe (rÃ¨gle 31) â€” helper unique du JournalAudit.
   Future<void> journaliser(JournalAudit audit) => into(journalAudits).insert(
     JournalAuditsCompanion.insert(
@@ -660,5 +741,24 @@ class TransactionEntry {
     motif: row.read<String?>('motif') == null
         ? null
         : const MotifDecaissementConverter().fromSql(row.read('motif')),
+  );
+}
+
+/// Manque cumulé d'une famille sur les mois ouverts (retard, S01/S13).
+class RetardFamille {
+  const RetardFamille({
+    required this.familleId,
+    required this.manque,
+    required this.premierMois,
+  });
+
+  final int familleId;
+  final Montant manque;
+  final DateTime premierMois;
+
+  factory RetardFamille.fromRow(QueryRow row) => RetardFamille(
+    familleId: row.read<int>('famille_id'),
+    manque: Montant.derive(row.read<int>('manque')),
+    premierMois: row.read<DateTime>('premier_mois'),
   );
 }

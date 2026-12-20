@@ -18,6 +18,7 @@ import 'pages/plus_page.dart';
 import 'pages/reconduction_page.dart';
 import 'pages/session_form_page.dart';
 import 'pages/sessions_list_page.dart';
+import 'versement_page.dart';
 
 /// Routes de l'app (README_UI §2). Coque à 4 branches à état conservé
 /// (`StatefulShellRoute.indexedStack`) : Accueil · Familles · Caisse · Plus.
@@ -145,6 +146,18 @@ final goRouterProvider = Provider<GoRouter>(
             _ecran(AppTexts.reconnaissance, const ReconductionPage()),
       ),
       GoRoute(path: '/plus/personnes', builder: (_, _) => const AnnuairePage()),
+      // F1 — encaisser : plein écran, hors shell ; le reçu photographie
+      // l'enregistrement (extra = RecuArgs, jamais une nouvelle lecture).
+      GoRoute(
+        path: '/versement/nouveau',
+        builder: (_, state) => VersementPage(
+          familleId: int.tryParse(state.uri.queryParameters['familleId'] ?? ''),
+        ),
+      ),
+      GoRoute(
+        path: '/versement/recu',
+        builder: (_, state) => RecuPage(args: state.extra! as RecuArgs),
+      ),
       // Fiches et détails.
       GoRoute(
         path: '/mois/:id',

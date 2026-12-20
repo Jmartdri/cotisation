@@ -68,6 +68,7 @@ class _AnnuairePageState extends ConsumerState<AnnuairePage> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('bouton-nouvelle-personne'),
+        heroTag: null,
         onPressed: _creer,
         icon: const Icon(Icons.person_add_alt),
         label: const Text(AppTexts.nouvellePersonne),

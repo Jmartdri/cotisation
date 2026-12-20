@@ -47,6 +47,19 @@ class AppShell extends ConsumerWidget {
         title: Text(_titre(chemin)),
         automaticallyImplyLeading: false,
       ),
+      // FAB « + Versement » (README_UI §1.1) : sur Accueil et Caisse. La
+      // branche Familles garde son propre FAB « + Famille » (même coin) ;
+      // l'encaissement y passe par la fiche famille (famille pré-choisie).
+      floatingActionButton:
+          navigationShell.currentIndex != 3 && navigationShell.currentIndex != 1
+          ? FloatingActionButton.extended(
+              key: const Key('fab-versement'),
+              heroTag: null,
+              onPressed: () => context.push('/versement/nouveau'),
+              icon: const Icon(Icons.add),
+              label: const Text(AppTexts.versement),
+            )
+          : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: navigationShell.currentIndex,
         onDestinationSelected: (i) {

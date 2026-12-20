@@ -98,6 +98,7 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('bouton-nouvelle-famille'),
+        heroTag: null,
         onPressed: () => context.push('/familles/nouvelle'),
         icon: const Icon(Icons.add),
         label: const Text(AppTexts.nouvelleFamille),

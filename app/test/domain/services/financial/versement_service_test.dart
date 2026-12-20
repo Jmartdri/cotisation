@@ -120,6 +120,7 @@ void main() {
       final (famille, p) = await familleAvecNommes(['Awa', 'B', 'C', 'D']);
       await automate().openMonth(); // janvier : 4 × 10 = 40
 
+      maintenant = DateTime(2026, 1, 12);
       final premier = await caisse().encaisser(
         familleId: famille,
         payeurPersonneId: p['Awa']!,
@@ -134,6 +135,7 @@ void main() {
       expect(janvier.paye, 25);
       expect(await cash.soldeFamille(famille), 0);
 
+      maintenant = DateTime(2026, 1, 20);
       final second = await caisse().encaisser(
         familleId: famille,
         payeurPersonneId: p['Awa']!,
@@ -156,6 +158,7 @@ void main() {
       final (famille, p) = await familleAvecNommes(['Awa', 'B', 'C', 'Jean']);
       await automate().openMonth(); // janvier : 4 têtes = 40
 
+      maintenant = DateTime(2026, 1, 12);
       await caisse().encaisser(
         familleId: famille,
         payeurPersonneId: p['Awa']!,
@@ -323,6 +326,34 @@ void main() {
         throwsA(isA<DomainError>()),
       );
       expect(await db.select(db.versements).get(), isEmpty);
+    },
+  );
+
+  test(
+    'D38 : une date de versement future est refusée avant toute écriture',
+    () async {
+      await sessionValideeAvecBareme();
+      final (famille, p) = await familleAvecNommes(['Awa']);
+      maintenant = DateTime(2026, 1, 10);
+      await expectLater(
+        caisse().encaisser(
+          familleId: famille,
+          payeurPersonneId: p['Awa']!,
+          montant: Montant.positif(10),
+          date: DateTime(2026, 1, 11),
+          encaissePar: 1,
+        ),
+        throwsA(isA<DomainError>()),
+      );
+      // La veille et le jour même passent (backfill des encaissements passés).
+      await caisse().encaisser(
+        familleId: famille,
+        payeurPersonneId: p['Awa']!,
+        montant: Montant.positif(10),
+        date: DateTime(2026, 1, 10, 23, 59),
+        encaissePar: 1,
+      );
+      expect(await db.select(db.versements).get(), hasLength(1));
     },
   );
 }

@@ -233,6 +233,38 @@ abstract final class AppTexts {
       'Solde = versements valides − décaissements valides.';
   static const String ecrituresAucune =
       'Aucun mouvement d’argent pour l’instant.';
+
+  // --- N2 : encaisser (S13/S14, flux F1) ---
+  static const String versement = 'Versement';
+  static const String nouveauVersement = 'Nouveau versement';
+  static const String choisirFamille = 'Choisir la famille';
+  static const String recentes = 'Récentes';
+  static const String enRetard = 'En retard';
+  static const String aJour = 'à jour';
+  static const String manqueLabel = 'manque';
+  static const String payeur = 'Payeur';
+  static const String sansMembrePayeur =
+      'La famille n’a pas de membre actif : impossible de choisir un payeur.';
+  static const String dateLabel = 'Date';
+  static const String aujourdhui = "Aujourd’hui";
+  static const String reference = 'Référence (facultatif)';
+  static const String dateFutureRefusee =
+      'La date du versement ne peut pas être dans le futur.';
+  static const String alerteDoublon =
+      'Un versement du même montant a déjà été enregistré aujourd’hui pour '
+      'cette famille.';
+  static const String ventilationTitre = 'Ventilation automatique';
+  static const String creditLigne = 'Crédit';
+  static const String toutEnCredit =
+      'Aucun mois à payer : tout part en crédit.';
+  static const String recu = 'Reçu';
+  static const String nouveauVersementMemeFamille = 'Nouveau versement';
+  static const String retourALaFamille = 'Retour à la famille';
+  static String solder(String montant) => 'Solder $montant';
+  static String unMois(String montant) => '1 mois $montant';
+  static String enregistrerMontant(String montant) => 'Enregistrer $montant';
+  static String recuNumero(int numero) => 'Reçu n° $numero';
+  static String aLOuvertureDe(String mois) => 'imputé à l’ouverture de $mois';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).
