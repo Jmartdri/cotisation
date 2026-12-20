@@ -32,7 +32,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 **Légende** : ⬜ Non commencée · 🟡 En cours · ✅ Terminée (DoD vérifié) · ⛔ Bloquée (motif dans le journal)
 
-**Avancement global : 12 / 21 (57 %)** — la division 6 (conformité aux specs UI 20/12) ajoute 5 tâches.
+**Avancement global : 14 / 21 (67 %)** — la division 6 (conformité aux specs UI 20/12) ajoute 5 tâches.
 
 | ID | Tâche | Statut | Début | Fin | Commit(s) |
 |----|-------|--------|-------|-----|-----------|
@@ -48,9 +48,9 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 | 3.1 | Ouverture de mois (moteur) | ✅ | 18/12/2026 | 18/12/2026 | 504ec35 |
 | 3.2 | **UI Ouverture de Mois** | ✅ | 18/12/2026 | 18/12/2026 | 8e2ae3e |
 | 4.1 | Encaissements (Versement & FIFO) | ✅ | 19/12/2026 | 19/12/2026 | d814bfa |
-| 4.2 | Sorties de caisse | ⬜ | — | — | — |
-| 4.3 | Ajustements & remboursement cotisation | ⬜ | — | — | — |
-| 4.4 | **UI Caisse** | 🟡 | 20/12/2026 | — | 184ed8a, 7ad3a23 (S13/S14 + coque ; reste S15–S18) |
+| 4.2 | Sorties de caisse | ✅ | 20/12/2026 | 20/12/2026 | 8737875, c7aa651 |
+| 4.3 | Ajustements & remboursement cotisation | ✅ | 20/12/2026 | 20/12/2026 | 8737875, c7aa651 |
+| 4.4 | **UI Caisse** | 🟡 | 20/12/2026 | — | 184ed8a, 7ad3a23, c7aa651 (S13–S16 + S18 ; reste S17) |
 | 5.2 | Identité & accès local | ⬜ | — | — | — |
 | 6.1 | [Accueil complet (S01)](6-1-accueil-complet.md) | ⬜ | — | — | — |
 | 6.2 | [Sauvegarde, restauration, partage (S26, A24/A25)](6-2-sauvegarde-partage.md) | ⬜ | — | — | — |
@@ -62,6 +62,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 | Date | Tâche | Événement |
 |------|-------|-----------|
+| 20/12/2026 | 4.2 + 4.3 | ✅ **Moteur des sorties + écrans associés** (commits `8737875` moteur, `c7aa651` UI + tests). Moteur : `DecaissementService` (motif obligatoire D26, plafond = crédit pour les deux motifs de remboursement, exécution même après sortie règle 23), `ContrePassationService` (D28/D29 : refus si crédit projeté `< 0`, exemple §4.9 reproduit à l'unité, « annuler et ressaisir » lié par `remplaceId`), `AdjustmentService` (D34 : jamais à la hausse, libération de l'excédent, `rembourseCotisation` atomique règle 26, tableau §5.3 reproduit). **Couverture lcov : 100 % des trois services** (38/38, 44/44, 118/118). UI : **S18** décaissement (motifs, bénéficiaires informatifs, simulation 3 lignes du remboursement de cotisation, session de rattachement lisible O1, bandeau arriéré non bloquant), **S15** détail d'écriture (aperçu d'annulation = rejeu FIFO **en lecture**, les promesses de l'écran sont ce que le service fera), **S16** refus avec décomposition du calcul et bouton unique « Enregistrer un reversement de X Ar », **S13 mode correction** (A3 : bandeau avant/après, garde D29 en mode correction), journal « Mouvements de caisse » sur la fiche famille (ligne → S15). Reprise S16 : go_router ne résout pas le `Future` d'un `push` remplacé par le reçu → **porte-commande à jeton** (la feuille de refus pose la commande, la route du reversement porte le jeton, seul ce reversement-là rejoue la commande — une commande abandonnée ne repart jamais). 310 tests verts, `flutter analyze` 0 issue. Reste 4.4 : **S17 caisse** (bloque sur **D37**). |
 | 20/12/2026 | découpage | **Audit de couverture des deux specs UI** demandé par @JM : A1–A26 et S01–S27 croisés avec les tâches. Résultat : 4 manques → créés : [6.1 Accueil complet](6-1-accueil-complet.md) (S01), [6.2 Sauvegarde/partage](6-2-sauvegarde-partage.md) (**A24** reçu + **A25**, P0 risque données), [6.3 Audit & verrou](6-3-audit-verrou.md) (S25/S27, avec 5.2), [6.4 Sessions & personnes](6-4-sessions-personnes.md) (S20–S24 + polish N8), [6.5 Familles spec](6-5-familles-conformite-spec.md) (S02–S12, N3). 4.4 passe 🟡 (S13/S14 livrés par N2). Le découpage couvre maintenant formellement 100 % des deux docs ; restent les arbitrages **D36** (bloque S03/6.5) et **D37** (bloque S17/4.4). |
 | 20/12/2026 | cap UI | ✅ **Deux specs UI ajoutées par @JM** : « Cotisation Familiale informations, actions et flux UI/UX » (G1–G7, A1–A26, F1–F10) et `README_UI.md` (écrans S01–S27). Analyse d'écarts complete dans `task/analyse-ecarts-ui.md` : le moteur est aligné (idempotence, transactions, barème, O4), le retard est dans les écrans. Arbitrages : **D35** clôture manuelle gagne sur A22 « automatique » (docs réécrits) ; **D36** famille hors session différée malgré la validation implicite de S03. Cap retenu : **N1 coque** (commit `184ed8a`) puis **N2 encaisser** (S13/S14). 264 tests verts. |
 | 20/12/2026 | N2 encaisser | ✅ **S13 + S14 livrés** (commit `7ad3a23`, 273 tests verts). Formulaire plein écran : famille (recherche, filtres Récentes/En retard, manque affiché), payeur = dernier payeur sinon 1ᵉʳ membre, montant au pavé numérique (entiers, touche 000), suggestions « Solder N » / « 1 mois N », aperçu de ventilation **collé au pavé** et calculé par le **même FIFO que l'écriture** (exigence README_UI §1.6). Reçu = photographie figée (ventilation + crédit), partage différé viendra avec S26. **D38 verrouillé au service** : date > aujourd'hui = refus avant écriture (jour civil ; backfill de la veille OK). FAB « + Versement » sur Accueil/Caisse — la branche Familles garde « + Famille », l'encaissement y passe par la fiche (écart assumé avec README_UI §1.1 : deux FAB au même coin étaient impossibles). Reste du graphe : 4.2 contre-passation (S15/S16), solde réel Caisse (S17, D37), S07 enrichi, S26 partage. |
@@ -216,7 +217,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 | Exemple README | Testé dans | Test écrit ? |
 |----------------|-----------|--------------|
-| §4.9 Contre-passation refusée (D29) | 4.2 (DoD) | ⬜ |
+| §4.9 Contre-passation refusée (D29) | 4.2 (DoD) | ✅ |
 | §5.1 Famille Rakoto | 3.1 + 4.1 (DoD) | ✅ |
-| §5.2 Transfert F→G | 2.2 (DoD) | ⬜ |
-| §5.3 Remboursement partiel de cotisation | 4.3 (DoD) | ⬜ |
+| §5.2 Transfert F→G | 2.2 (DoD) | ✅ |
+| §5.3 Remboursement partiel de cotisation | 4.3 (DoD) | ✅ |
