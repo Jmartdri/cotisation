@@ -80,8 +80,18 @@ Suit README_UI §6 en l'adaptant à l'avancement (moteurs 1–3 + 4.1 faits) :
 5. **N5 — correction** : 4.3 (S07 avec SimulationCard, A3 mode `?corrige=`).
 6. **N6 — accueil S01 complet** : blocs encaissé/retards/crédits en attente.
 7. **N7 — sauvegarde S26** en priorité (risque données), puis S25 journal, S27 PIN.
+   → fiches [6.2 Sauvegarde & partage](6-2-sauvegarde-partage.md) (inclut **A24**
+   partage du reçu, oublié ici à la rédaction) et [6.3 Audit & verrou](6-3-audit-verrou.md).
 8. **N8 — polissage** : ImpactPreview partout, libellés de boutons-résultat,
    ARB malgache, transitions partagées, animations.
+   → absorbé par [6.4 Sessions & personnes](6-4-sessions-personnes.md) (polissage
+   en dernière section) ; **N3** → [6.5 Familles spec](6-5-familles-conformite-spec.md) ;
+   **N6** → [6.1 Accueil complet](6-1-accueil-complet.md) ; S20–S24 → 6.4.
+
+> **Mise à jour 20/12 (audit de couverture)** : N1 et N2 sont livrés (`184ed8a`,
+> `7ad3a23`). Chaque N restant a désormais une fiche de tâche : N3→6.5, N4/N5→4.2/4.3/4.4
+> (existantes), N6→6.1, N7→6.2+6.3, N8→6.4. A24 (partage) et S20–S24, qui n'étaient
+> assignés à personne, sont couverts par 6.2 et 6.4.
 
 ## 6. Décisions à prendre avant de coder N1/N2
 

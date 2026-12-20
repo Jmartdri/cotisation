@@ -1,0 +1,48 @@
+# Tâche 6.4 — Pilotage sessions et personnes (S20–S24) + polissage
+
+**Objectif métier** : Finir de piloter la session à l'écran (cartes S20, tarif S22, assistant de reconduction S23) et la vie des personnes (S24) ; puis appliquer les règles transverses de README_UI §1 aux écrans déjà livrés (N8).
+**Feature** : N3 + N8 de l'analyse d'écarts (moteurs 1.1/1.2/2.3 ✅ faits, écrans ⚠️ incomplets)
+**Dépend de** : [Analyse d'écarts UI](analyse-ecarts-ui.md) ; [6.2](6-2-sauvegarde-partage.md) pour le nom d'opérateur (bouton valider) ; **D36** (famille hors session) à trancher avant l'interrupteur d'inscription de S03.
+**Priorité** : P1 (S20–S23) · P2 (polissage)
+**Fin de tâche** : APK arm64 — reconduction complète à l'écran, sans taper de SQL mental.
+
+---
+
+## Travail
+
+### S20 — Sessions et tarif (refonte de `/plus/sessions`)
+
+- [ ] Carte « Session active » : libellé, période, `MonthStrip` global (mois ouverts / à venir), **familles inscrites**, **dû mensuel total**.
+- [ ] Carte « Tarif par tête » : « 10 Ar depuis janv. », historique dépliable (chaque version du barème : montant, période), bouton « Changer le tarif » → S22.
+- [ ] Carte « Brouillon » (si une session est en brouillon) : « Session 2027 · 38 / 42 familles reconduites », bouton « Continuer » → S23.
+- [ ] Bouton « Clôturer » sur la session active (A22, acte **manuel** — décision 19/12) : `ConfirmSheet` avec récap mois ouverts / arriérés / crédits. Liste des sessions clôturées en lecture seule.
+
+### S22 — Changer le tarif (feuille, A19)
+
+- [ ] Nouveau montant au `MoneyKeypad` ; « À partir de » = liste des mois **non ouverts** (premier présélectionné — comportement O9 déjà au moteur 1.2) ; `ImpactPreview` « Tarif 10 → 12 Ar à partir de mai : +2 Ar × 118 membres = +236 Ar par mois » ; mention fixe « Les mois déjà ouverts ne sont pas modifiés. » ; bouton « Appliquer à partir de mai ».
+
+### S23 — Assistant de reconduction (stepper ① Session · ② Familles · ③ Récap)
+
+- [ ] ② Familles : cases à cocher, « Tout cocher/décocher », repères « arriérés 5 Ar » / « crédit 25 Ar » par famille, « Modifier » → feuille membres (cases + « + Ajouter »). Familles sorties non proposées.
+- [ ] ③ Récap : familles, effectif total, **dû mensuel estimé** (effectif × tarif), crédits/arriérés reportés → « Valider la session » → `ConfirmSheet` « Les dates seront figées… ».
+- [ ] Brouillon incrementiel : chaque choix persiste (le moteur 2.3 sait déjà rejouer) ; quitter ne perd rien ; badge « planifiée » (O4) déjà livré — le réafficher ici.
+
+### S24 — Personnes (A11)
+
+- [ ] Colonne `personnes.coordonnees` (texte nullable — montée de version schéma 5.1, migration + tests) ; modifiables, **changement tracé dans l'audit** (règle 31).
+- [ ] Fiche personne : familles **successives** avec périodes et motif de départ (déjà dans `adhesion_familles`, il manque l'écran) ; « sans famille » affiché ; pas de suppression.
+
+### Polissage transverse (README_UI §1, dernier passage)
+
+- [ ] `ImpactPreview` systématique dans tout formulaire d'écriture restant (S03 création, S09 ajouter/retirer membre, S12 résiliation, S22) — le moteur rend l'impact déjà calculé, l'écran doit l'afficher **au-dessus du bouton**.
+- [ ] Boutons qui reprennent le résultat (« Enregistrer 60 000 Ar » — généraliser le patron livré en N2).
+- [ ] Chiffres tabulaires partout sur les montants (défaut Material 3 les casse).
+- [ ] ARB malgache (MG) : extrait des chaînes `AppTexts`, traductions, sélecteur de langue dans S26. Hors périmètre fonctionnel, dernier commit.
+
+## Critères d'acceptation (DoD)
+
+- [ ] Parcours S23 complet en widget test : brouillon → cocher familles → valider → session active + inscriptions « planifiées » effectives au 1ᵉʳ mois.
+- [ ] S22 : un tarif changé n'a **aucun** effet sur les mois ouverts (test au moteur déjà ✅ — vérifier l'écran ne propose que des mois non ouverts).
+- [ ] Clôture (A22) : bouton seulement sur session active ; après clôture, liste en lecture seule ; aucun effet automatique de la date de fin (D35).
+- [ ] S24 : coordonnées modifiées → ligne d'audit avant/après vérifiée.
+- [ ] Analyze 0 issue ; tests verts ; APK arm64 livré.

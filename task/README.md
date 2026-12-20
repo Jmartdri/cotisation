@@ -32,7 +32,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 **Légende** : ⬜ Non commencée · 🟡 En cours · ✅ Terminée (DoD vérifié) · ⛔ Bloquée (motif dans le journal)
 
-**Avancement global : 12 / 16 (75 %)**
+**Avancement global : 12 / 21 (57 %)** — la division 6 (conformité aux specs UI 20/12) ajoute 5 tâches.
 
 | ID | Tâche | Statut | Début | Fin | Commit(s) |
 |----|-------|--------|-------|-----|-----------|
@@ -50,13 +50,19 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 | 4.1 | Encaissements (Versement & FIFO) | ✅ | 19/12/2026 | 19/12/2026 | d814bfa |
 | 4.2 | Sorties de caisse | ⬜ | — | — | — |
 | 4.3 | Ajustements & remboursement cotisation | ⬜ | — | — | — |
-| 4.4 | **UI Caisse** | ⬜ | — | — | — |
+| 4.4 | **UI Caisse** | 🟡 | 20/12/2026 | — | 184ed8a, 7ad3a23 (S13/S14 + coque ; reste S15–S18) |
 | 5.2 | Identité & accès local | ⬜ | — | — | — |
+| 6.1 | [Accueil complet (S01)](6-1-accueil-complet.md) | ⬜ | — | — | — |
+| 6.2 | [Sauvegarde, restauration, partage (S26, A24/A25)](6-2-sauvegarde-partage.md) | ⬜ | — | — | — |
+| 6.3 | [Audit & verrouillage (S25/S27, A26)](6-3-audit-verrou.md) | ⬜ | — | — | — |
+| 6.4 | [Sessions & personnes + polissage (S20–S24)](6-4-sessions-personnes.md) | ⬜ | — | — | — |
+| 6.5 | [Familles conformité spec (S02–S12)](6-5-familles-conformite-spec.md) | ⬜ | — | — | — |
 
 ### Journal d'avancement
 
 | Date | Tâche | Événement |
 |------|-------|-----------|
+| 20/12/2026 | découpage | **Audit de couverture des deux specs UI** demandé par @JM : A1–A26 et S01–S27 croisés avec les tâches. Résultat : 4 manques → créés : [6.1 Accueil complet](6-1-accueil-complet.md) (S01), [6.2 Sauvegarde/partage](6-2-sauvegarde-partage.md) (**A24** reçu + **A25**, P0 risque données), [6.3 Audit & verrou](6-3-audit-verrou.md) (S25/S27, avec 5.2), [6.4 Sessions & personnes](6-4-sessions-personnes.md) (S20–S24 + polish N8), [6.5 Familles spec](6-5-familles-conformite-spec.md) (S02–S12, N3). 4.4 passe 🟡 (S13/S14 livrés par N2). Le découpage couvre maintenant formellement 100 % des deux docs ; restent les arbitrages **D36** (bloque S03/6.5) et **D37** (bloque S17/4.4). |
 | 20/12/2026 | cap UI | ✅ **Deux specs UI ajoutées par @JM** : « Cotisation Familiale informations, actions et flux UI/UX » (G1–G7, A1–A26, F1–F10) et `README_UI.md` (écrans S01–S27). Analyse d'écarts complete dans `task/analyse-ecarts-ui.md` : le moteur est aligné (idempotence, transactions, barème, O4), le retard est dans les écrans. Arbitrages : **D35** clôture manuelle gagne sur A22 « automatique » (docs réécrits) ; **D36** famille hors session différée malgré la validation implicite de S03. Cap retenu : **N1 coque** (commit `184ed8a`) puis **N2 encaisser** (S13/S14). 264 tests verts. |
 | 20/12/2026 | N2 encaisser | ✅ **S13 + S14 livrés** (commit `7ad3a23`, 273 tests verts). Formulaire plein écran : famille (recherche, filtres Récentes/En retard, manque affiché), payeur = dernier payeur sinon 1ᵉʳ membre, montant au pavé numérique (entiers, touche 000), suggestions « Solder N » / « 1 mois N », aperçu de ventilation **collé au pavé** et calculé par le **même FIFO que l'écriture** (exigence README_UI §1.6). Reçu = photographie figée (ventilation + crédit), partage différé viendra avec S26. **D38 verrouillé au service** : date > aujourd'hui = refus avant écriture (jour civil ; backfill de la veille OK). FAB « + Versement » sur Accueil/Caisse — la branche Familles garde « + Famille », l'encaissement y passe par la fiche (écart assumé avec README_UI §1.1 : deux FAB au même coin étaient impossibles). Reste du graphe : 4.2 contre-passation (S15/S16), solde réel Caisse (S17, D37), S07 enrichi, S26 partage. |
 | 19/12/2026 | correctif | ✅ **arbitrages saisie des anciennes données** (commit `7630821`). 1) **Plus de clôture automatique** : `cloturerSessionsEchues` supprimé partout — `active → cloturee` est uniquement un acte manuel, README §4.1 actualisé (une session dont `date_fin` est passée reste traitable). 2) Cause racine de « aucun mois en attente ; tout est à jour » sans mois ouverts : l'automate ne tournait qu'au démarrage/changement de session — **la validation déclenche maintenant le rattrapage de suite** (session 2026 validée le 19/12 → 12 mois ouverts immédiatement, reproduit en test widget). 3) Suppression de brouillon blindée : un barème **ayant déjà facturé** → refus explicite. 4) Carte mois en attente : ne prétend plus « aucun barème ne couvre » que si c'est vrai. ⚠️ Règle d'usage pour la saisie ancienne : admettre les familles **avant** de valider (un mois ouvert ne se complète plus). 262 tests verts, analyze 0 issue, APK revu. |
