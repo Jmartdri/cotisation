@@ -97,7 +97,7 @@ class SessionsListPage extends ConsumerWidget {
 
     switch (action) {
       case 'modifier':
-        context.push('/sessions/${session.id}/modifier');
+        context.push('/plus/sessions/${session.id}/modifier');
       case 'valider':
         _valider(context, ref, session.id!);
       case 'cloturer':

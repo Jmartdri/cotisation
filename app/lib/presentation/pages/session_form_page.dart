@@ -216,7 +216,7 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
             );
       if (!mounted) return;
       ref.read(activeSessionProvider.notifier).selectionner(session.id!);
-      context.go('/sessions');
+      context.pop();
     } catch (e) {
       if (!mounted) return;
       setState(() => _enCours = false);

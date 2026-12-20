@@ -91,7 +91,7 @@ void main() {
       await tester.pumpWidget(boot());
       await tester.pumpAndSettle();
 
-      container.read(goRouterProvider).go('/mois');
+      container.read(goRouterProvider).go('/accueil');
       await tester.pumpAndSettle();
 
       // Plus aucun bouton « Ouvrir le mois » : l'automate tourne tout seul.
@@ -134,7 +134,7 @@ void main() {
       await tester.pumpWidget(boot());
       await tester.pumpAndSettle();
 
-      container.read(goRouterProvider).go('/mois');
+      container.read(goRouterProvider).go('/accueil');
       await tester.pumpAndSettle();
 
       // Le mois en attente est annoncé et expliqué, sans proposer de clic.

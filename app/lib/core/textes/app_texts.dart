@@ -217,6 +217,22 @@ abstract final class AppTexts {
     StatutFamilleUi.active => 'Active',
     StatutFamilleUi.sortie => 'Sortie',
   };
+
+  // --- Coque N1 (README_UI §2 : Accueil · Familles · Caisse · Plus) ---
+  static const String accueil = 'Accueil';
+  static const String caisse = 'Caisse';
+  static const String plus = 'Plus';
+  static const String sessionsEtTarif = 'Sessions et tarif';
+  static const String personnes = 'Personnes';
+  static const String journalAudit = "Journal d'audit";
+  static const String reglagesSauvegarde = 'Réglages et sauvegarde';
+  static const String bientotDisponible = 'Bientôt disponible';
+  static const String sessionDuJour = 'Session en cours';
+  static const String soldeDeCaisse = 'Solde de caisse';
+  static const String aideSoldeCaisse =
+      'Solde = versements valides − décaissements valides.';
+  static const String ecrituresAucune =
+      'Aucun mouvement d’argent pour l’instant.';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

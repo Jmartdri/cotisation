@@ -57,7 +57,7 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
                   key: const Key('ouverture-annuaire'),
                   tooltip: AppTexts.annuairePersonnes,
                   icon: const Icon(Icons.people_outline),
-                  onPressed: () => context.push('/annuaire'),
+                  onPressed: () => context.push('/plus/personnes'),
                 ),
               ],
             ),

@@ -60,7 +60,9 @@ void main() {
       await tester.pumpWidget(boot());
       await tester.pumpAndSettle();
 
-      // Parcours écran : appui long → Valider → confirmation.
+      // Sous-écran Sessions (via Plus), puis appui long → Valider → confirmation.
+      container.read(goRouterProvider).push('/plus/sessions');
+      await tester.pumpAndSettle();
       await tester.longPress(find.text('Session 2026'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, AppTexts.valider));
@@ -84,8 +86,8 @@ void main() {
           .parId(s.id!);
       expect(validee!.statut, StatutSession.active);
 
-      // L'onglet Mois devient cohérent : file vide, mois ouverts listés.
-      container.read(goRouterProvider).go('/mois');
+      // L'accueil devient cohérent : file vide, mois ouverts listés.
+      container.read(goRouterProvider).go('/accueil');
       await tester.pumpAndSettle();
       expect(find.text(AppTexts.moisEnRetardAucun), findsOneWidget);
       expect(find.text(AppTexts.moisOuvertsTitre), findsOneWidget);

@@ -2,17 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../core/format/app_formats.dart';
 import '../core/textes/app_texts.dart';
 import '../core/theme/app_dims.dart';
 import '../core/widgets/amount_text.dart';
 import '../core/widgets/empty_state.dart';
 import '../core/widgets/section_card.dart';
 import '../core/widgets/status_chip.dart';
-import '../domain/values/statuts.dart';
-import 'active_session_provider.dart';
 import 'ouverture_mois_controllers.dart';
-import 'sessions_controllers.dart' show echeancierProvider;
 import 'ui_mapper.dart';
 
 /// Carte « Mois en attente d'ouverture » (3.2) : **pur état**, jamais un bouton.
@@ -60,62 +56,6 @@ class OuvrirMoisCard extends ConsumerWidget {
           ),
         );
       },
-    );
-  }
-}
-
-/// Page « Mois » : l'état d'attente (automatique) + les mois ouverts récents,
-/// chacun menant à son détail (3.2).
-class OuvrirMoisPage extends ConsumerWidget {
-  const OuvrirMoisPage({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final session = ref.watch(sessionCouranteProvider);
-    if (session == null) {
-      return const Center(child: Text(AppTexts.aucuneSession));
-    }
-    final mois = ref.watch(echeancierProvider(session.id!));
-    return ListView(
-      children: [
-        const OuvrirMoisCard(),
-        const SizedBox(height: AppSpacing.m),
-        mois.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Text(messageErreur(e)),
-          data: (liste) {
-            final ouverts = liste
-                .where((m) => m.statut == StatutSessionMois.ouvert)
-                .toList();
-            if (ouverts.isEmpty) {
-              return const Padding(
-                padding: EdgeInsets.all(AppSpacing.l),
-                child: Text(AppTexts.moisAucunOuvert),
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppTexts.moisOuvertsTitre,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: AppSpacing.s),
-                for (final m in ouverts)
-                  Card(
-                    margin: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-                    child: ListTile(
-                      title: Text(AppFormats.mois(m.debut)),
-                      subtitle: Text(AppTexts.nbMois(m.sequence)),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => context.push('/mois/${m.id}'),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-      ],
     );
   }
 }

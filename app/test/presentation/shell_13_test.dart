@@ -57,6 +57,22 @@ void main() {
     expect(find.text('Nouvelle session'), findsOneWidget);
   });
 
+  Future<void> allerVers(WidgetTester tester, String label) async {
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text(label),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> ouvrirSessions(WidgetTester tester) async {
+    await allerVers(tester, 'Plus');
+    await tester.tap(find.text('Sessions et tarif'));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('le sélecteur de session reste visible (jamais masqué)', (
     tester,
   ) async {
@@ -66,6 +82,8 @@ void main() {
 
     expect(find.byTooltip('Session suivante'), findsOneWidget);
     expect(find.byTooltip('Session précédente'), findsOneWidget);
+    // La liste des sessions (sous-écran de Plus) montre bien la session.
+    await ouvrirSessions(tester);
     expect(find.text('Session 2026'), findsWidgets);
   });
 
@@ -102,14 +120,15 @@ void main() {
     expect(container.read(sessionCouranteProvider)?.id, session.id);
   });
 
-  testWidgets('menu Parametrages (droite du titre) mene au bareme', (
+  testWidgets('menu Parametrages (droite de Sessions) mene au bareme', (
     tester,
   ) async {
     await creerSessionActive();
     await tester.pumpWidget(boot());
     await tester.pumpAndSettle();
+    await ouvrirSessions(tester);
 
-    // Le menu de réglage est à droite de l'AppBar ; il liste les paramétrages.
+    // Le menu de réglage est à droite de l'AppBar de l'écran Sessions.
     await tester.tap(find.byTooltip('Paramétrages'));
     await tester.pumpAndSettle();
     expect(find.text('Barème'), findsOneWidget);
@@ -129,13 +148,11 @@ void main() {
     await creerSessionActive();
     await tester.pumpWidget(boot());
     await tester.pumpAndSettle();
+    await ouvrirSessions(tester);
 
-    await tester.tap(find.byTooltip('Paramétrages'));
-    await tester.pumpAndSettle();
-
-    // Le formulaire est accessible depuis le menu, même avec une session active.
-    expect(find.text('Nouvelle session'), findsOneWidget);
-    await tester.tap(find.text('Nouvelle session'));
+    // Le formulaire est accessible depuis l'écran Sessions, même avec une
+    // session existante.
+    await tester.tap(find.byTooltip('Nouvelle session'));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('champ-libelle')), findsOneWidget);
