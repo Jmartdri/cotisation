@@ -1,5 +1,11 @@
 # Analyse d'écarts — app existante vs spec UI/UX (20/12/2026)
 
+> **Statut 20/12/2026 soir** : N1 coque livré (`184ed8a`), **N2 encaisser livré**
+> (`7ad3a23`) : S13 complet (famille, pavé, suggestions, ventilation live, alerte
+> doublon, D38 verrouillé au service), S14 reçu figé, FAB « + Versement » sur
+> Accueil/Caisse. Les lignes S13–S14/X6 ci-dessous datent de l'analyse initiale.
+> Reste : 4.2 contre-passation (S15/S16), S17 solde réel (D37), S07, S26.
+
 Sources : `Cotisation Familiale informations, actions et flux UI UX.md` (G/A/F),
 `README_UI.md` (S01–S27), confrontés au code de `app/` et aux décisions du
 journal (task/README.md).
@@ -84,9 +90,14 @@ Suit README_UI §6 en l'adaptant à l'avancement (moteurs 1–3 + 4.1 faits) :
 - **D36** ⏸ différée 20/12 : famille hors session (validée par S03 sur le fond)
   mais non lancée — remise en file.
 - **D37** : solde de caisse = versements valides − décaissements valides (proposée par les docs, à confirmer).
-- **D38** : date de versement future refusée (proposition des docs : refus) — à valider.
+- **D38** ✅ tranchée et codée 20/12 : refus au service `encaisser` avant toute
+  écriture quand la date dépasse aujourd'hui (jour civil) ; la veille et le
+  jour même restent admis (backfill).
 
 ## 7. Prochaine étape retenue (20/12)
 
 **N1 coque** (NavigationBar Accueil·Familles·Caisse·Plus + FAB « + Versement » +
 écran Plus) **puis N2 encaisser** (S13/S14/S15 volet versement).
+
+**Fait 20/12** : N1 (`184ed8a`) et N2 (`7ad3a23`) livrés. Prochain au choix :
+4.2 contre-passation (S15/S16, `replayFifo` prêt), S17 solde réel (D37), S07.
