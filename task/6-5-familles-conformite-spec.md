@@ -43,5 +43,5 @@
 - [ ] S04 : les 3 chiffres de l'en-tête égaux aux lectures drift seules (`solde_famille`, `obligation_detail`) — test d'intégration après encaissement partiel.
 - [ ] `MonthStrip` : un mois soldé, un partiel, un en attente, un à venir — rendus distincts (widget test).
 - [ ] Retirer le dernier membre ouvre S12, pas S09 (test widget).
-- [ ] D36 : interrupteur d'inscription de S03 conforme à l'arbitrage rendu entre-temps (si encore différé, l'interrupteur reste absent — documenté, pas grisé).
+- [ ] D36 (tranchée 20/12) : interrupteur d'inscription de S03 présent mais **désactivé** pour une famille hors session, avec explication ; la réintégration passe par la reconduction.
 - [ ] Analyze 0 issue ; tests verts ; APK arm64 livré.

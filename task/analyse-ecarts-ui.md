@@ -97,9 +97,13 @@ Suit README_UI §6 en l'adaptant à l'avancement (moteurs 1–3 + 4.1 faits) :
 
 - **D35** ✅ tranchée 20/12 : l'arbitrage 19/12 (clôture 100 % manuelle) bat A22 ;
   les deux docs ont été réécrits en ce sens.
-- **D36** ⏸ différée 20/12 : famille hors session (validée par S03 sur le fond)
-  mais non lancée — remise en file.
-- **D37** : solde de caisse = versements valides − décaissements valides (proposée par les docs, à confirmer).
+- **D36** ✅ tranchée 20/12 (avec @JM) : famille hors session = statut ATTENDUE
+  conservé, interrupteur d'inscription de S03 présent mais **désactivé** avec
+  explication ; la réintégration passe par la reconduction (6.5).
+- **D37** ✅ tranchée 20/12 (avec @JM) : solde de caisse = **Σ versements
+  valides − Σ décaissements valides**, toutes familles confondues, depuis
+  l'origine. Les secours/entraide/autre réduisent bien le solde (ils sortent
+  de la caisse sans toucher au crédit famille).
 - **D38** ✅ tranchée et codée 20/12 : refus au service `encaisser` avant toute
   écriture quand la date dépasse aujourd'hui (jour civil) ; la veille et le
   jour même restent admis (backfill).
