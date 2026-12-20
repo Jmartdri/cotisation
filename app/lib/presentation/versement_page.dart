@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../composition/providers.dart';
+import 'auth_controller.dart';
 import '../core/format/app_formats.dart';
 import '../core/textes/app_texts.dart';
 import '../core/theme/app_colors.dart';
@@ -163,7 +164,7 @@ class _VersementPageState extends ConsumerState<VersementPage> {
             payeurPersonneId: payeur,
             montant: Montant.positif(_montant),
             date: _date,
-            encaissePar: 1, // O1 provisoire : opérateur local unique.
+            encaissePar: auteurIdCourant(ref),
             transactionRef: _reference.text.trim().isEmpty
                 ? null
                 : _reference.text.trim(),
@@ -214,7 +215,7 @@ class _VersementPageState extends ConsumerState<VersementPage> {
           montant: Montant.positif(_montant),
           payeurPersonneId: payeur,
           date: _date,
-          encaissePar: 1, // O1 provisoire : opérateur local unique.
+          encaissePar: auteurIdCourant(ref),
           transactionRef: _reference.text.trim().isEmpty
               ? null
               : _reference.text.trim(),

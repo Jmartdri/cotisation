@@ -2,12 +2,15 @@ import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'data/datasources/session_stockage.dart';
 import 'presentation/preferences_store.dart';
 import 'presentation/routes.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await PreferencesStore.initialiser();
+  // La session d'identité doit être en mémoire avant le premier écran.
+  await SessionStockageSecurisee.rehydrater();
 
   runApp(const ProviderScope(child: CotisationApp()));
 }

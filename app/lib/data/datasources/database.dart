@@ -6,6 +6,7 @@ import '../../domain/models/obligation_mensuelle.dart';
 import '../../domain/values/mois_calendaire.dart';
 import '../../domain/values/montant.dart';
 import '../../domain/values/motifs.dart';
+import '../../domain/values/roles.dart';
 import '../../domain/values/statuts.dart';
 import 'converters.dart';
 
@@ -131,6 +132,17 @@ class AjustementsObligations extends Table with _AutoInc {
   TextColumn get statut => text().map(const StatutEcritureConverter())();
 }
 
+@DataClassName('UtilisateurRow')
+class Utilisateurs extends Table with _AutoInc {
+  TextColumn get nom => text()();
+  TextColumn get role => text().map(const RoleUtilisateurConverter())();
+
+  /// Enveloppe PBKDF2 (sel inclus) — jamais le PIN. `NULL` = PIN non posé
+  /// (compte gestionnaire seedé en migration, avant l'écran S27 de 6.3).
+  TextColumn get pinStock => text().nullable()();
+  DateTimeColumn get dateCreation => dateTime()();
+}
+
 @DataClassName('VersementRow')
 class Versements extends Table with _AutoInc {
   IntColumn get familleId =>
@@ -140,7 +152,10 @@ class Versements extends Table with _AutoInc {
   IntColumn get montant => integer()();
   DateTimeColumn get date => dateTime()();
   TextColumn get transactionRef => text().nullable()();
-  IntColumn get encaissePar => integer()();
+
+  /// 5.2 : l'auteur est un utilisateur réel — plus jamais d'entier libre.
+  IntColumn get encaissePar =>
+      integer().references(Utilisateurs, #id, onDelete: KeyAction.restrict)();
   TextColumn get statut => text().map(const StatutEcritureConverter())();
 
   /// C1 provisoire (a) : nouvelle Ã©criture â†’ ancienne qu'elle remplace.
@@ -157,7 +172,10 @@ class Decaissements extends Table with _AutoInc {
   IntColumn get montant => integer()();
   TextColumn get motif => text().map(const MotifDecaissementConverter())();
   DateTimeColumn get date => dateTime()();
-  IntColumn get traitePar => integer()();
+
+  /// 5.2 : idem `encaisse_par` — auteur réel de la sortie.
+  IntColumn get traitePar =>
+      integer().references(Utilisateurs, #id, onDelete: KeyAction.restrict)();
   TextColumn get statut => text().map(const StatutEcritureConverter())();
 
   /// Note libre d'information (S18) — ne porte jamais de montant.
@@ -218,6 +236,7 @@ class JournalAudits extends Table with _AutoInc {
     AdhesionCotisations,
     ObligationMensuelles,
     AjustementsObligations,
+    Utilisateurs,
     Versements,
     Decaissements,
     DecaissementBeneficiaires,
@@ -231,16 +250,21 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
+      await _seedGestionnaireService();
       await _createSoldeFamilleView();
       await _createIndexes();
       await _createTriggers();
     },
+    // SQLite n'applique les FK que si la connexion le demande (défaut : off,
+    // y compris sur NativeDatabase.memory()). Sans ceci, les references() du
+    // schéma sont décoratives (5.2, DoD FK).
+    beforeOpen: (details) => customStatement('PRAGMA foreign_keys = ON'),
     onUpgrade: (m, from, to) async {
       if (from < 2) {
         // v2 : le brouillon devient supprimable → gardes de suppression
@@ -257,8 +281,123 @@ class AppDatabase extends _$AppDatabase {
         // v3 : note libre sur les sorties de caisse (S18, tâche 4.2).
         await customStatement('ALTER TABLE decaissements ADD COLUMN note TEXT');
       }
+      if (from < 4) {
+        // v4 (5.2) : identité opérateur. Table `utilisateurs` + compte
+        // gestionnaire sans PIN, puis refonte de versements/decaissements —
+        // SQLite ne sait pas ajouter une FK, il faut recréer la table.
+        await customStatement('PRAGMA defer_foreign_keys = ON');
+        await m.createTable(utilisateurs);
+        await _seedGestionnaireService();
+        await _refondreTableAuteur(
+          table: 'versements',
+          colonnes:
+              'id, famille_id, payeur_personne_id, montant, date, '
+              'transaction_ref, encaisse_par, statut, remplace_id',
+          ddl: '''
+            CREATE TABLE versements_neuf (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              famille_id INTEGER NOT NULL REFERENCES familles (id)
+                ON DELETE RESTRICT,
+              payeur_personne_id INTEGER NOT NULL REFERENCES personnes (id)
+                ON DELETE RESTRICT,
+              montant INTEGER NOT NULL,
+              date INTEGER NOT NULL,
+              transaction_ref TEXT,
+              encaisse_par INTEGER NOT NULL REFERENCES utilisateurs (id)
+                ON DELETE RESTRICT,
+              statut TEXT NOT NULL,
+              remplace_id INTEGER REFERENCES versements (id)
+            )
+          ''',
+        );
+        await _refondreTableAuteur(
+          table: 'decaissements',
+          colonnes:
+              'id, session_id, famille_id, montant, motif, date, traite_par, '
+              'statut, note, remplace_id',
+          ddl: '''
+            CREATE TABLE decaissements_neuf (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              session_id INTEGER NOT NULL REFERENCES sessions (id)
+                ON DELETE RESTRICT,
+              famille_id INTEGER NOT NULL REFERENCES familles (id)
+                ON DELETE RESTRICT,
+              montant INTEGER NOT NULL,
+              motif TEXT NOT NULL,
+              date INTEGER NOT NULL,
+              traite_par INTEGER NOT NULL REFERENCES utilisateurs (id)
+                ON DELETE RESTRICT,
+              statut TEXT NOT NULL,
+              note TEXT,
+              remplace_id INTEGER REFERENCES decaissements (id)
+            )
+          ''',
+        );
+        // Les gardes D28/D19 de ces deux tables sont mortes avec elles.
+        await _recreeGardesEcrituresCaisse();
+      }
     },
   );
+
+  /// Compte gestionnaire du service (5.2, arbitré 20/12) : sans PIN tant que
+  /// l'écran S27 (6.3) ne permet pas d'en poser un ; il porte les écritures
+  /// historiques et futures jusqu'à l'arrivée des vrais comptes.
+  Future<void> _seedGestionnaireService() async {
+    final dejaLa = await (select(utilisateurs)..limit(1)).getSingleOrNull();
+    if (dejaLa != null) return;
+    await into(utilisateurs).insert(
+      UtilisateursCompanion.insert(
+        nom: 'Opérateur',
+        role: RoleUtilisateur.gestionnaire,
+        dateCreation: DateTime.now(),
+      ),
+    );
+  }
+
+  /// Copie la table telle quelle dans une version portant la FK auteur, puis
+  /// l'échange contre l'originale (les vues la nommant la retrouvent).
+  Future<void> _refondreTableAuteur({
+    required String table,
+    required String colonnes,
+    required String ddl,
+  }) async {
+    final neuve = '${table}_neuf';
+    await customStatement(ddl);
+    await customStatement(
+      'INSERT INTO $neuve ($colonnes) SELECT $colonnes FROM $table',
+    );
+    await customStatement('DROP TABLE $table');
+    await customStatement('ALTER TABLE $neuve RENAME TO $table');
+    // Le compte de la colonne auteur doit rester aligné sur sqlite_sequence
+    // (les id copiés gardent leur valeur, la suite reprend après le max).
+    await customStatement(
+      'UPDATE sqlite_sequence SET seq = COALESCE((SELECT MAX(id) FROM $table), 0) '
+      "WHERE name = '$table'",
+    );
+  }
+
+  /// Réimpose l'immutabilité des montants et l'interdit de suppression (D28,
+  /// D19) sur les tables recréées par la migration v4.
+  Future<void> _recreeGardesEcrituresCaisse() async {
+    for (final table in ['versements', 'decaissements']) {
+      await customStatement('''
+        CREATE TRIGGER trg_${table}_montant_immuable
+        BEFORE UPDATE OF montant ON $table
+        FOR EACH ROW
+        WHEN NEW.montant IS NOT OLD.montant
+        BEGIN
+          SELECT RAISE(ABORT, 'montant immuable (D28)');
+        END
+      ''');
+      await customStatement('''
+        CREATE TRIGGER trg_${table}_pas_de_delete
+        BEFORE DELETE ON $table
+        BEGIN
+          SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
+        END
+      ''');
+    }
+  }
 
   /// DELETE autorisés tant que la session est brouillon ; interdits ensuite.
   Future<void> _createDraftDeleteGuards() async {

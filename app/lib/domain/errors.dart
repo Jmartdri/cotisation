@@ -1,6 +1,8 @@
 /// Erreurs métier typées, remontées telles quelles jusqu'à l'UI (cf. state_management.md).
 library;
 
+import 'values/roles.dart';
+
 sealed class DomainError implements Exception {
   const DomainError(this.message);
 
@@ -51,4 +53,23 @@ class InsufficientCreditError extends DomainError {
 
   /// Décomposition affichée par la feuille de refus guidé (S16).
   final CreditProjete? projete;
+}
+
+/// Connexion refusée (5.2) : PIN faux ou aucun utilisateur ne correspond.
+/// Message volontairement vague — ne dit jamais si l'utilisateur existe.
+class PinIncorrectError extends DomainError {
+  const PinIncorrectError(super.message);
+}
+
+/// Commande refusée car le rôle de l'auteur est insuffisant (5.2).
+class RoleInsuffisantError extends DomainError {
+  const RoleInsuffisantError(super.message, {required this.attendu});
+
+  final RoleUtilisateur attendu;
+}
+
+/// PIN déjà choisi par un autre utilisateur (5.2) : le login adresse une
+/// personne par son PIN seul (S27), deux PIN identiques seraient ambigus.
+class PinDejaPrisError extends DomainError {
+  const PinDejaPrisError(super.message);
 }

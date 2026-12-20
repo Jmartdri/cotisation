@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../composition/providers.dart';
+import 'auth_controller.dart';
 import '../core/format/app_formats.dart';
 import '../core/textes/app_texts.dart';
 import '../core/theme/app_colors.dart';
@@ -151,7 +152,7 @@ class _DecaissementPageState extends ConsumerState<DecaissementPage> {
             .rembourserCotisation(
               obligationId: _obligationId!,
               montant: Montant.positif(_montant),
-              traitePar: 1, // O1 provisoire : opérateur local unique.
+              traitePar: auteurIdCourant(ref),
               motif: _note.text.trim().isEmpty ? null : _note.text.trim(),
               date: _date,
             );
@@ -163,7 +164,7 @@ class _DecaissementPageState extends ConsumerState<DecaissementPage> {
               montant: Montant.positif(_montant),
               motif: motif,
               date: _date,
-              traitePar: 1,
+              traitePar: auteurIdCourant(ref),
               beneficiaires: _beneficiaires.toList(),
               note: _note.text.trim().isEmpty ? null : _note.text.trim(),
             );

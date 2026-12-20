@@ -4,6 +4,8 @@ import '../models/session.dart';
 import '../models/session_mois.dart';
 import '../repositories/bareme_repository.dart';
 import '../repositories/session_repository.dart';
+import 'auth/authorisateur.dart';
+import 'auth/garde_role.dart';
 import '../values/date_effects.dart';
 import '../values/montant.dart';
 import '../values/statuts.dart';
@@ -18,11 +20,18 @@ import '../values/statuts.dart';
 /// active sans montant de cotisation (la saisie vit dans le formulaire
 /// session ; valeur identique à l'existant → on reprend l'existant).
 class SessionService {
-  SessionService(this._sessions, {required BaremeRepository baremes})
-    : _baremes = baremes;
+  SessionService(
+    this._sessions, {
+    required BaremeRepository baremes,
+    Authorisateur? auteurs,
+  }) : _baremes = baremes,
+       _auteurs = auteurs;
 
   final SessionRepository _sessions;
   final BaremeRepository _baremes;
+
+  /// Garde de rôle (5.2) : absente = non gardé (tests du moteur pur).
+  final Authorisateur? _auteurs;
 
   /// `CreateSession` → brouillon + échéancier généré (séquences 1..nbMois).
   Future<Session> creerSession({
@@ -78,6 +87,7 @@ class SessionService {
   /// `ValidateSession` : brouillon → active, dates figées.
   /// Chevauchement refusé ici (commande) — la base a sa propre garde (règle 3).
   Future<Session> validerSession(int id, {Montant? montantBareme}) async {
+    await _exigerGestionnaire();
     final courante = await _parIdOuErreur(id);
     final validee = courante.valider();
 
@@ -203,6 +213,13 @@ class SessionService {
       throw ValidationError('Session introuvable (id: $id).');
     }
     return s;
+  }
+
+  /// La garde n'agit que si le composition root a injecté l'identité :
+  /// le moteur seul (tests) reste utilisable sans branche auth.
+  Future<void> _exigerGestionnaire() async {
+    final auteurs = _auteurs;
+    if (auteurs != null) GardeRole.exigerGestionnaire(await auteurs.courant);
   }
 
   /// Garde transverse réutilisable (ex : écran de création qui prévient tôt).

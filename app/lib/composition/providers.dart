@@ -1,13 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/datasources/database.dart';
+import '../data/datasources/session_stockage.dart';
 import '../data/repositories/ajustement_repository_impl.dart';
+import '../data/repositories/auth_repository_impl.dart';
 import '../data/repositories/bareme_repository_impl.dart';
 import '../data/repositories/decaissement_repository_impl.dart';
 import '../data/repositories/encaissement_repository_impl.dart';
 import '../data/repositories/famille_repository_impl.dart';
 import '../data/repositories/obligation_repository_impl.dart';
 import '../data/repositories/session_repository_impl.dart';
+import '../domain/models/utilisateur.dart';
+import '../domain/services/auth/authorisateur.dart';
+import '../domain/services/auth/pin_hasher.dart';
 import '../domain/services/bareme_service.dart';
 import '../domain/services/famille_service.dart';
 import '../domain/services/financial/adjustment_service.dart';
@@ -18,6 +25,7 @@ import '../domain/services/membership_service.dart';
 import '../domain/services/ouverture_mois_service.dart';
 import '../domain/services/reconduction_service.dart';
 import '../domain/services/session_service.dart';
+import '../presentation/auth_controller.dart';
 import '../domain/values/horloge.dart';
 
 /// Base SQLite applicative — singleton racine, fermée avec l'app.
@@ -30,6 +38,54 @@ final databaseProvider = Provider<AppDatabase>((ref) {
 /// Horloge réelle : seul point d'entrée du temps dans l'app (le domaine la
 /// reçoit, ne la lit jamais seul).
 final horlogeProvider = Provider<Horloge>((_) => DateTime.now);
+
+// --- Identité locale (5.2) ---------------------------------------------------
+
+/// Coût du hachage : 100 000 itérations en production (un login reste
+/// instantané sur mobile) ; les tests l'écrasent pour rester rapides.
+final pinHasherProvider = Provider((_) => PinHasher());
+
+final sessionStockageProvider = Provider<SessionStockage>(
+  (_) => const SessionStockageSecurisee(),
+);
+
+final depotUtilisateursProvider = Provider(
+  (ref) => DriftDepotUtilisateurs(
+    ref.watch(databaseProvider),
+    ref.watch(pinHasherProvider),
+  ),
+);
+
+final authRepositoryProvider = Provider(
+  (ref) => DriftAuthRepository(
+    db: ref.watch(databaseProvider),
+    depot: ref.watch(depotUtilisateursProvider),
+    stockage: ref.watch(sessionStockageProvider),
+    hasher: ref.watch(pinHasherProvider),
+  ),
+);
+
+/// Lecture de l'identité courante pour le moteur (5.2).
+final authorisateurProvider = Provider<Authorisateur>(
+  (ref) => _AuteurDuState(ref),
+);
+
+/// Adaptateur présentation → domaine : le domaine ignore Riverpod.
+class _AuteurDuState implements Authorisateur {
+  _AuteurDuState(this._ref);
+
+  final Ref _ref;
+
+  @override
+  FutureOr<Utilisateur?> get courant {
+    final etat = _ref.read(authControllerProvider);
+    if (etat is! AsyncLoading) return etat.value;
+    // Restauration de session en cours (démarrage à froid, premier appel) :
+    // la commande attend le dépôt d'auth plutôt que de refuser sur un
+    // `value` pas encore résolu.
+    return _ref.read(authRepositoryProvider).currentUser();
+  }
+}
 
 final sessionRepositoryProvider = Provider(
   (ref) => SessionRepositoryImpl(
@@ -54,6 +110,7 @@ final sessionServiceProvider = Provider(
   (ref) => SessionService(
     ref.watch(sessionRepositoryProvider),
     baremes: ref.watch(baremeRepositoryProvider),
+    auteurs: ref.watch(authorisateurProvider),
   ),
 );
 
@@ -114,6 +171,7 @@ final decaissementServiceProvider = Provider(
     caisse: ref.watch(encaissementRepositoryProvider),
     sessions: ref.watch(sessionRepositoryProvider),
     horloge: ref.watch(horlogeProvider),
+    auteurs: ref.watch(authorisateurProvider),
   ),
 );
 
@@ -136,6 +194,7 @@ final adjustmentServiceProvider = Provider(
     caisse: ref.watch(encaissementRepositoryProvider),
     decaissements: ref.watch(decaissementRepositoryProvider),
     horloge: ref.watch(horlogeProvider),
+    auteurs: ref.watch(authorisateurProvider),
   ),
 );
 

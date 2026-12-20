@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../../domain/values/mois_calendaire.dart';
 import '../../domain/values/motifs.dart';
+import '../../domain/values/roles.dart';
 import '../../domain/values/statuts.dart';
 
 /// Convertisseurs enums <-> texte (les noms Dart sont stockés tels quels).
@@ -60,4 +61,8 @@ class MotifDecaissementConverter extends _EnumText<MotifDecaissement> {
 
 class MotifFinAdhesionConverter extends _EnumText<MotifFinAdhesion> {
   const MotifFinAdhesionConverter() : super(MotifFinAdhesion.values);
+}
+
+class RoleUtilisateurConverter extends _EnumText<RoleUtilisateur> {
+  const RoleUtilisateurConverter() : super(RoleUtilisateur.values);
 }

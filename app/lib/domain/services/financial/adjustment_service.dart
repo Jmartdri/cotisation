@@ -8,6 +8,8 @@ import '../../values/horloge.dart';
 import '../../values/motifs.dart';
 import '../../values/montant.dart';
 import '../../values/statuts.dart';
+import '../auth/authorisateur.dart';
+import '../auth/garde_role.dart';
 
 /// Politique provisoire pour le conflit **C2 non tranché** (rembourser quand
 /// la famille a des arriérés ailleurs). Option (b) par défaut : autorisé,
@@ -104,18 +106,23 @@ class AdjustmentService {
     required EncaissementRepository caisse,
     required DecaissementRepository decaissements,
     required Horloge horloge,
+    Authorisateur? auteurs,
     RemboursementAvecArriere avecArriere =
         RemboursementAvecArriere.autoriseArriereDu,
   }) : _ajustements = ajustements,
        _caisse = caisse,
        _decaissements = decaissements,
        _horloge = horloge,
+       _auteurs = auteurs,
        _avecArriere = avecArriere;
 
   final AjustementRepository _ajustements;
   final EncaissementRepository _caisse;
   final DecaissementRepository _decaissements;
   final Horloge _horloge;
+
+  /// Garde de rôle (5.2) : absente = non gardé (tests du moteur pur).
+  final Authorisateur? _auteurs;
   final RemboursementAvecArriere _avecArriere;
 
   /// Régularisation (règle 7) : ajustement simple, sans décaissement ; le
@@ -172,6 +179,11 @@ class AdjustmentService {
     String? motif,
     DateTime? date,
   }) async {
+    // Un remboursement touche au crédit famille : gestionnaire seul (5.2).
+    final auteurs = _auteurs;
+    if (auteurs != null) {
+      GardeRole.exigerGestionnaire(await auteurs.courant);
+    }
     final obligation = await _require(obligationId);
     final moment = date ?? _horloge();
     final ajustement = _nouvelAjustement(

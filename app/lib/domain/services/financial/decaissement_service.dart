@@ -7,6 +7,8 @@ import '../../values/horloge.dart';
 import '../../values/motifs.dart';
 import '../../values/montant.dart';
 import '../../values/statuts.dart';
+import '../auth/authorisateur.dart';
+import '../auth/garde_role.dart';
 
 /// Sorties d'argent (tâche 4.2, règles 21–24) : toute sortie est demandée,
 /// justifiée (motif obligatoire), plafonnée pour les remboursements (D18 :
@@ -18,15 +20,20 @@ class DecaissementService {
     required EncaissementRepository caisse,
     required SessionRepository sessions,
     required Horloge horloge,
+    Authorisateur? auteurs,
   }) : _decaissements = decaissements,
        _caisse = caisse,
        _sessions = sessions,
-       _horloge = horloge;
+       _horloge = horloge,
+       _auteurs = auteurs;
 
   final DecaissementRepository _decaissements;
   final EncaissementRepository _caisse;
   final SessionRepository _sessions;
   final Horloge _horloge;
+
+  /// Garde de rôle (5.2) : absente = non gardé (tests du moteur pur).
+  final Authorisateur? _auteurs;
 
   Future<Decaissement> decaisser({
     required int familleId,
@@ -55,6 +62,11 @@ class DecaissementService {
     // décaissement (lecture en cours de confirmation).
     final sessionId = await _sessionCouvrantLaDate(date);
     if (motif.debiteCredit) {
+      // Un remboursement débite le crédit famille : gestionnaire seul (5.2).
+      final auteurs = _auteurs;
+      if (auteurs != null) {
+        GardeRole.exigerGestionnaire(await auteurs.courant);
+      }
       final credit = await _caisse.soldeFamille(familleId);
       if (montant.value > credit) {
         throw InsufficientCreditError(

@@ -3421,6 +3421,360 @@ class ObligationMensuellesCompanion
   }
 }
 
+class $UtilisateursTable extends Utilisateurs
+    with TableInfo<$UtilisateursTable, UtilisateurRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $UtilisateursTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _nomMeta = const VerificationMeta('nom');
+  @override
+  late final GeneratedColumn<String> nom = GeneratedColumn<String>(
+    'nom',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<RoleUtilisateur, String> role =
+      GeneratedColumn<String>(
+        'role',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<RoleUtilisateur>($UtilisateursTable.$converterrole);
+  static const VerificationMeta _pinStockMeta = const VerificationMeta(
+    'pinStock',
+  );
+  @override
+  late final GeneratedColumn<String> pinStock = GeneratedColumn<String>(
+    'pin_stock',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dateCreationMeta = const VerificationMeta(
+    'dateCreation',
+  );
+  @override
+  late final GeneratedColumn<DateTime> dateCreation = GeneratedColumn<DateTime>(
+    'date_creation',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, nom, role, pinStock, dateCreation];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'utilisateurs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<UtilisateurRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('nom')) {
+      context.handle(
+        _nomMeta,
+        nom.isAcceptableOrUnknown(data['nom']!, _nomMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nomMeta);
+    }
+    if (data.containsKey('pin_stock')) {
+      context.handle(
+        _pinStockMeta,
+        pinStock.isAcceptableOrUnknown(data['pin_stock']!, _pinStockMeta),
+      );
+    }
+    if (data.containsKey('date_creation')) {
+      context.handle(
+        _dateCreationMeta,
+        dateCreation.isAcceptableOrUnknown(
+          data['date_creation']!,
+          _dateCreationMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_dateCreationMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  UtilisateurRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return UtilisateurRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      nom: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}nom'],
+      )!,
+      role: $UtilisateursTable.$converterrole.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}role'],
+        )!,
+      ),
+      pinStock: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pin_stock'],
+      ),
+      dateCreation: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}date_creation'],
+      )!,
+    );
+  }
+
+  @override
+  $UtilisateursTable createAlias(String alias) {
+    return $UtilisateursTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<RoleUtilisateur, String> $converterrole =
+      const RoleUtilisateurConverter();
+}
+
+class UtilisateurRow extends DataClass implements Insertable<UtilisateurRow> {
+  final int id;
+  final String nom;
+  final RoleUtilisateur role;
+
+  /// Enveloppe PBKDF2 (sel inclus) — jamais le PIN. `NULL` = PIN non posé
+  /// (compte gestionnaire seedé en migration, avant l'écran S27 de 6.3).
+  final String? pinStock;
+  final DateTime dateCreation;
+  const UtilisateurRow({
+    required this.id,
+    required this.nom,
+    required this.role,
+    this.pinStock,
+    required this.dateCreation,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['nom'] = Variable<String>(nom);
+    {
+      map['role'] = Variable<String>(
+        $UtilisateursTable.$converterrole.toSql(role),
+      );
+    }
+    if (!nullToAbsent || pinStock != null) {
+      map['pin_stock'] = Variable<String>(pinStock);
+    }
+    map['date_creation'] = Variable<DateTime>(dateCreation);
+    return map;
+  }
+
+  UtilisateursCompanion toCompanion(bool nullToAbsent) {
+    return UtilisateursCompanion(
+      id: Value(id),
+      nom: Value(nom),
+      role: Value(role),
+      pinStock: pinStock == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pinStock),
+      dateCreation: Value(dateCreation),
+    );
+  }
+
+  factory UtilisateurRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return UtilisateurRow(
+      id: serializer.fromJson<int>(json['id']),
+      nom: serializer.fromJson<String>(json['nom']),
+      role: serializer.fromJson<RoleUtilisateur>(json['role']),
+      pinStock: serializer.fromJson<String?>(json['pinStock']),
+      dateCreation: serializer.fromJson<DateTime>(json['dateCreation']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'nom': serializer.toJson<String>(nom),
+      'role': serializer.toJson<RoleUtilisateur>(role),
+      'pinStock': serializer.toJson<String?>(pinStock),
+      'dateCreation': serializer.toJson<DateTime>(dateCreation),
+    };
+  }
+
+  UtilisateurRow copyWith({
+    int? id,
+    String? nom,
+    RoleUtilisateur? role,
+    Value<String?> pinStock = const Value.absent(),
+    DateTime? dateCreation,
+  }) => UtilisateurRow(
+    id: id ?? this.id,
+    nom: nom ?? this.nom,
+    role: role ?? this.role,
+    pinStock: pinStock.present ? pinStock.value : this.pinStock,
+    dateCreation: dateCreation ?? this.dateCreation,
+  );
+  UtilisateurRow copyWithCompanion(UtilisateursCompanion data) {
+    return UtilisateurRow(
+      id: data.id.present ? data.id.value : this.id,
+      nom: data.nom.present ? data.nom.value : this.nom,
+      role: data.role.present ? data.role.value : this.role,
+      pinStock: data.pinStock.present ? data.pinStock.value : this.pinStock,
+      dateCreation: data.dateCreation.present
+          ? data.dateCreation.value
+          : this.dateCreation,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UtilisateurRow(')
+          ..write('id: $id, ')
+          ..write('nom: $nom, ')
+          ..write('role: $role, ')
+          ..write('pinStock: $pinStock, ')
+          ..write('dateCreation: $dateCreation')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, nom, role, pinStock, dateCreation);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is UtilisateurRow &&
+          other.id == this.id &&
+          other.nom == this.nom &&
+          other.role == this.role &&
+          other.pinStock == this.pinStock &&
+          other.dateCreation == this.dateCreation);
+}
+
+class UtilisateursCompanion extends UpdateCompanion<UtilisateurRow> {
+  final Value<int> id;
+  final Value<String> nom;
+  final Value<RoleUtilisateur> role;
+  final Value<String?> pinStock;
+  final Value<DateTime> dateCreation;
+  const UtilisateursCompanion({
+    this.id = const Value.absent(),
+    this.nom = const Value.absent(),
+    this.role = const Value.absent(),
+    this.pinStock = const Value.absent(),
+    this.dateCreation = const Value.absent(),
+  });
+  UtilisateursCompanion.insert({
+    this.id = const Value.absent(),
+    required String nom,
+    required RoleUtilisateur role,
+    this.pinStock = const Value.absent(),
+    required DateTime dateCreation,
+  }) : nom = Value(nom),
+       role = Value(role),
+       dateCreation = Value(dateCreation);
+  static Insertable<UtilisateurRow> custom({
+    Expression<int>? id,
+    Expression<String>? nom,
+    Expression<String>? role,
+    Expression<String>? pinStock,
+    Expression<DateTime>? dateCreation,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (nom != null) 'nom': nom,
+      if (role != null) 'role': role,
+      if (pinStock != null) 'pin_stock': pinStock,
+      if (dateCreation != null) 'date_creation': dateCreation,
+    });
+  }
+
+  UtilisateursCompanion copyWith({
+    Value<int>? id,
+    Value<String>? nom,
+    Value<RoleUtilisateur>? role,
+    Value<String?>? pinStock,
+    Value<DateTime>? dateCreation,
+  }) {
+    return UtilisateursCompanion(
+      id: id ?? this.id,
+      nom: nom ?? this.nom,
+      role: role ?? this.role,
+      pinStock: pinStock ?? this.pinStock,
+      dateCreation: dateCreation ?? this.dateCreation,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (nom.present) {
+      map['nom'] = Variable<String>(nom.value);
+    }
+    if (role.present) {
+      map['role'] = Variable<String>(
+        $UtilisateursTable.$converterrole.toSql(role.value),
+      );
+    }
+    if (pinStock.present) {
+      map['pin_stock'] = Variable<String>(pinStock.value);
+    }
+    if (dateCreation.present) {
+      map['date_creation'] = Variable<DateTime>(dateCreation.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UtilisateursCompanion(')
+          ..write('id: $id, ')
+          ..write('nom: $nom, ')
+          ..write('role: $role, ')
+          ..write('pinStock: $pinStock, ')
+          ..write('dateCreation: $dateCreation')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $DecaissementsTable extends Decaissements
     with TableInfo<$DecaissementsTable, DecaissementRow> {
   @override
@@ -3507,6 +3861,9 @@ class $DecaissementsTable extends Decaissements
     false,
     type: DriftSqlType.int,
     requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES utilisateurs (id) ON DELETE RESTRICT',
+    ),
   );
   @override
   late final GeneratedColumnWithTypeConverter<StatutEcriture, String> statut =
@@ -3694,6 +4051,8 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
   final int montant;
   final MotifDecaissement motif;
   final DateTime date;
+
+  /// 5.2 : idem `encaisse_par` — auteur réel de la sortie.
   final int traitePar;
   final StatutEcriture statut;
 
@@ -4644,6 +5003,9 @@ class $VersementsTable extends Versements
     false,
     type: DriftSqlType.int,
     requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES utilisateurs (id) ON DELETE RESTRICT',
+    ),
   );
   @override
   late final GeneratedColumnWithTypeConverter<StatutEcriture, String> statut =
@@ -4822,6 +5184,8 @@ class VersementRow extends DataClass implements Insertable<VersementRow> {
   final int montant;
   final DateTime date;
   final String? transactionRef;
+
+  /// 5.2 : l'auteur est un utilisateur réel — plus jamais d'entier libre.
   final int encaissePar;
   final StatutEcriture statut;
 
@@ -6470,6 +6834,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $AdhesionCotisationsTable(this);
   late final $ObligationMensuellesTable obligationMensuelles =
       $ObligationMensuellesTable(this);
+  late final $UtilisateursTable utilisateurs = $UtilisateursTable(this);
   late final $DecaissementsTable decaissements = $DecaissementsTable(this);
   late final $AjustementsObligationsTable ajustementsObligations =
       $AjustementsObligationsTable(this);
@@ -6491,6 +6856,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     adhesionFamilles,
     adhesionCotisations,
     obligationMensuelles,
+    utilisateurs,
     decaissements,
     ajustementsObligations,
     versements,
@@ -10970,6 +11336,405 @@ typedef $$ObligationMensuellesTableProcessedTableManager =
         bool imputationsRefs,
       })
     >;
+typedef $$UtilisateursTableCreateCompanionBuilder =
+    UtilisateursCompanion Function({
+      Value<int> id,
+      required String nom,
+      required RoleUtilisateur role,
+      Value<String?> pinStock,
+      required DateTime dateCreation,
+    });
+typedef $$UtilisateursTableUpdateCompanionBuilder =
+    UtilisateursCompanion Function({
+      Value<int> id,
+      Value<String> nom,
+      Value<RoleUtilisateur> role,
+      Value<String?> pinStock,
+      Value<DateTime> dateCreation,
+    });
+
+final class $$UtilisateursTableReferences
+    extends BaseReferences<_$AppDatabase, $UtilisateursTable, UtilisateurRow> {
+  $$UtilisateursTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$DecaissementsTable, List<DecaissementRow>>
+  _decaissementsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.decaissements,
+    aliasName: $_aliasNameGenerator(
+      db.utilisateurs.id,
+      db.decaissements.traitePar,
+    ),
+  );
+
+  $$DecaissementsTableProcessedTableManager get decaissementsRefs {
+    final manager = $$DecaissementsTableTableManager(
+      $_db,
+      $_db.decaissements,
+    ).filter((f) => f.traitePar.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_decaissementsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$VersementsTable, List<VersementRow>>
+  _versementsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.versements,
+    aliasName: $_aliasNameGenerator(
+      db.utilisateurs.id,
+      db.versements.encaissePar,
+    ),
+  );
+
+  $$VersementsTableProcessedTableManager get versementsRefs {
+    final manager = $$VersementsTableTableManager(
+      $_db,
+      $_db.versements,
+    ).filter((f) => f.encaissePar.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_versementsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$UtilisateursTableFilterComposer
+    extends Composer<_$AppDatabase, $UtilisateursTable> {
+  $$UtilisateursTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nom => $composableBuilder(
+    column: $table.nom,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<RoleUtilisateur, RoleUtilisateur, String>
+  get role => $composableBuilder(
+    column: $table.role,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<String> get pinStock => $composableBuilder(
+    column: $table.pinStock,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get dateCreation => $composableBuilder(
+    column: $table.dateCreation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> decaissementsRefs(
+    Expression<bool> Function($$DecaissementsTableFilterComposer f) f,
+  ) {
+    final $$DecaissementsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.decaissements,
+      getReferencedColumn: (t) => t.traitePar,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DecaissementsTableFilterComposer(
+            $db: $db,
+            $table: $db.decaissements,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> versementsRefs(
+    Expression<bool> Function($$VersementsTableFilterComposer f) f,
+  ) {
+    final $$VersementsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.versements,
+      getReferencedColumn: (t) => t.encaissePar,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$VersementsTableFilterComposer(
+            $db: $db,
+            $table: $db.versements,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$UtilisateursTableOrderingComposer
+    extends Composer<_$AppDatabase, $UtilisateursTable> {
+  $$UtilisateursTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nom => $composableBuilder(
+    column: $table.nom,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get role => $composableBuilder(
+    column: $table.role,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pinStock => $composableBuilder(
+    column: $table.pinStock,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get dateCreation => $composableBuilder(
+    column: $table.dateCreation,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$UtilisateursTableAnnotationComposer
+    extends Composer<_$AppDatabase, $UtilisateursTable> {
+  $$UtilisateursTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get nom =>
+      $composableBuilder(column: $table.nom, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<RoleUtilisateur, String> get role =>
+      $composableBuilder(column: $table.role, builder: (column) => column);
+
+  GeneratedColumn<String> get pinStock =>
+      $composableBuilder(column: $table.pinStock, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get dateCreation => $composableBuilder(
+    column: $table.dateCreation,
+    builder: (column) => column,
+  );
+
+  Expression<T> decaissementsRefs<T extends Object>(
+    Expression<T> Function($$DecaissementsTableAnnotationComposer a) f,
+  ) {
+    final $$DecaissementsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.decaissements,
+      getReferencedColumn: (t) => t.traitePar,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DecaissementsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.decaissements,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> versementsRefs<T extends Object>(
+    Expression<T> Function($$VersementsTableAnnotationComposer a) f,
+  ) {
+    final $$VersementsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.versements,
+      getReferencedColumn: (t) => t.encaissePar,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$VersementsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.versements,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$UtilisateursTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $UtilisateursTable,
+          UtilisateurRow,
+          $$UtilisateursTableFilterComposer,
+          $$UtilisateursTableOrderingComposer,
+          $$UtilisateursTableAnnotationComposer,
+          $$UtilisateursTableCreateCompanionBuilder,
+          $$UtilisateursTableUpdateCompanionBuilder,
+          (UtilisateurRow, $$UtilisateursTableReferences),
+          UtilisateurRow,
+          PrefetchHooks Function({bool decaissementsRefs, bool versementsRefs})
+        > {
+  $$UtilisateursTableTableManager(_$AppDatabase db, $UtilisateursTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$UtilisateursTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$UtilisateursTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$UtilisateursTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> nom = const Value.absent(),
+                Value<RoleUtilisateur> role = const Value.absent(),
+                Value<String?> pinStock = const Value.absent(),
+                Value<DateTime> dateCreation = const Value.absent(),
+              }) => UtilisateursCompanion(
+                id: id,
+                nom: nom,
+                role: role,
+                pinStock: pinStock,
+                dateCreation: dateCreation,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String nom,
+                required RoleUtilisateur role,
+                Value<String?> pinStock = const Value.absent(),
+                required DateTime dateCreation,
+              }) => UtilisateursCompanion.insert(
+                id: id,
+                nom: nom,
+                role: role,
+                pinStock: pinStock,
+                dateCreation: dateCreation,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$UtilisateursTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({decaissementsRefs = false, versementsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (decaissementsRefs) db.decaissements,
+                    if (versementsRefs) db.versements,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (decaissementsRefs)
+                        await $_getPrefetchedData<
+                          UtilisateurRow,
+                          $UtilisateursTable,
+                          DecaissementRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$UtilisateursTableReferences
+                              ._decaissementsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$UtilisateursTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).decaissementsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.traitePar == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                      if (versementsRefs)
+                        await $_getPrefetchedData<
+                          UtilisateurRow,
+                          $UtilisateursTable,
+                          VersementRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$UtilisateursTableReferences
+                              ._versementsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$UtilisateursTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).versementsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.encaissePar == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $$UtilisateursTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $UtilisateursTable,
+      UtilisateurRow,
+      $$UtilisateursTableFilterComposer,
+      $$UtilisateursTableOrderingComposer,
+      $$UtilisateursTableAnnotationComposer,
+      $$UtilisateursTableCreateCompanionBuilder,
+      $$UtilisateursTableUpdateCompanionBuilder,
+      (UtilisateurRow, $$UtilisateursTableReferences),
+      UtilisateurRow,
+      PrefetchHooks Function({bool decaissementsRefs, bool versementsRefs})
+    >;
 typedef $$DecaissementsTableCreateCompanionBuilder =
     DecaissementsCompanion Function({
       Value<int> id,
@@ -11038,6 +11803,25 @@ final class $$DecaissementsTableReferences
       $_db.familles,
     ).filter((f) => f.id.sqlEquals($_column));
     final item = $_typedResult.readTableOrNull(_familleIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $UtilisateursTable _traiteParTable(_$AppDatabase db) =>
+      db.utilisateurs.createAlias(
+        $_aliasNameGenerator(db.decaissements.traitePar, db.utilisateurs.id),
+      );
+
+  $$UtilisateursTableProcessedTableManager get traitePar {
+    final $_column = $_itemColumn<int>('traite_par')!;
+
+    final manager = $$UtilisateursTableTableManager(
+      $_db,
+      $_db.utilisateurs,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_traiteParTable($_db));
     if (item == null) return manager;
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: [item]),
@@ -11150,11 +11934,6 @@ class $$DecaissementsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<int> get traitePar => $composableBuilder(
-    column: $table.traitePar,
-    builder: (column) => ColumnFilters(column),
-  );
-
   ColumnWithTypeConverterFilters<StatutEcriture, StatutEcriture, String>
   get statut => $composableBuilder(
     column: $table.statut,
@@ -11203,6 +11982,29 @@ class $$DecaissementsTableFilterComposer
           }) => $$FamillesTableFilterComposer(
             $db: $db,
             $table: $db.familles,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$UtilisateursTableFilterComposer get traitePar {
+    final $$UtilisateursTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.traitePar,
+      referencedTable: $db.utilisateurs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$UtilisateursTableFilterComposer(
+            $db: $db,
+            $table: $db.utilisateurs,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -11318,11 +12120,6 @@ class $$DecaissementsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get traitePar => $composableBuilder(
-    column: $table.traitePar,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<String> get statut => $composableBuilder(
     column: $table.statut,
     builder: (column) => ColumnOrderings(column),
@@ -11379,6 +12176,29 @@ class $$DecaissementsTableOrderingComposer
     return composer;
   }
 
+  $$UtilisateursTableOrderingComposer get traitePar {
+    final $$UtilisateursTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.traitePar,
+      referencedTable: $db.utilisateurs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$UtilisateursTableOrderingComposer(
+            $db: $db,
+            $table: $db.utilisateurs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
   $$DecaissementsTableOrderingComposer get remplaceId {
     final $$DecaissementsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -11424,9 +12244,6 @@ class $$DecaissementsTableAnnotationComposer
   GeneratedColumn<DateTime> get date =>
       $composableBuilder(column: $table.date, builder: (column) => column);
 
-  GeneratedColumn<int> get traitePar =>
-      $composableBuilder(column: $table.traitePar, builder: (column) => column);
-
   GeneratedColumnWithTypeConverter<StatutEcriture, String> get statut =>
       $composableBuilder(column: $table.statut, builder: (column) => column);
 
@@ -11470,6 +12287,29 @@ class $$DecaissementsTableAnnotationComposer
           }) => $$FamillesTableAnnotationComposer(
             $db: $db,
             $table: $db.familles,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$UtilisateursTableAnnotationComposer get traitePar {
+    final $$UtilisateursTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.traitePar,
+      referencedTable: $db.utilisateurs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$UtilisateursTableAnnotationComposer(
+            $db: $db,
+            $table: $db.utilisateurs,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -11572,6 +12412,7 @@ class $$DecaissementsTableTableManager
           PrefetchHooks Function({
             bool sessionId,
             bool familleId,
+            bool traitePar,
             bool remplaceId,
             bool ajustementsObligationsRefs,
             bool decaissementBeneficiairesRefs,
@@ -11648,6 +12489,7 @@ class $$DecaissementsTableTableManager
               ({
                 sessionId = false,
                 familleId = false,
+                traitePar = false,
                 remplaceId = false,
                 ajustementsObligationsRefs = false,
                 decaissementBeneficiairesRefs = false,
@@ -11701,6 +12543,21 @@ class $$DecaissementsTableTableManager
                                     referencedColumn:
                                         $$DecaissementsTableReferences
                                             ._familleIdTable(db)
+                                            .id,
+                                  )
+                                  as T;
+                        }
+                        if (traitePar) {
+                          state =
+                              state.withJoin(
+                                    currentTable: table,
+                                    currentColumn: table.traitePar,
+                                    referencedTable:
+                                        $$DecaissementsTableReferences
+                                            ._traiteParTable(db),
+                                    referencedColumn:
+                                        $$DecaissementsTableReferences
+                                            ._traiteParTable(db)
                                             .id,
                                   )
                                   as T;
@@ -11790,6 +12647,7 @@ typedef $$DecaissementsTableProcessedTableManager =
       PrefetchHooks Function({
         bool sessionId,
         bool familleId,
+        bool traitePar,
         bool remplaceId,
         bool ajustementsObligationsRefs,
         bool decaissementBeneficiairesRefs,
@@ -12354,6 +13212,25 @@ final class $$VersementsTableReferences
     );
   }
 
+  static $UtilisateursTable _encaisseParTable(_$AppDatabase db) =>
+      db.utilisateurs.createAlias(
+        $_aliasNameGenerator(db.versements.encaissePar, db.utilisateurs.id),
+      );
+
+  $$UtilisateursTableProcessedTableManager get encaissePar {
+    final $_column = $_itemColumn<int>('encaisse_par')!;
+
+    final manager = $$UtilisateursTableTableManager(
+      $_db,
+      $_db.utilisateurs,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_encaisseParTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
   static $VersementsTable _remplaceIdTable(_$AppDatabase db) =>
       db.versements.createAlias(
         $_aliasNameGenerator(db.versements.remplaceId, db.versements.id),
@@ -12424,11 +13301,6 @@ class $$VersementsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<int> get encaissePar => $composableBuilder(
-    column: $table.encaissePar,
-    builder: (column) => ColumnFilters(column),
-  );
-
   ColumnWithTypeConverterFilters<StatutEcriture, StatutEcriture, String>
   get statut => $composableBuilder(
     column: $table.statut,
@@ -12472,6 +13344,29 @@ class $$VersementsTableFilterComposer
           }) => $$PersonnesTableFilterComposer(
             $db: $db,
             $table: $db.personnes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$UtilisateursTableFilterComposer get encaissePar {
+    final $$UtilisateursTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.encaissePar,
+      referencedTable: $db.utilisateurs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$UtilisateursTableFilterComposer(
+            $db: $db,
+            $table: $db.utilisateurs,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -12559,11 +13454,6 @@ class $$VersementsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get encaissePar => $composableBuilder(
-    column: $table.encaissePar,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<String> get statut => $composableBuilder(
     column: $table.statut,
     builder: (column) => ColumnOrderings(column),
@@ -12606,6 +13496,29 @@ class $$VersementsTableOrderingComposer
           }) => $$PersonnesTableOrderingComposer(
             $db: $db,
             $table: $db.personnes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$UtilisateursTableOrderingComposer get encaissePar {
+    final $$UtilisateursTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.encaissePar,
+      referencedTable: $db.utilisateurs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$UtilisateursTableOrderingComposer(
+            $db: $db,
+            $table: $db.utilisateurs,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -12662,11 +13575,6 @@ class $$VersementsTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<int> get encaissePar => $composableBuilder(
-    column: $table.encaissePar,
-    builder: (column) => column,
-  );
-
   GeneratedColumnWithTypeConverter<StatutEcriture, String> get statut =>
       $composableBuilder(column: $table.statut, builder: (column) => column);
 
@@ -12707,6 +13615,29 @@ class $$VersementsTableAnnotationComposer
           }) => $$PersonnesTableAnnotationComposer(
             $db: $db,
             $table: $db.personnes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$UtilisateursTableAnnotationComposer get encaissePar {
+    final $$UtilisateursTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.encaissePar,
+      referencedTable: $db.utilisateurs,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$UtilisateursTableAnnotationComposer(
+            $db: $db,
+            $table: $db.utilisateurs,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -12781,6 +13712,7 @@ class $$VersementsTableTableManager
           PrefetchHooks Function({
             bool familleId,
             bool payeurPersonneId,
+            bool encaissePar,
             bool remplaceId,
             bool imputationsRefs,
           })
@@ -12852,6 +13784,7 @@ class $$VersementsTableTableManager
               ({
                 familleId = false,
                 payeurPersonneId = false,
+                encaissePar = false,
                 remplaceId = false,
                 imputationsRefs = false,
               }) {
@@ -12900,6 +13833,20 @@ class $$VersementsTableTableManager
                                     referencedColumn:
                                         $$VersementsTableReferences
                                             ._payeurPersonneIdTable(db)
+                                            .id,
+                                  )
+                                  as T;
+                        }
+                        if (encaissePar) {
+                          state =
+                              state.withJoin(
+                                    currentTable: table,
+                                    currentColumn: table.encaissePar,
+                                    referencedTable: $$VersementsTableReferences
+                                        ._encaisseParTable(db),
+                                    referencedColumn:
+                                        $$VersementsTableReferences
+                                            ._encaisseParTable(db)
                                             .id,
                                   )
                                   as T;
@@ -12967,6 +13914,7 @@ typedef $$VersementsTableProcessedTableManager =
       PrefetchHooks Function({
         bool familleId,
         bool payeurPersonneId,
+        bool encaissePar,
         bool remplaceId,
         bool imputationsRefs,
       })
@@ -14112,6 +15060,8 @@ class $AppDatabaseManager {
       $$AdhesionCotisationsTableTableManager(_db, _db.adhesionCotisations);
   $$ObligationMensuellesTableTableManager get obligationMensuelles =>
       $$ObligationMensuellesTableTableManager(_db, _db.obligationMensuelles);
+  $$UtilisateursTableTableManager get utilisateurs =>
+      $$UtilisateursTableTableManager(_db, _db.utilisateurs);
   $$DecaissementsTableTableManager get decaissements =>
       $$DecaissementsTableTableManager(_db, _db.decaissements);
   $$AjustementsObligationsTableTableManager get ajustementsObligations =>
