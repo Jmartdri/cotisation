@@ -23,9 +23,10 @@
 - [ ] **Onglets Mois · Membres · Argent** (remplace l'affichage obligations seules).
 - [ ] Barre d'actions : Versement (→ `/versement/nouveau?familleId=`, ✅ prêt depuis N2), Rembourser le crédit (A12 — attend 4.2), Résilier (menu, → S12).
 
-### S05–S06 — Mois + détail (feuille)
+### S05–S07 — Mois + détail + corriger le mois (feuilles)
 
 - [ ] Vue « mois à venir » distincte du passé ; calcul dépliable « effectif figé × tarif en vigueur » ; « payé par » (dernier payeur, lecture `dernierPayeurDeFamille` ✅ écrits en N2).
+- [ ] **S07 `corrigerMois`** (récupéré de 4.4, 20/12) : feuille de correction d'une obligation — baisse/soldage manuel **jamais à la hausse** (O6), `AdjustmentService.regulariser` ✅ au moteur, libération de l'excédent vers le crédit, remboursement de cotisation intégré (ajustement + décaissement dans une transaction, O7).
 
 ### S08–S10 — Membres (feuilles)
 
