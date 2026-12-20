@@ -1,0 +1,341 @@
+import '../../errors.dart';
+import '../../models/ajustement_obligation.dart';
+import '../../models/decaissement.dart';
+import '../../repositories/ajustement_repository.dart';
+import '../../repositories/decaissement_repository.dart';
+import '../../repositories/encaissement_repository.dart';
+import '../../values/horloge.dart';
+import '../../values/motifs.dart';
+import '../../values/montant.dart';
+import '../../values/statuts.dart';
+
+/// Politique provisoire pour le conflit **C2 non tranché** (rembourser quand
+/// la famille a des arriérés ailleurs). Option (b) par défaut : autorisé,
+/// l'arriéré reste dû — injectable pour basculer sans refactoriser.
+enum RemboursementAvecArriere { interdit, autoriseArriereDu }
+
+/// Simulation en trois lignes de S18/S07 : crédit avant → après libération
+/// → après remboursement (règle 26).
+class SimulationRemboursementCotisation {
+  const SimulationRemboursementCotisation({
+    required this.creditAvant,
+    required this.excedentLibere,
+    required this.montant,
+  });
+
+  final int creditAvant;
+  final int excedentLibere;
+  final int montant;
+
+  int get creditApresLiberation => creditAvant + excedentLibere;
+  int get creditApresRemboursement => creditApresLiberation - montant;
+  bool get estPossible => creditApresLiberation >= montant;
+}
+
+/// Lettre à recréer quand l'annulation la scinde (règle 25 : annulation puis
+/// recréation du solde restant).
+class LettreRecreee {
+  const LettreRecreee({
+    required this.versementId,
+    required this.montant,
+    required this.seqFifo,
+    required this.date,
+  });
+
+  final int versementId;
+  final int montant;
+  final int seqFifo;
+  final DateTime date;
+}
+
+class PlanLiberation {
+  const PlanLiberation({
+    required this.aAnnuler,
+    required this.recree,
+    required this.excedent,
+  });
+
+  static const aucune = PlanLiberation(aAnnuler: [], recree: null, excedent: 0);
+
+  /// Lettres à passer `annulee`, les plus récentes d'abord.
+  final List<LettreObligation> aAnnuler;
+  final LettreRecreee? recree;
+
+  /// Montant effectivement libéré vers le crédit (= demandé si lettres).
+  final int excedent;
+}
+
+/// Reprise des lettres de l'obligation **les plus récentes d'abord**, jusqu'à
+/// libérer `aLiberer` ; la lettre qui dépasse est annulée puis recréée au
+/// solde (règle 25). [lettres] doit être dans l'ordre de reprise.
+PlanLiberation planifierLiberation({
+  required List<LettreObligation> lettres,
+  required int aLiberer,
+}) {
+  if (aLiberer <= 0) return PlanLiberation.aucune;
+  final aAnnuler = <LettreObligation>[];
+  var libere = 0;
+  for (final l in lettres) {
+    if (libere >= aLiberer) break;
+    aAnnuler.add(l);
+    libere += l.montant;
+  }
+  LettreRecreee? recree;
+  if (libere > aLiberer && aAnnuler.isNotEmpty) {
+    // La dernière annulation déborde : on recrée le trop-annulé.
+    final derniere = aAnnuler.last;
+    final solde = libere - aLiberer;
+    recree = LettreRecreee(
+      versementId: derniere.versementId,
+      montant: solde,
+      seqFifo: derniere.seqFifo,
+      date: derniere.date,
+    );
+  }
+  return PlanLiberation(aAnnuler: aAnnuler, recree: recree, excedent: aLiberer);
+}
+
+/// Ajustement d'obligation (tâche 4.3, D34, règles 25–26) : seule exception
+/// au dû figé, **uniquement à la baisse**. Un seul mécanisme couvre la
+/// régularisation (règle 7) et le remboursement de cotisation (règle 26).
+class AdjustmentService {
+  AdjustmentService({
+    required AjustementRepository ajustements,
+    required EncaissementRepository caisse,
+    required DecaissementRepository decaissements,
+    required Horloge horloge,
+    RemboursementAvecArriere avecArriere =
+        RemboursementAvecArriere.autoriseArriereDu,
+  }) : _ajustements = ajustements,
+       _caisse = caisse,
+       _decaissements = decaissements,
+       _horloge = horloge,
+       _avecArriere = avecArriere;
+
+  final AjustementRepository _ajustements;
+  final EncaissementRepository _caisse;
+  final DecaissementRepository _decaissements;
+  final Horloge _horloge;
+  final RemboursementAvecArriere _avecArriere;
+
+  /// Régularisation (règle 7) : ajustement simple, sans décaissement ; le
+  /// crédit libéré est conservé.
+  Future<AjustementObligation> regulariser({
+    required int obligationId,
+    required Montant montant,
+    required String motif,
+    required int auteur,
+    DateTime? date,
+  }) async {
+    final obligation = await _require(obligationId);
+    final ajustement = _nouvelAjustement(
+      obligation,
+      montant,
+      motif,
+      auteur,
+      date ?? _horloge(),
+    );
+    return _ajustements.transaction(() async {
+      final id = await _poserAjustement(obligation, ajustement);
+      return AjustementObligation(
+        id: id,
+        obligationId: ajustement.obligationId,
+        montant: ajustement.montant,
+        motif: ajustement.motif,
+        date: ajustement.date,
+        auteur: ajustement.auteur,
+        statut: ajustement.statut,
+      );
+    });
+  }
+
+  /// Simulation S18/S07 avant validation (ne fait aucune écriture).
+  Future<SimulationRemboursementCotisation> simulerRemboursementCotisation({
+    required int obligationId,
+    required Montant montant,
+  }) async {
+    final obligation = await _require(obligationId);
+    _valider(montant, obligation);
+    final credit = await _caisse.soldeFamille(obligation.familleId);
+    return _simuler(obligation, montant.value, credit);
+  }
+
+  /// Règle 26 : **une seule transaction** — ajustement de `X` (avec
+  /// libération de l'excédent), puis décaissement `rembourseCotisation` de
+  /// `X` rattaché à la session de l'obligation. Aucun repassage FIFO entre
+  /// les deux (O7) : le crédit libéré part en caisse, pas sur une autre
+  /// obligation.
+  Future<Decaissement> rembourserCotisation({
+    required int obligationId,
+    required Montant montant,
+    required int traitePar,
+    String? motif,
+    DateTime? date,
+  }) async {
+    final obligation = await _require(obligationId);
+    final moment = date ?? _horloge();
+    final ajustement = _nouvelAjustement(
+      obligation,
+      montant,
+      motif?.trim().isNotEmpty == true
+          ? motif!.trim()
+          : 'remboursement de cotisation',
+      traitePar,
+      moment,
+    );
+    final credit = await _caisse.soldeFamille(obligation.familleId);
+    final simulation = _simuler(obligation, montant.value, credit);
+    if (!simulation.estPossible) {
+      throw InsufficientCreditError(
+        'Le remboursement de ${montant.value} Ar dépasse ce que la '
+        'libération laisse en caisse (plafond : '
+        '${simulation.creditApresLiberation} Ar). Traitez d’abord les '
+        'arriérés ou réduisez le montant (règle 26).',
+        plafond: simulation.creditApresLiberation,
+      );
+    }
+    await _guarderArrieres(obligation);
+    return _ajustements.transaction(() async {
+      final ajustementId = await _ajustements.insererAjustement(ajustement);
+      await _libererExcedent(obligation, montant.value);
+      final decaissement = await _decaissements.inserer(
+        Decaissement.payer(
+          sessionId: obligation.sessionId,
+          familleId: obligation.familleId,
+          montant: montant,
+          motif: MotifDecaissement.rembourseCotisation,
+          date: moment,
+          traitePar: traitePar,
+        ),
+      );
+      await _ajustements.lierDecaissement(
+        ajustementId: ajustementId,
+        decaissementId: decaissement.id!,
+      );
+      return decaissement;
+    });
+  }
+
+  Future<ObligationAjustable> _require(int obligationId) async {
+    final obligation = await _ajustements.obligationAjustable(obligationId);
+    if (obligation == null) {
+      throw ValidationError('Obligation $obligationId inconnue.');
+    }
+    if (obligation.statut == StatutObligation.annulee) {
+      throw IllegalTransitionError('Obligation déjà annulée.');
+    }
+    return obligation;
+  }
+
+  AjustementObligation _nouvelAjustement(
+    ObligationAjustable obligation,
+    Montant montant,
+    String motif,
+    int auteur,
+    DateTime date,
+  ) {
+    _valider(montant, obligation);
+    return AjustementObligation.regulariser(
+      obligationId: obligation.id,
+      montant: montant,
+      motif: motif,
+      date: date,
+      auteur: auteur,
+    );
+  }
+
+  /// Uniquement à la baisse : `0 < montant ≤ dû net` (hausse refusée, O6).
+  void _valider(Montant montant, ObligationAjustable obligation) {
+    if (!montant.isPositive) {
+      throw ValidationError(
+        'Un ajustement est strictement positif (règle 25, reçu: '
+        '${montant.value}).',
+      );
+    }
+    if (montant.value > obligation.duNet) {
+      throw ValidationError(
+        'Un ajustement ne peut pas dépasser le dû net (${obligation.duNet} '
+        'Ar) — jamais à la hausse (O6).',
+      );
+    }
+  }
+
+  SimulationRemboursementCotisation _simuler(
+    ObligationAjustable obligation,
+    int montant,
+    int credit,
+  ) {
+    final excedent = obligation.montantPaye - (obligation.duNet - montant);
+    return SimulationRemboursementCotisation(
+      creditAvant: credit,
+      excedentLibere: excedent > 0 ? excedent : 0,
+      montant: montant,
+    );
+  }
+
+  Future<void> _guarderArrieres(ObligationAjustable obligation) async {
+    if (_avecArriere != RemboursementAvecArriere.interdit) return;
+    final cibles = await _caisse.ciblesDeFamille(obligation.familleId);
+    final arriere = cibles
+        .where((c) => c.obligationId != obligation.id && c.resteDu.isPositive)
+        .fold(0, (somme, c) => somme + c.resteDu.value);
+    if (arriere > 0) {
+      throw ValidationError(
+        'La famille a $arriere Ar d’arriérés : le remboursement de '
+        'cotisation est bloqué tant que les arriérés ne sont pas traités.',
+      );
+    }
+  }
+
+  /// Écrit l'ajustement, libère l'excédent payé, recalcule l'obligation.
+  Future<int> _poserAjustement(
+    ObligationAjustable obligation,
+    AjustementObligation ajustement,
+  ) async {
+    final id = await _ajustements.insererAjustement(ajustement);
+    await _libererExcedent(obligation, ajustement.montant.value);
+    return id;
+  }
+
+  Future<void> _libererExcedent(
+    ObligationAjustable obligation,
+    int montantAjuste,
+  ) async {
+    final nouveauDuNet = obligation.duNet - montantAjuste;
+    final excedent = obligation.montantPaye - nouveauDuNet;
+    var nouveauPaye = obligation.montantPaye;
+    if (excedent > 0) {
+      final plan = planifierLiberation(
+        lettres: await _ajustements.lettresValidesDeObligation(obligation.id),
+        aLiberer: excedent,
+      );
+      if (plan.aAnnuler.isNotEmpty) {
+        await _ajustements.annulerLettres([
+          for (final l in plan.aAnnuler) l.id,
+        ]);
+        final recree = plan.recree;
+        if (recree != null) {
+          await _ajustements.insererLettre(
+            versementId: recree.versementId,
+            obligationId: obligation.id,
+            montant: recree.montant,
+            seqFifo: recree.seqFifo,
+            date: recree.date,
+          );
+        }
+      }
+      nouveauPaye = obligation.montantPaye - plan.excedent;
+    }
+    await _ajustements.majObligation(
+      obligationId: obligation.id,
+      montantPaye: nouveauPaye,
+      statut: _statutApresAjustement(nouveauDuNet, nouveauPaye),
+    );
+  }
+
+  StatutObligation _statutApresAjustement(int duNet, int paye) {
+    if (duNet <= 0) return StatutObligation.annulee;
+    if (paye <= 0) return StatutObligation.enAttente;
+    return paye >= duNet ? StatutObligation.solde : StatutObligation.partiel;
+  }
+}

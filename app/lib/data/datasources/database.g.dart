@@ -3517,6 +3517,15 @@ class $DecaissementsTable extends Decaissements
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       ).withConverter<StatutEcriture>($DecaissementsTable.$converterstatut);
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _remplaceIdMeta = const VerificationMeta(
     'remplaceId',
   );
@@ -3541,6 +3550,7 @@ class $DecaissementsTable extends Decaissements
     date,
     traitePar,
     statut,
+    note,
     remplaceId,
   ];
   @override
@@ -3598,6 +3608,12 @@ class $DecaissementsTable extends Decaissements
     } else if (isInserting) {
       context.missing(_traiteParMeta);
     }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
     if (data.containsKey('remplace_id')) {
       context.handle(
         _remplaceIdMeta,
@@ -3649,6 +3665,10 @@ class $DecaissementsTable extends Decaissements
           data['${effectivePrefix}statut'],
         )!,
       ),
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      ),
       remplaceId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}remplace_id'],
@@ -3677,6 +3697,9 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
   final int traitePar;
   final StatutEcriture statut;
 
+  /// Note libre d'information (S18) — ne porte jamais de montant.
+  final String? note;
+
   /// C1 provisoire (a), idem Versement.
   final int? remplaceId;
   const DecaissementRow({
@@ -3688,6 +3711,7 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
     required this.date,
     required this.traitePar,
     required this.statut,
+    this.note,
     this.remplaceId,
   });
   @override
@@ -3709,6 +3733,9 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
         $DecaissementsTable.$converterstatut.toSql(statut),
       );
     }
+    if (!nullToAbsent || note != null) {
+      map['note'] = Variable<String>(note);
+    }
     if (!nullToAbsent || remplaceId != null) {
       map['remplace_id'] = Variable<int>(remplaceId);
     }
@@ -3725,6 +3752,7 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
       date: Value(date),
       traitePar: Value(traitePar),
       statut: Value(statut),
+      note: note == null && nullToAbsent ? const Value.absent() : Value(note),
       remplaceId: remplaceId == null && nullToAbsent
           ? const Value.absent()
           : Value(remplaceId),
@@ -3745,6 +3773,7 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
       date: serializer.fromJson<DateTime>(json['date']),
       traitePar: serializer.fromJson<int>(json['traitePar']),
       statut: serializer.fromJson<StatutEcriture>(json['statut']),
+      note: serializer.fromJson<String?>(json['note']),
       remplaceId: serializer.fromJson<int?>(json['remplaceId']),
     );
   }
@@ -3760,6 +3789,7 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
       'date': serializer.toJson<DateTime>(date),
       'traitePar': serializer.toJson<int>(traitePar),
       'statut': serializer.toJson<StatutEcriture>(statut),
+      'note': serializer.toJson<String?>(note),
       'remplaceId': serializer.toJson<int?>(remplaceId),
     };
   }
@@ -3773,6 +3803,7 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
     DateTime? date,
     int? traitePar,
     StatutEcriture? statut,
+    Value<String?> note = const Value.absent(),
     Value<int?> remplaceId = const Value.absent(),
   }) => DecaissementRow(
     id: id ?? this.id,
@@ -3783,6 +3814,7 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
     date: date ?? this.date,
     traitePar: traitePar ?? this.traitePar,
     statut: statut ?? this.statut,
+    note: note.present ? note.value : this.note,
     remplaceId: remplaceId.present ? remplaceId.value : this.remplaceId,
   );
   DecaissementRow copyWithCompanion(DecaissementsCompanion data) {
@@ -3795,6 +3827,7 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
       date: data.date.present ? data.date.value : this.date,
       traitePar: data.traitePar.present ? data.traitePar.value : this.traitePar,
       statut: data.statut.present ? data.statut.value : this.statut,
+      note: data.note.present ? data.note.value : this.note,
       remplaceId: data.remplaceId.present
           ? data.remplaceId.value
           : this.remplaceId,
@@ -3812,6 +3845,7 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
           ..write('date: $date, ')
           ..write('traitePar: $traitePar, ')
           ..write('statut: $statut, ')
+          ..write('note: $note, ')
           ..write('remplaceId: $remplaceId')
           ..write(')'))
         .toString();
@@ -3827,6 +3861,7 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
     date,
     traitePar,
     statut,
+    note,
     remplaceId,
   );
   @override
@@ -3841,6 +3876,7 @@ class DecaissementRow extends DataClass implements Insertable<DecaissementRow> {
           other.date == this.date &&
           other.traitePar == this.traitePar &&
           other.statut == this.statut &&
+          other.note == this.note &&
           other.remplaceId == this.remplaceId);
 }
 
@@ -3853,6 +3889,7 @@ class DecaissementsCompanion extends UpdateCompanion<DecaissementRow> {
   final Value<DateTime> date;
   final Value<int> traitePar;
   final Value<StatutEcriture> statut;
+  final Value<String?> note;
   final Value<int?> remplaceId;
   const DecaissementsCompanion({
     this.id = const Value.absent(),
@@ -3863,6 +3900,7 @@ class DecaissementsCompanion extends UpdateCompanion<DecaissementRow> {
     this.date = const Value.absent(),
     this.traitePar = const Value.absent(),
     this.statut = const Value.absent(),
+    this.note = const Value.absent(),
     this.remplaceId = const Value.absent(),
   });
   DecaissementsCompanion.insert({
@@ -3874,6 +3912,7 @@ class DecaissementsCompanion extends UpdateCompanion<DecaissementRow> {
     required DateTime date,
     required int traitePar,
     required StatutEcriture statut,
+    this.note = const Value.absent(),
     this.remplaceId = const Value.absent(),
   }) : sessionId = Value(sessionId),
        familleId = Value(familleId),
@@ -3891,6 +3930,7 @@ class DecaissementsCompanion extends UpdateCompanion<DecaissementRow> {
     Expression<DateTime>? date,
     Expression<int>? traitePar,
     Expression<String>? statut,
+    Expression<String>? note,
     Expression<int>? remplaceId,
   }) {
     return RawValuesInsertable({
@@ -3902,6 +3942,7 @@ class DecaissementsCompanion extends UpdateCompanion<DecaissementRow> {
       if (date != null) 'date': date,
       if (traitePar != null) 'traite_par': traitePar,
       if (statut != null) 'statut': statut,
+      if (note != null) 'note': note,
       if (remplaceId != null) 'remplace_id': remplaceId,
     });
   }
@@ -3915,6 +3956,7 @@ class DecaissementsCompanion extends UpdateCompanion<DecaissementRow> {
     Value<DateTime>? date,
     Value<int>? traitePar,
     Value<StatutEcriture>? statut,
+    Value<String?>? note,
     Value<int?>? remplaceId,
   }) {
     return DecaissementsCompanion(
@@ -3926,6 +3968,7 @@ class DecaissementsCompanion extends UpdateCompanion<DecaissementRow> {
       date: date ?? this.date,
       traitePar: traitePar ?? this.traitePar,
       statut: statut ?? this.statut,
+      note: note ?? this.note,
       remplaceId: remplaceId ?? this.remplaceId,
     );
   }
@@ -3961,6 +4004,9 @@ class DecaissementsCompanion extends UpdateCompanion<DecaissementRow> {
         $DecaissementsTable.$converterstatut.toSql(statut.value),
       );
     }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
     if (remplaceId.present) {
       map['remplace_id'] = Variable<int>(remplaceId.value);
     }
@@ -3978,6 +4024,7 @@ class DecaissementsCompanion extends UpdateCompanion<DecaissementRow> {
           ..write('date: $date, ')
           ..write('traitePar: $traitePar, ')
           ..write('statut: $statut, ')
+          ..write('note: $note, ')
           ..write('remplaceId: $remplaceId')
           ..write(')'))
         .toString();
@@ -10933,6 +10980,7 @@ typedef $$DecaissementsTableCreateCompanionBuilder =
       required DateTime date,
       required int traitePar,
       required StatutEcriture statut,
+      Value<String?> note,
       Value<int?> remplaceId,
     });
 typedef $$DecaissementsTableUpdateCompanionBuilder =
@@ -10945,6 +10993,7 @@ typedef $$DecaissementsTableUpdateCompanionBuilder =
       Value<DateTime> date,
       Value<int> traitePar,
       Value<StatutEcriture> statut,
+      Value<String?> note,
       Value<int?> remplaceId,
     });
 
@@ -11112,6 +11161,11 @@ class $$DecaissementsTableFilterComposer
     builder: (column) => ColumnWithTypeConverterFilters(column),
   );
 
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$SessionsTableFilterComposer get sessionId {
     final $$SessionsTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -11274,6 +11328,11 @@ class $$DecaissementsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SessionsTableOrderingComposer get sessionId {
     final $$SessionsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -11370,6 +11429,9 @@ class $$DecaissementsTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<StatutEcriture, String> get statut =>
       $composableBuilder(column: $table.statut, builder: (column) => column);
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
 
   $$SessionsTableAnnotationComposer get sessionId {
     final $$SessionsTableAnnotationComposer composer = $composerBuilder(
@@ -11536,6 +11598,7 @@ class $$DecaissementsTableTableManager
                 Value<DateTime> date = const Value.absent(),
                 Value<int> traitePar = const Value.absent(),
                 Value<StatutEcriture> statut = const Value.absent(),
+                Value<String?> note = const Value.absent(),
                 Value<int?> remplaceId = const Value.absent(),
               }) => DecaissementsCompanion(
                 id: id,
@@ -11546,6 +11609,7 @@ class $$DecaissementsTableTableManager
                 date: date,
                 traitePar: traitePar,
                 statut: statut,
+                note: note,
                 remplaceId: remplaceId,
               ),
           createCompanionCallback:
@@ -11558,6 +11622,7 @@ class $$DecaissementsTableTableManager
                 required DateTime date,
                 required int traitePar,
                 required StatutEcriture statut,
+                Value<String?> note = const Value.absent(),
                 Value<int?> remplaceId = const Value.absent(),
               }) => DecaissementsCompanion.insert(
                 id: id,
@@ -11568,6 +11633,7 @@ class $$DecaissementsTableTableManager
                 date: date,
                 traitePar: traitePar,
                 statut: statut,
+                note: note,
                 remplaceId: remplaceId,
               ),
           withReferenceMapper: (p0) => p0

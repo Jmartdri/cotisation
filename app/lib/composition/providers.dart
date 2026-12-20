@@ -1,13 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/datasources/database.dart';
+import '../data/repositories/ajustement_repository_impl.dart';
 import '../data/repositories/bareme_repository_impl.dart';
+import '../data/repositories/decaissement_repository_impl.dart';
 import '../data/repositories/encaissement_repository_impl.dart';
 import '../data/repositories/famille_repository_impl.dart';
 import '../data/repositories/obligation_repository_impl.dart';
 import '../data/repositories/session_repository_impl.dart';
 import '../domain/services/bareme_service.dart';
 import '../domain/services/famille_service.dart';
+import '../domain/services/financial/adjustment_service.dart';
+import '../domain/services/financial/contre_passation_service.dart';
+import '../domain/services/financial/decaissement_service.dart';
 import '../domain/services/financial/versement_service.dart';
 import '../domain/services/membership_service.dart';
 import '../domain/services/ouverture_mois_service.dart';
@@ -94,6 +99,42 @@ final encaissementRepositoryProvider = Provider(
 final versementServiceProvider = Provider(
   (ref) => VersementService(
     encaissements: ref.watch(encaissementRepositoryProvider),
+    horloge: ref.watch(horlogeProvider),
+  ),
+);
+
+/// Sorties de caisse (4.2) : décaissements plafonnés et contre-passation.
+final decaissementRepositoryProvider = Provider(
+  (ref) => DecaissementRepositoryImpl(ref.watch(databaseProvider)),
+);
+
+final decaissementServiceProvider = Provider(
+  (ref) => DecaissementService(
+    decaissements: ref.watch(decaissementRepositoryProvider),
+    caisse: ref.watch(encaissementRepositoryProvider),
+    sessions: ref.watch(sessionRepositoryProvider),
+    horloge: ref.watch(horlogeProvider),
+  ),
+);
+
+final contrePassationServiceProvider = Provider(
+  (ref) => ContrePassationService(
+    caisse: ref.watch(encaissementRepositoryProvider),
+    decaissements: ref.watch(decaissementRepositoryProvider),
+    versements: ref.watch(versementServiceProvider),
+  ),
+);
+
+/// Ajustements et remboursement de cotisation (4.3, D34/règle 26).
+final ajustementRepositoryProvider = Provider(
+  (ref) => AjustementRepositoryImpl(ref.watch(databaseProvider)),
+);
+
+final adjustmentServiceProvider = Provider(
+  (ref) => AdjustmentService(
+    ajustements: ref.watch(ajustementRepositoryProvider),
+    caisse: ref.watch(encaissementRepositoryProvider),
+    decaissements: ref.watch(decaissementRepositoryProvider),
     horloge: ref.watch(horlogeProvider),
   ),
 );

@@ -127,9 +127,12 @@ class ResultatLetrage {
 /// Déclencheurs a et b confondus : les versements valides **les plus anciens
 /// d'abord**, chacun passé en FIFO sur les cibles ouvertes (règle 18).
 /// [cibles] n'est pas modifié : le résultat porte l'état d'après.
+/// [plafond] (D29, tâche 4.2) : le total imputé ne peut dépasser le crédit
+/// net des remboursements — les versements les plus récents sont privés.
 ResultatLetrage lettrerFamille({
   required List<VersementFifo> versements,
   required List<CibleFifo> cibles,
+  Montant? plafond,
 }) {
   final ordonnees = [...versements]
     ..sort((a, b) {
@@ -138,15 +141,27 @@ ResultatLetrage lettrerFamille({
     });
   var etat = [...cibles];
   final lettres = <int, List<LettreFifo>>{};
+  var budget = plafond;
   for (final versement in ordonnees) {
     if (!versement.restant.isPositive) continue;
+    if (budget != null && !budget.isPositive) continue;
+    final disponible = budget == null || versement.restant < budget
+        ? versement.restant
+        : budget;
     final plan = planFifo(
       cibles: etat,
-      disponible: versement.restant,
+      disponible: disponible,
       seqDepart: versement.seqCourant + 1,
     );
     if (plan.lettres.isEmpty) continue;
     lettres[versement.versementId] = plan.lettres;
+    if (budget != null) {
+      final impute = plan.lettres.fold(
+        Montant.zero,
+        (somme, l) => somme + l.montant,
+      );
+      budget = budget - impute;
+    }
     etat = [
       for (final c in etat)
         plan.lettres

@@ -106,9 +106,14 @@ class VersementService {
   }
 
   Future<void> _lettrer(int familleId, DateTime date) async {
+    // D29 (4.2) : le total imputable est plafonné au crédit disponible,
+    // remboursements déduits — la vue `solde_famille` est le plafond exact.
+    final plafond = await _cash.soldeFamille(familleId);
+    if (plafond <= 0) return;
     final resultat = lettrerFamille(
       versements: await _cash.versementsImputables(familleId),
       cibles: await _cash.ciblesDeFamille(familleId),
+      plafond: Montant.derive(plafond),
     );
     if (resultat.lettresParVersement.isEmpty) return;
     await _cash.appliquerLettrage(

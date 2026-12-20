@@ -19,6 +19,7 @@ class Decaissement {
     required this.traitePar,
     required this.statut,
     this.remplaceId,
+    this.note,
   });
 
   factory Decaissement.payer({
@@ -29,6 +30,7 @@ class Decaissement {
     required DateTime date,
     required int traitePar,
     int? remplaceId,
+    String? note,
   }) {
     return Decaissement(
       id: null,
@@ -40,6 +42,7 @@ class Decaissement {
       traitePar: traitePar,
       statut: StatutEcriture.valide,
       remplaceId: remplaceId,
+      note: note,
     );
   }
 
@@ -54,6 +57,9 @@ class Decaissement {
 
   /// C1 provisoire (a) : décaissement annulé que celui-ci remplace.
   final int? remplaceId;
+
+  /// Note libre d'information (S18) — jamais un montant.
+  final String? note;
 
   bool get estValide => statut == StatutEcriture.valide;
 
@@ -74,6 +80,7 @@ class Decaissement {
       traitePar: traitePar,
       statut: StatutEcriture.annule,
       remplaceId: remplaceId,
+      note: note,
     );
   }
 }

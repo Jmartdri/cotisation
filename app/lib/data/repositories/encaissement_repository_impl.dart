@@ -5,6 +5,7 @@ import '../../domain/models/obligation_mensuelle.dart';
 import '../../domain/models/versement.dart';
 import '../../domain/repositories/encaissement_repository.dart';
 import '../../domain/services/financial/fifo_engine.dart';
+import '../../domain/values/motifs.dart';
 import '../../domain/values/montant.dart';
 import '../../domain/values/statuts.dart';
 import '../datasources/database.dart';
@@ -259,6 +260,110 @@ class EncaissementRepositoryImpl implements EncaissementRepository {
           ),
       ],
     );
+  }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) =>
+      _db.transaction(action);
+
+  @override
+  Future<Versement?> versementParId(int id) async {
+    final row = await (_db.select(
+      _db.versements,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (row == null) return null;
+    return Versement(
+      id: row.id,
+      familleId: row.familleId,
+      payeurPersonneId: row.payeurPersonneId,
+      montant: Montant.derive(row.montant),
+      date: row.date,
+      transactionRef: row.transactionRef,
+      encaissePar: row.encaissePar,
+      statut: row.statut,
+      remplaceId: row.remplaceId,
+    );
+  }
+
+  @override
+  Future<Versement> insererVersementSansLettrage(Versement versement) =>
+      _db.transaction(() async {
+        final id = await _db
+            .into(_db.versements)
+            .insert(
+              VersementsCompanion.insert(
+                familleId: versement.familleId,
+                payeurPersonneId: versement.payeurPersonneId,
+                montant: versement.montant.value,
+                date: versement.date,
+                transactionRef: Value(versement.transactionRef),
+                encaissePar: versement.encaissePar,
+                statut: versement.statut,
+                remplaceId: Value(versement.remplaceId),
+              ),
+            );
+        return Versement(
+          id: id,
+          familleId: versement.familleId,
+          payeurPersonneId: versement.payeurPersonneId,
+          montant: versement.montant,
+          date: versement.date,
+          transactionRef: versement.transactionRef,
+          encaissePar: versement.encaissePar,
+          statut: versement.statut,
+          remplaceId: versement.remplaceId,
+        );
+      });
+
+  @override
+  Future<void> annulerVersementEcriture(int versementId) =>
+      (_db.update(
+        _db.versements,
+      )..where((t) => t.id.equals(versementId))).write(
+        const VersementsCompanion(statut: Value(StatutEcriture.annule)),
+      );
+
+  @override
+  Future<int> totalVersementsValides(int familleId) => _somme(
+    '''
+    SELECT COALESCE(SUM(montant), 0) AS n FROM versements
+    WHERE famille_id = ? AND statut = ?
+    ''',
+    [Variable<int>(familleId), Variable<String>(_valide.name)],
+  );
+
+  @override
+  Future<int> lettresValidesDeVersement(int versementId) => _somme(
+    '''
+    SELECT COALESCE(SUM(im.montant), 0) AS n
+    FROM imputations im
+    JOIN versements ve ON ve.id = im.versement_id
+    WHERE im.versement_id = ? AND im.statut = ? AND ve.statut = ?
+    ''',
+    [
+      Variable<int>(versementId),
+      Variable<String>(StatutImputation.valide.name),
+      Variable<String>(_valide.name),
+    ],
+  );
+
+  @override
+  Future<int> totalRemboursements(int familleId) => _somme(
+    '''
+    SELECT COALESCE(SUM(montant), 0) AS n FROM decaissements
+    WHERE famille_id = ? AND statut = ? AND motif IN (?, ?)
+    ''',
+    [
+      Variable<int>(familleId),
+      Variable<String>(_valide.name),
+      Variable<String>(MotifDecaissement.rembourseCredit.name),
+      Variable<String>(MotifDecaissement.rembourseCotisation.name),
+    ],
+  );
+
+  Future<int> _somme(String sql, List<Variable> variables) async {
+    final row = await _db.customSelect(sql, variables: variables).getSingle();
+    return row.read<int>('n');
   }
 
   Future<void> _insererLettre(int versementId, LettreFifo l, DateTime date) =>

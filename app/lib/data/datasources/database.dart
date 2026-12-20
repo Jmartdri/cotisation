@@ -160,6 +160,9 @@ class Decaissements extends Table with _AutoInc {
   IntColumn get traitePar => integer()();
   TextColumn get statut => text().map(const StatutEcritureConverter())();
 
+  /// Note libre d'information (S18) — ne porte jamais de montant.
+  TextColumn get note => text().nullable()();
+
   /// C1 provisoire (a), idem Versement.
   IntColumn get remplaceId =>
       integer().nullable().references(Decaissements, #id)();
@@ -228,7 +231,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -249,6 +252,10 @@ class AppDatabase extends _$AppDatabase {
           'DROP TRIGGER IF EXISTS trg_baremes_pas_de_delete',
         );
         await _createDraftDeleteGuards();
+      }
+      if (from < 3) {
+        // v3 : note libre sur les sorties de caisse (S18, tâche 4.2).
+        await customStatement('ALTER TABLE decaissements ADD COLUMN note TEXT');
       }
     },
   );

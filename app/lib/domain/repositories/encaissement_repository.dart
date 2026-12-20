@@ -45,4 +45,27 @@ abstract interface class EncaissementRepository {
 
   /// Lettres d'une obligation, SEQ FIFO en tête — timeline du lettrage.
   Stream<List<Imputation>> watchImputations(int obligationId);
+
+  // --- Contre-passation et contrôles D29 (tâche 4.2) ---------------------
+
+  /// Regroupe les écritures liées d'une même commande en une transaction.
+  Future<T> transaction<T>(Future<T> Function() action);
+
+  Future<Versement?> versementParId(int id);
+
+  /// Écriture `Versement` insérée **sans lettres** : le rejeu FIFO suit
+  /// immédiatement (annulation-ressaisie, règle 31).
+  Future<Versement> insererVersementSansLettrage(Versement versement);
+
+  /// Contre-passation : statut `annule` seulement (D28).
+  Future<void> annulerVersementEcriture(int versementId);
+
+  /// Σ versements valides de la famille (formule du crédit, règle 20).
+  Future<int> totalVersementsValides(int familleId);
+
+  /// Σ imputations valides du versement (argent déjà lettré avec lui).
+  Future<int> lettresValidesDeVersement(int versementId);
+
+  /// Σ décaissements valides qui débitent le crédit (règle 24).
+  Future<int> totalRemboursements(int familleId);
 }
