@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../core/textes/app_texts.dart';
 import '../domain/values/motifs.dart';
 import 'app_shell.dart';
+import 'audit_page.dart';
 import 'decaissement_page.dart';
 import 'famille_obligations_page.dart';
 import 'ouvrir_mois_page.dart';
@@ -202,6 +203,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             _ecran(AppTexts.reglagesSauvegarde, const ReglagesPage()),
       ),
       GoRoute(path: '/plus/personnes', builder: (_, _) => const AnnuairePage()),
+      GoRoute(path: '/plus/audit', builder: (_, _) => const AuditPage()),
       // F1 — encaisser : plein écran, hors shell ; le reçu photographie
       // l'enregistrement (extra = RecuArgs, jamais une nouvelle lecture).
       GoRoute(

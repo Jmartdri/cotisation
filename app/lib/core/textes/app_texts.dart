@@ -228,6 +228,26 @@ abstract final class AppTexts {
 
   /// Auteur d'une ligne d'audit dont le compte utilisateur n'existe plus.
   static const String utilisateurSupprime = '(utilisateur supprimé)';
+
+  // --- S25 — Journal d'audit (6.3) -------------------------------------------
+
+  static const String auditFiltreObjet = 'Objet';
+  static const String auditFiltrePeriode = 'Période';
+  static const String auditFiltreFamille = 'Famille';
+  static const String auditTous = 'Tous';
+  static const String auditObjetFamille = 'Famille';
+  static const String auditObjetPersonne = 'Personne';
+  static const String auditObjetAutre = 'Autre';
+  static const String auditDetailTitre = 'Détail de la ligne';
+  static const String auditAvant = 'Avant';
+  static const String auditApres = 'Après';
+  static const String auditMotif = 'Motif';
+  static const String auditAuteur = 'Auteur';
+  static const String auditDate = 'Date';
+  static const String auditAucuneLigne = 'Aucune ligne avec ces filtres.';
+  static const String auditLectureSeule = 'Lecture seule — aucune action.';
+  static const String auditChoisirFamille = 'Choisir une famille';
+  static const String auditFamilleToutes = 'Toutes';
   static const String reglagesSauvegarde = 'Réglages et sauvegarde';
   static const String bientotDisponible = 'Bientôt disponible';
   static const String sessionDuJour = 'Session en cours';
