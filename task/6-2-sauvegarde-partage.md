@@ -34,4 +34,4 @@
 - [x] Export pendant des écritures (test concourant) : fichier restaurable, base d'origine intacte. *(sauvegarde_test.dart, « export à chaud ».)*
 - [x] Partage d'un reçu : aucun `INSERT`/`UPDATE` exécuté (test sur compteur de statements). *(partage_test.dart, compteur d'écritures.)*
 - [x] ConfirmSheet de restauration non contournable d'un tap (bouton annuler ≠ glisser). *(reglages_s26_test.dart : tap barrière sans effet, `REMPLACER` exigé, Annuler explicite.)*
-- [ ] Analyze 0 issue ; tests verts ; APK arm64 livré.
+- [x] Analyze 0 issue ; tests verts ; APK arm64 livré.

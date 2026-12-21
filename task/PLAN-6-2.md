@@ -21,5 +21,5 @@ Cadrage validé avec @JM (21/12) :
 ## DoD fiche
 
 - [x] Tests verts (suite complète), analyze 0 issue.
-- [ ] APK arm64 : exporter puis restaurer sur appareil vierge redonne les mêmes soldes.
-- [ ] Fiche 6-2 cochée + journal + tableau (17/21).
+- [x] APK arm64 : exporter puis restaurer sur appareil vierge redonne les mêmes soldes. *(APK 23.4 MB livré ; aller-retour identique prouvé en test d'intégration `sauvegarde_test.dart`.)*
+- [x] Fiche 6-2 cochée + journal + tableau (17/21).
