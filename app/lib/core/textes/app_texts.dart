@@ -425,6 +425,36 @@ abstract final class AppTexts {
   static const String securiteSousTitre =
       'Verrouillage par PIN — bientôt disponible';
   static const String blocTechnique = 'Technique';
+
+  // --- S27 — Verrouillage (6.3) ----------------------------------------------
+
+  static const String verrouTitre = 'Verrouillage';
+  static const String verrouSaisiePin = 'Saisissez votre PIN';
+  static const String verrouPosePin = 'Choisissez votre PIN';
+  static const String verrouConfirmerPin = 'Confirmez le PIN';
+  static const String verrouAidePose =
+      'Premier lancement : ce PIN de 4 à 6 chiffres ouvrira désormais '
+      'l’application. N’oubliez pas — sans lui, rien n’est récupérable.';
+  static const String verrouDeverrouiller = 'Déverrouiller';
+  static const String verrouConfirmerPose = 'Confirmer';
+  static const String verrouBiometrie = 'Biométrie';
+  static const String verrouBiometrieAide = 'Déverrouiller avec la biométrie';
+  static const String verrouBiometrieRaison = 'Déverrouiller Cotisation';
+  static const String verrouErreurBiometrie =
+      'Biométrie refusée : saisissez votre PIN.';
+  static const String verrouChangerPin = 'Changer le PIN';
+  static const String verrouAncienPin = 'Ancien PIN';
+  static const String verrouNouveauPin = 'Nouveau PIN';
+  static const String verrouConfirmationDifferente =
+      'Les deux PIN ne correspondent pas.';
+  static const String verrouPinIdentique =
+      'Le nouveau PIN doit être différent de l’ancien.';
+  static const String verrouPinChange = 'PIN modifié.';
+  static const String verrouDelai = 'Délai de verrouillage';
+  static const String verrouDelaiImmediat = 'Immédiat';
+  static const String verrouDelaiUneMinute = '1 minute';
+  static const String verrouDelaiCinqMinutes = '5 minutes';
+  static const String verrouDelaiJamais = 'Jamais';
   static const String versionApplication = 'Version de l’application';
   static const String dernierRattrapage = 'Dernier rattrapage d’ouverture';
   static const String aucunRattrapage = 'Aucun mois ouvert pour le moment';
