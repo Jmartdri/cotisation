@@ -160,11 +160,13 @@ void main() {
       ),
       findsOneWidget,
     );
-    // Le sous-titre porte tout : date, heure, auteur, en une seule Text.
+    // Le sous-titre affiche le libellé FR (« Famille »), jamais la valeur
+    // brute de la base : l'étiquette du chip de filtre porte le même mot, la
+    // tuile se compte par sa clé.
     expect(
       find.descendant(
         of: find.byKey(const Key('ligne-audit-1')),
-        matching: find.textContaining('14:30 · Alice'),
+        matching: find.textContaining('Famille · '),
       ),
       findsOneWidget,
     );
@@ -207,6 +209,43 @@ void main() {
       expect(find.byKey(const Key('ligne-audit-3')), findsNothing);
     },
   );
+
+  testWidgets('période Session : bornes incluses aux minuits, pas de '
+      'débordement', (tester) async {
+    // Session 01/01 → 31/12/2026 (jour civil inclus).
+    await session();
+    final alice = await utilisateur('Alice');
+    await tracer(
+      objet: 'Famille',
+      objetId: 1,
+      auteur: alice,
+      date: DateTime(2026, 1, 1),
+    );
+    await tracer(
+      objet: 'Famille',
+      objetId: 2,
+      auteur: alice,
+      date: DateTime(2026, 12, 31, 23, 59, 59),
+    );
+    await tracer(
+      objet: 'Famille',
+      objetId: 3,
+      auteur: alice,
+      date: DateTime(2027, 1, 1),
+    );
+    await boot(tester);
+    expect(find.byKey(const Key('ligne-audit-3')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('filtre-periode-session')));
+    await tester.pumpAndSettle();
+
+    // La borne est le dernier jour civil à la seconde près : le premier
+    // minuit de la session et la dernière seconde du 31/12 restent, le
+    // minuit du 01/01/2027 (lendemain de la fin) tombe.
+    expect(find.byKey(const Key('ligne-audit-1')), findsOneWidget);
+    expect(find.byKey(const Key('ligne-audit-2')), findsOneWidget);
+    expect(find.byKey(const Key('ligne-audit-3')), findsNothing);
+  });
 
   testWidgets('filtre famille : les personnes du passé de la famille restent', (
     tester,
@@ -291,11 +330,39 @@ void main() {
     expect(find.text('Correction d’orthographe'), findsOneWidget);
     expect(find.text('Alice'), findsOneWidget);
 
-    // Lecture seule stricte : aucune action d'écriture dans la feuille.
-    for (final bouton in tester.widgetList<ButtonStyleButton>(
-      find.byType(ButtonStyleButton),
-    )) {
-      expect(bouton.onPressed, isNull, reason: 'la feuille ne déclenche rien');
+    // Lecture seule stricte, vérifiée DANS la feuille. Les finder Flutter
+    // s'arrêtent aux frontières de route : `find.descendant` global ne voit
+    // pas le contenu d'une route modale. On parcourt les éléments du
+    // BottomSheet (le sous-arbre de la feuille) — les chips de la page ne
+    // peuvent pas y figurer, ils sont sous la barrière.
+    expect(find.byType(BottomSheet), findsOneWidget);
+    final elementsFeuille = <Element>[];
+    void voir(Element e) {
+      elementsFeuille.add(e);
+      e.visitChildren(voir);
+    }
+
+    voir(tester.element(find.byType(BottomSheet)));
+    final boutons = [
+      for (final e in elementsFeuille)
+        if (e.widget case final ButtonStyleButton b) b,
+    ];
+    expect(
+      boutons.any((b) => b.key == const Key('bouton-fermer-detail')),
+      isTrue,
+      reason: 'la feuille doit être vue par le test',
+    );
+    final actifs = boutons.where((b) => b.onPressed != null).toList();
+    expect(actifs, hasLength(1));
+    expect(
+      actifs.single.key,
+      const Key('bouton-fermer-detail'),
+      reason: 'la feuille ne déclenche rien d’autre que Fermer',
+    );
+    for (final e in elementsFeuille) {
+      if (e.widget case final ListTile tuile) {
+        expect(tuile.onTap, isNull);
+      }
     }
 
     await tester.tap(find.text(AppTexts.fermer));

@@ -141,10 +141,11 @@ class AuditPage extends ConsumerWidget {
   }
 
   /// Famille en bottom sheet (comme S13) : la liste est longue, un dropdown
-  /// sous le clavier des chips ne serait pas atteignable.
+  /// sous le clavier des chips ne serait pas atteignable. Chaque tuile
+  /// applique le filtre puis ferme la feuille — pas de futur à attendre
+  /// (piège fake-async).
   void _choisirFamille(BuildContext context, WidgetRef ref) {
-    // Le pop de la feuille porte la famille choisie (null = « Toutes »).
-    showModalBottomSheet<int?>(
+    showModalBottomSheet<void>(
       context: context,
       builder: (_) => const _FeuilleFamille(),
     );
@@ -156,8 +157,9 @@ class AuditPage extends ConsumerWidget {
     key: Key('ligne-audit-${l.id}'),
     contentPadding: EdgeInsets.zero,
     title: Text(l.resume()),
+    // Libellé FR de l'objet, jamais la valeur brute de la base.
     subtitle: Text(
-      '${l.objet} · ${AppFormats.date(l.date)} '
+      '${_libelleObjet(objetAuditDepuis(l.objet))} · ${AppFormats.date(l.date)} '
       '${_heureDe(l.date)} · ${l.auteurNom}',
     ),
     onTap: () => _feuilleDetail(context, l),
@@ -263,6 +265,7 @@ class _FeuilleDetail extends StatelessWidget {
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
+                key: const Key('bouton-fermer-detail'),
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text(AppTexts.fermer),
               ),

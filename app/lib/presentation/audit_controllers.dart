@@ -19,16 +19,6 @@ class FiltreAudit {
   final ObjetAudit? objet;
   final PeriodeAudit periode;
   final int? familleId;
-
-  FiltreAudit copieAvec({
-    ObjetAudit? objet,
-    PeriodeAudit? periode,
-    int? familleId,
-  }) => FiltreAudit(
-    objet: objet ?? this.objet,
-    periode: periode ?? this.periode,
-    familleId: familleId ?? this.familleId,
-  );
 }
 
 class FiltreAuditNotifier extends Notifier<FiltreAudit> {
@@ -60,26 +50,38 @@ final filtreAuditProvider = NotifierProvider<FiltreAuditNotifier, FiltreAudit>(
   FiltreAuditNotifier.new,
 );
 
-/// Bornes de la période du filtre (null = non filtré). Née ici plutôt que
-/// recopiée depuis caisse_controllers : la version caisse ignore les lignes
-/// datées exactement à minuit (la période « Session » commence à minuit).
+/// Bornes de la période du filtre (null = non filtré), en horodatages : le
+/// port filtre en base par `>= debut AND <= fin` sur des horodatages, alors
+/// que la caisse (bornesPeriodeProvider) tronque la ligne au jour civil
+/// avant de comparer — deux lectures différentes, les bornes vivent ici.
+/// La fin est le dernier microseconde du jour civil : `<=` rendrait minuit
+/// du lendemain inclus sinon (les écrans écrivent à minuit dateOnly).
 final bornesAuditProvider = Provider<(DateTime, DateTime)?>((ref) {
   switch (ref.watch(filtreAuditProvider).periode) {
     case PeriodeAudit.toutes:
       return null;
     case PeriodeAudit.ceMois:
       final a = ref.watch(horlogeProvider)();
-      return (DateTime(a.year, a.month), DateTime(a.year, a.month + 1));
+      return (
+        DateTime(a.year, a.month),
+        DateTime(a.year, a.month + 1).subtract(_micro),
+      );
     case PeriodeAudit.session:
       final s = ref.watch(sessionCouranteProvider);
       if (s == null) return null;
-      // `dateFin` est un jour civil inclus ; `>=` en base couvre minuit.
+      // `dateFin` est un jour civil inclus.
       return (
         DateTime(s.dateDebut.year, s.dateDebut.month, s.dateDebut.day),
-        DateTime(s.dateFin.year, s.dateFin.month, s.dateFin.day + 1),
+        DateTime(
+          s.dateFin.year,
+          s.dateFin.month,
+          s.dateFin.day + 1,
+        ).subtract(_micro),
       );
   }
 });
+
+final _micro = Duration(microseconds: 1);
 
 /// Lignes affichées : le filtre réduit le `watch` côté base (jamais un
 /// filtre en mémoire sur un flux complet).
