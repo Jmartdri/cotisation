@@ -3,6 +3,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Clé de la préférence de thème (S26 → `MaterialApp.router`).
 const String cleThemeMode = 'theme_mode';
 
+/// Clé du délai de verrouillage (6.3 → S26), codé par
+/// `domain/verrou/verrouillage.dart`.
+const String cleDelaiVerrou = 'delai_verrou';
+
 /// Préférence locale de l'opérateur (O1 provisoire — 5.2 branche
 /// l'identité réelle). Une préférence perdue n'est jamais une donnée métier.
 abstract final class PreferencesStore {
