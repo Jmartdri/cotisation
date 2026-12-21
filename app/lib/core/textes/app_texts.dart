@@ -362,6 +362,50 @@ abstract final class AppTexts {
       'Correction du versement du $date ($montant)';
   static const String correctionEnregistree =
       'Versement corrigé : ancien annulé, nouveau enregistré.';
+
+  // --- S26 — Réglages et sauvegarde (A25) -----------------------------------
+
+  static const String operateurTitre = 'Opérateur';
+  static const String roleGestionnaire = 'Gestionnaire';
+  static const String roleOperateur = 'Opérateur';
+  static const String connectePrefixe = 'Connecté :';
+  static const String aucunConnecte = 'Aucun utilisateur connecté';
+  static const String sauvegardeTitre = 'Sauvegarde';
+  static const String exporterMaintenant = 'Exporter maintenant';
+  static const String aucuneSauvegardeConnue =
+      'Aucune sauvegarde connue — exportez aujourd’hui';
+  static String sauvegardeIlYA(int jours) => 'Sauvegarde il y a $jours j';
+  static const String rappelSauvegardeAncienne =
+      'Plus d’une semaine sans sauvegarde : exportez à nouveau.';
+  static const String restaurerSauvegarde = 'Restaurer une sauvegarde';
+  static const String restaurerConfirmerTitre =
+      'Remplace toutes les données actuelles';
+  static const String restaurerConfirmerAvertissement =
+      'Tout ce qui est sur ce téléphone sera remplacé par le fichier choisi. '
+      'Cette opération n’est pas une écriture comptable : elle précède '
+      'l’historique.';
+  static const String restaurerConfirmerSaisie =
+      'Tapez REMPLACER pour confirmer';
+  static const String restaurerConfirmerBouton = 'Remplacer toutes les données';
+  static const String restaurationTerminee =
+      'Sauvegarde restaurée. Redémarrez l’application.';
+  static const String restaurationImpossible =
+      'Restauration impossible : choisissez un fichier .db exporté depuis '
+      'l’app.';
+  static const String exportFait = 'Sauvegarde exportée :';
+  static const String partageTitre = 'Partager';
+  static const String affichageTitre = 'Affichage';
+  static const String themeSysteme = 'Système';
+  static const String themeClair = 'Clair';
+  static const String themeSombre = 'Sombre';
+  static const String securiteTitre = 'Sécurité';
+  static const String securiteSousTitre =
+      'Verrouillage par PIN — bientôt disponible';
+  static const String blocTechnique = 'Technique';
+  static const String versionApplication = 'Version de l’application';
+  static const String dernierRattrapage = 'Dernier rattrapage d’ouverture';
+  static const String aucunRattrapage = 'Aucun mois ouvert pour le moment';
+  static String rattrapageDu(String date) => 'Mois ouverts le $date';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

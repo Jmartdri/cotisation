@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'data/datasources/session_stockage.dart';
 import 'presentation/preferences_store.dart';
 import 'presentation/routes.dart';
+import 'presentation/theme_controllers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,10 +21,16 @@ class CotisationApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = switch (ref.watch(controleurThemeProvider)) {
+      themeClair => ThemeMode.light,
+      themeSombre => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
     return MaterialApp.router(
       title: 'Cotisation Familiale',
       theme: AppTheme.de(Brightness.light),
       darkTheme: AppTheme.de(Brightness.dark),
+      themeMode: themeMode,
       routerConfig: ref.watch(goRouterProvider),
       debugShowCheckedModeBanner: false,
     );

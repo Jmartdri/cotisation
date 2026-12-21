@@ -1,6 +1,9 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Préférence locale de l'opérateur (O1 provisoire — 5.2 branchera
+/// Clé de la préférence de thème (S26 → `MaterialApp.router`).
+const String cleThemeMode = 'theme_mode';
+
+/// Préférence locale de l'opérateur (O1 provisoire — 5.2 branche
 /// l'identité réelle). Une préférence perdue n'est jamais une donnée métier.
 abstract final class PreferencesStore {
   static SharedPreferences? _prefs;
@@ -18,6 +21,18 @@ abstract final class PreferencesStore {
       await prefs.remove(cle);
     } else {
       await prefs.setInt(cle, valeur);
+    }
+  }
+
+  static String? lireString(String cle) => _prefs?.getString(cle);
+
+  static Future<void> ecrireString(String cle, String? valeur) async {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    if (valeur == null) {
+      await prefs.remove(cle);
+    } else {
+      await prefs.setString(cle, valeur);
     }
   }
 }

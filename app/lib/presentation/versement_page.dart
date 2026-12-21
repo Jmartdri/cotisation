@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../composition/providers.dart';
+import '../data/datasources/partage.dart';
 import 'auth_controller.dart';
 import '../core/format/app_formats.dart';
 import '../core/textes/app_texts.dart';
@@ -15,6 +16,8 @@ import '../core/widgets/section_card.dart';
 import '../domain/errors.dart';
 import '../domain/models/versement.dart';
 import '../domain/values/montant.dart';
+import 'reglages_controllers.dart'
+    show partagerFichierProvider, repertoireFichiersProvider;
 import 'ecriture_detail_sheet.dart'
     show commandeEnAttenteProvider, showRefusSoldeNegatifSheet;
 import 'familles_controllers.dart' show membresAvecNomProvider;
@@ -735,6 +738,41 @@ class RecuPage extends ConsumerWidget {
               ).toString(),
             ),
             child: const Text(AppTexts.nouveauVersementMemeFamille),
+          ),
+          const SizedBox(height: AppSpacing.s),
+          OutlinedButton.icon(
+            key: const Key('recu-partager'),
+            icon: const Icon(Icons.share_outlined),
+            label: const Text(AppTexts.partageTitre),
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final partager = ref.read(partagerFichierProvider);
+              try {
+                final repertoire = await ref.read(repertoireFichiersProvider);
+                final fichier = await Partage.formulerRecuDans(
+                  repertoire,
+                  numero: args.numero,
+                  familleNom: args.familleNom,
+                  payeurNom: args.payeurNom,
+                  montant: args.montant,
+                  date: args.date,
+                  reference: args.reference,
+                  ventilation: [
+                    for (final l in args.ventilation)
+                      (AppFormats.mois(l.moisDebut), l.montant),
+                  ],
+                  credit: args.credit,
+                );
+                await partager(
+                  fichier,
+                  '${AppTexts.recu} ${AppTexts.recuNumero(args.numero)}',
+                );
+              } catch (e) {
+                messenger.showSnackBar(
+                  SnackBar(content: Text(messageErreur(e))),
+                );
+              }
+            },
           ),
           const SizedBox(height: AppSpacing.s),
           OutlinedButton(

@@ -26,10 +26,9 @@ const _entrees = [
     bientot: true,
   ),
   _Entree(
-    '',
+    '/plus/reglages',
     Icons.settings_outlined,
     AppTexts.reglagesSauvegarde,
-    bientot: true,
   ),
 ];
 

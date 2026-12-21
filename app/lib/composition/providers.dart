@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/datasources/database.dart';
+import '../data/datasources/sauvegarde.dart';
 import '../data/datasources/session_stockage.dart';
 import '../data/repositories/ajustement_repository_impl.dart';
 import '../data/repositories/auth_repository_impl.dart';
@@ -13,6 +14,7 @@ import '../data/repositories/famille_repository_impl.dart';
 import '../data/repositories/obligation_repository_impl.dart';
 import '../data/repositories/session_repository_impl.dart';
 import '../domain/models/utilisateur.dart';
+import '../domain/repositories/savegarde.dart';
 import '../domain/services/auth/authorisateur.dart';
 import '../domain/services/auth/pin_hasher.dart';
 import '../domain/services/bareme_service.dart';
@@ -27,6 +29,16 @@ import '../domain/services/reconduction_service.dart';
 import '../domain/services/session_service.dart';
 import '../presentation/auth_controller.dart';
 import '../domain/values/horloge.dart';
+
+/// Sauvegarde (A25) : le port est posé sur la base courante. Écrasé en test
+/// par un spy — l'UI ne parle jamais à Drift directement ici. Le premier
+/// appel charge l'horodatage en mémoire : les lectures qui suivent sont
+/// immédiates (jamais de flux pendu sur un plugin).
+final savegardeProvider = Provider<Savegarde>((ref) {
+  final sauvegarde = SavegardeDrift(ref.watch(databaseProvider));
+  unawaited(sauvegarde.derniereExport());
+  return sauvegarde;
+});
 
 /// Base SQLite applicative — singleton racine, fermée avec l'app.
 final databaseProvider = Provider<AppDatabase>((ref) {

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,26 +19,74 @@ import 'pages/famille_form_page.dart';
 import 'pages/familles_page.dart';
 import 'pages/plus_page.dart';
 import 'pages/reconduction_page.dart';
+import 'reglages_page.dart';
 import 'pages/session_form_page.dart';
 import 'pages/sessions_list_page.dart';
 import 'versement_page.dart';
+
+/// La pile de navigation est un plugin, pas un provider : le shell, les
+/// écrans et les callbacks hors contexte (feuille modale, reprise après
+/// erreur) passent par ce relais.
+final navigateurProvider = Provider<Navigateur>((_) => Navigateur('/accueil'));
+
+/// Relais de navigation hors contexte : empile hors du shell (push, écran
+/// plein avec retour), bascule une racine du shell (go) ou remonte (pop).
+class Navigateur {
+  Navigateur(String depart) : _location = ValueNotifier(depart);
+
+  final ValueNotifier<String> _location;
+  GoRouter? _router;
+
+  /// Lu par `GoRouter` : la localisation courante, changeable hors contexte.
+  ValueListenable<String> get location => _location;
+
+  void attacher(GoRouter router) => _router = router;
+
+  void pousser(String route) {
+    _location.value = route;
+    _router?.push(route);
+  }
+
+  void aller(String racine) {
+    // `go` remet la pile à plat : le chemin courant redevient la racine.
+    _location.value = racine;
+    _router?.go(racine);
+  }
+
+  void remonter() => _router?.pop();
+
+  /// Position courante : tenue par `aller`, `pousser` et le `redirect` du
+  /// routeur (tout chemin résolu y passe, `push` compris). La restauration
+  /// s'en sert pour repartir à plat sur l'accueil.
+  String get cheminCourant => _location.value;
+
+  void signaler(String chemin) {
+    if (_location.value != chemin) _location.value = chemin;
+  }
+}
 
 /// Routes de l'app (README_UI §2). Coque à 4 branches à état conservé
 /// (`StatefulShellRoute.indexedStack`) : Accueil · Familles · Caisse · Plus.
 /// Tout le reste (formulaires, fiches, sous-écrans de Plus) est poussé hors
 /// du shell, avec son propre Scaffold + AppBar de retour.
-final goRouterProvider = Provider<GoRouter>(
-  (_) => GoRouter(
+final goRouterProvider = Provider<GoRouter>((ref) {
+  final navigateur = ref.watch(navigateurProvider);
+  final router = GoRouter(
     initialLocation: '/accueil',
     // Les chemins d'avant la coque N1 restent valides (historique, tests).
-    redirect: (_, state) => switch (state.uri.path) {
-      '/sessions' => '/plus/sessions',
-      '/mois' => '/accueil',
-      '/bareme' => '/plus/bareme',
-      '/echeancier' => '/plus/echeancier',
-      '/reconduction' => '/plus/reconduction',
-      '/annuaire' => '/plus/personnes',
-      _ => null,
+    // `redirect` voit chaque chemin résolu : le relais y tient sa position
+    // courante (les `push` aussi passent par ici).
+    redirect: (_, state) {
+      navigateur.signaler(state.uri.path);
+      return switch (state.uri.path) {
+        '/sessions' => '/plus/sessions',
+        '/mois' => '/accueil',
+        '/bareme' => '/plus/bareme',
+        '/echeancier' => '/plus/echeancier',
+        '/reconduction' => '/plus/reconduction',
+        '/annuaire' => '/plus/personnes',
+        _ => null,
+      };
     },
     routes: [
       StatefulShellRoute.indexedStack(
@@ -147,6 +196,11 @@ final goRouterProvider = Provider<GoRouter>(
         builder: (_, _) =>
             _ecran(AppTexts.reconnaissance, const ReconductionPage()),
       ),
+      GoRoute(
+        path: '/plus/reglages',
+        builder: (_, _) =>
+            _ecran(AppTexts.reglagesSauvegarde, const ReglagesPage()),
+      ),
       GoRoute(path: '/plus/personnes', builder: (_, _) => const AnnuairePage()),
       // F1 — encaisser : plein écran, hors shell ; le reçu photographie
       // l'enregistrement (extra = RecuArgs, jamais une nouvelle lecture).
@@ -212,8 +266,10 @@ final goRouterProvider = Provider<GoRouter>(
         ),
       ),
     ],
-  ),
-);
+  );
+  navigateur.attacher(router);
+  return router;
+});
 
 /// Patron des écrans poussés hors shell : Scaffold + AppBar avec retour.
 Widget _ecran(String titre, Widget contenu) => Scaffold(
