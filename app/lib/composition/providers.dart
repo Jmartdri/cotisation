@@ -11,6 +11,7 @@ import '../data/repositories/bareme_repository_impl.dart';
 import '../data/repositories/decaissement_repository_impl.dart';
 import '../data/repositories/encaissement_repository_impl.dart';
 import '../data/repositories/famille_repository_impl.dart';
+import '../data/repositories/journal_audit_repository_impl.dart';
 import '../data/repositories/obligation_repository_impl.dart';
 import '../data/repositories/session_repository_impl.dart';
 import '../domain/models/utilisateur.dart';
@@ -116,6 +117,11 @@ final familleRepositoryProvider = Provider(
 
 final obligationRepositoryProvider = Provider(
   (ref) => ObligationRepositoryImpl(ref.watch(databaseProvider)),
+);
+
+/// Lecture du journal d'audit (6.3).
+final journalAuditRepositoryProvider = Provider(
+  (ref) => JournalAuditRepositoryImpl(ref.watch(databaseProvider)),
 );
 
 final sessionServiceProvider = Provider(

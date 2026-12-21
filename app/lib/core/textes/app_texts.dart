@@ -225,6 +225,9 @@ abstract final class AppTexts {
   static const String sessionsEtTarif = 'Sessions et tarif';
   static const String personnes = 'Personnes';
   static const String journalAudit = "Journal d'audit";
+
+  /// Auteur d'une ligne d'audit dont le compte utilisateur n'existe plus.
+  static const String utilisateurSupprime = '(utilisateur supprimé)';
   static const String reglagesSauvegarde = 'Réglages et sauvegarde';
   static const String bientotDisponible = 'Bientôt disponible';
   static const String sessionDuJour = 'Session en cours';
