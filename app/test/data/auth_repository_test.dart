@@ -135,6 +135,59 @@ void main() {
     },
   );
 
+  test('deverrouiller apres verrou : session toujours en stockage → meme '
+      'utilisateur (verrou ≠ logout)', () async {
+    final odile = await operatrice();
+    await auth.login(Pin.saisi('2468'));
+    // Le verrou n'appelle jamais logout : l'id de session reste posé…
+    expect(await stockage.lire(), odile.id);
+    // …et deverrouiller relit exactement ce même id, sans rien écrire.
+    final idAvant = await stockage.lire();
+    expect((await auth.deverrouiller()).id, odile.id);
+    expect(await stockage.lire(), idAvant);
+  });
+
+  test(
+    'deverrouiller sans session (vrai logout) : erreur typée, pas de session '
+    'fantôme',
+    () async {
+      await operatrice();
+      await auth.login(Pin.saisi('2468'));
+      await auth.logout();
+      await expectLater(
+        auth.deverrouiller(),
+        throwsA(isA<PinIncorrectError>()),
+      );
+      expect(await auth.currentUser(), isNull);
+      expect(await stockage.lire(), isNull);
+    },
+  );
+
+  test(
+    'deverrouiller n’écrit aucun nouveau secret, le hash est intact',
+    () async {
+      final odile = await operatrice(pin: '1357');
+      await auth.login(Pin.saisi('1357'));
+      Future<String> stockAvant() async {
+        final row = await (db.select(
+          db.utilisateurs,
+        )..where((t) => t.id.equals(odile.id!))).getSingle();
+        return row.pinStock!;
+      }
+
+      final avant = await stockAvant();
+
+      expect((await auth.deverrouiller()).id, odile.id);
+
+      // Même enveloppe PBKDF2 qu'avant : deverrouiller ne régénère rien.
+      expect(await stockAvant(), avant);
+      final brut = (await db.customSelect('SELECT * FROM utilisateurs').get())
+          .map((r) => r.data.toString())
+          .join('\n');
+      expect(brut, isNot(contains('1357')));
+    },
+  );
+
   test('encaisse_par et traite_par sont des utilisateurs (FK, DoD)', () async {
     final auteur = await operatrice();
     final inconnu = auteur.id! + 100;
