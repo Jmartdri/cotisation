@@ -7,12 +7,13 @@ import 'package:cotisation/domain/repositories/savegarde.dart';
 import 'package:cotisation/presentation/caisse_controllers.dart';
 import 'package:cotisation/presentation/preferences_store.dart';
 import 'package:cotisation/presentation/reglages_page.dart';
-import 'package:cotisation/presentation/routes.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'coque_test_helper.dart';
 
 /// S26 (6.2) — Réglages et sauvegarde : ligne connecté lecture seule,
 /// export, date de dernière sauvegarde, ConfirmSheet fort de restauration
@@ -46,12 +47,11 @@ void main() {
     // le test compte les restaurations sur CETTE instance.
     sauvegarde.derniere = derniere;
     return ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
+      overrides: overridesCoque(db, [
         horlogeProvider.overrideWithValue(() => horloge),
         savegardeProvider.overrideWithValue(sauvegarde),
         repertoireExportProvider.overrideWith((_) async => repertoire.path),
-      ],
+      ]),
     );
   }
 
@@ -231,13 +231,7 @@ void main() {
     'la route /plus/reglages est câblée (Plus n’est plus « bientôt »)',
     (tester) async {
       final c = container();
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: c,
-          child: MaterialApp.router(routerConfig: c.read(goRouterProvider)),
-        ),
-      );
-      await tester.pumpAndSettle();
+      await coqueDeverrouillee(tester, c);
 
       await tester.tap(
         find.descendant(

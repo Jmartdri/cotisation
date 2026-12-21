@@ -1,7 +1,6 @@
 import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/format/app_formats.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
-import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/data/repositories/encaissement_repository_impl.dart';
 import 'package:cotisation/domain/values/motifs.dart';
@@ -14,6 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'coque_test_helper.dart';
 
 /// S15 (détail d'écriture, annulation par effets calculés) et S16 (refus
 /// D29 → reversement guidé → reprise automatique) sur la fiche famille.
@@ -30,11 +31,21 @@ void main() {
     await PreferencesStore.initialiser();
     db = AppDatabase.forTesting(NativeDatabase.memory());
     container = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
+      overrides: overridesCoque(db, [
         horlogeProvider.overrideWithValue(() => DateTime(2026, 12, 19)),
-      ],
+      ]),
     );
+  });
+
+  // Pas de tearDown : la fermeture container+db se fait dans le corps du
+  // test via [fermerCoque] — sous fake-async, le timer de fermeture des
+  // flux Drift (durée 0) ne répond jamais et `db.close()` attendrait.
+
+  /// Données S15/S16 : session 2026 validée, Rakoto 1 tête, 11 mois ouverts.
+  /// Préparées dans le CORPS du test (pas setUp) : les allers-retours
+  /// isolate de Drift ne se répondent de façon fiable qu'une fois le test
+  /// engagé sous fake-async (précédent versement_s13).
+  Future<void> seed() async {
     final sessions = container.read(sessionServiceProvider);
     final s = await sessions.creerSession(
       libelle: 'Session 2026',
@@ -53,12 +64,10 @@ void main() {
     );
     familleId = creee.famille.id!;
     await container.read(ouvertureMoisServiceProvider).openMonth();
-  });
+  }
 
-  tearDown(() async {
-    container.dispose();
-    await db.close().timeout(const Duration(seconds: 5));
-  });
+  Future<void> fermerCoque(WidgetTester tester) =>
+      coquePropre(tester, container, db);
 
   Future<void> boot(WidgetTester tester) async {
     // Fenêtre haute : la fiche (ListView) et les feuilles doivent tout
@@ -67,16 +76,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(
-          theme: AppTheme.de(Brightness.light),
-          routerConfig: container.read(goRouterProvider),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await coqueDeverrouillee(tester, container);
   }
 
   Future<VersementRow> encaisser(int montant) async {
@@ -116,6 +116,7 @@ void main() {
   testWidgets(
     'S15 : détail du versement, annulation confirmée par effets calculés',
     (tester) async {
+      await seed();
       final v1 = await encaisser(60000); // lettres janv→juin
       await encaisser(60000); // lettres juil→nov, crédit 10 000
       await boot(tester);
@@ -163,13 +164,14 @@ void main() {
       );
       // Le rejeu laisse v2 seul : tout est imputé, crédit retombé à 0.
       expect(await EncaissementRepositoryImpl(db).soldeFamille(familleId), 0);
-      await tester.pump();
+      await fermerCoque(tester);
     },
   );
 
   testWidgets(
     'S16 : refus D29 avec détail, reversement guidé puis annulation reprise',
     (tester) async {
+      await seed();
       final v1 = await encaisser(60000);
       await encaisser(60000);
       await rembourserCredit(10000); // crédit 10 000 remboursé, crédit 0
@@ -214,13 +216,14 @@ void main() {
         reason: 'l annulation refusée a pu passer après le reversement',
       );
       expect(await EncaissementRepositoryImpl(db).soldeFamille(familleId), 0);
-      await tester.pump();
+      await fermerCoque(tester);
     },
   );
 
   testWidgets(
     'S13 mode correction : bandeau avant/après, annulation-ressaisie liée',
     (tester) async {
+      await seed();
       final v1 = await encaisser(60000); // sous-saisie : 50 000 en réalité
       await boot(tester);
       await ouvrirFiche(tester, v1.id);
@@ -271,7 +274,7 @@ void main() {
       );
       // 70 000 valides pour 110 000 de dette : tout est imputé, crédit 0.
       expect(await EncaissementRepositoryImpl(db).soldeFamille(familleId), 0);
-      await tester.pump();
+      await fermerCoque(tester);
     },
   );
 }

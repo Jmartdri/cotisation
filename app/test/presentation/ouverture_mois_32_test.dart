@@ -1,15 +1,15 @@
 import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
-import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/presentation/preferences_store.dart';
 import 'package:cotisation/presentation/routes.dart';
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'coque_test_helper.dart';
 
 /// Boot de la tranche UI F3 (3.2) sur SQLite en mémoire. L'ouverture est
 /// **automatique** (aucun bouton) : l'automate tourne au démarrage / au
@@ -24,10 +24,9 @@ void main() {
     await PreferencesStore.initialiser();
     db = AppDatabase.forTesting(NativeDatabase.memory());
     container = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
+      overrides: overridesCoque(db, [
         horlogeProvider.overrideWithValue(() => DateTime(2025, 3, 15)),
-      ],
+      ]),
     );
   });
 
@@ -36,13 +35,8 @@ void main() {
     await db.close();
   });
 
-  Widget boot() => UncontrolledProviderScope(
-    container: container,
-    child: MaterialApp.router(
-      theme: AppTheme.de(Brightness.light),
-      routerConfig: container.read(goRouterProvider),
-    ),
-  );
+  Future<void> boot(WidgetTester tester) =>
+      coqueDeverrouillee(tester, container);
 
   /// Session active 2025, famille de 2 têtes admise au 05/02 (règle 5 : effet
   /// 01/03) → au 15/03, seul mars est dû. [avecBareme] valide avec le barème ;
@@ -88,8 +82,7 @@ void main() {
       // ouvre mars tout seul (aucun bouton à cliquer).
       await container.read(ouvertureMoisServiceProvider).openMonth();
 
-      await tester.pumpWidget(boot());
-      await tester.pumpAndSettle();
+      await boot(tester);
 
       container.read(goRouterProvider).go('/accueil');
       await tester.pumpAndSettle();
@@ -131,8 +124,7 @@ void main() {
       // attente, même après un rattrapage.
       await container.read(ouvertureMoisServiceProvider).openMonth();
 
-      await tester.pumpWidget(boot());
-      await tester.pumpAndSettle();
+      await boot(tester);
 
       container.read(goRouterProvider).go('/accueil');
       await tester.pumpAndSettle();

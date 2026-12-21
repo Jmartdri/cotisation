@@ -1,14 +1,14 @@
 import 'package:cotisation/composition/providers.dart';
-import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/presentation/active_session_provider.dart';
 import 'package:cotisation/presentation/preferences_store.dart';
-import 'package:cotisation/presentation/routes.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'coque_test_helper.dart';
 
 /// Boot de l'app sur SQLite en mémoire : prouve que le shell 1.3 (sélecteur
 /// de session persistant + guidage première session + routes) tient debout.
@@ -20,9 +20,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await PreferencesStore.initialiser();
     db = AppDatabase.forTesting(NativeDatabase.memory());
-    container = ProviderContainer(
-      overrides: [databaseProvider.overrideWithValue(db)],
-    );
+    container = ProviderContainer(overrides: overridesCoque(db));
   });
 
   tearDown(() async {
@@ -30,13 +28,8 @@ void main() {
     await db.close();
   });
 
-  Widget boot() => UncontrolledProviderScope(
-    container: container,
-    child: MaterialApp.router(
-      theme: AppTheme.de(Brightness.light),
-      routerConfig: container.read(goRouterProvider),
-    ),
-  );
+  Future<void> boot(WidgetTester tester) =>
+      coqueDeverrouillee(tester, container);
 
   Future<void> creerSessionActive() async {
     await container
@@ -50,8 +43,7 @@ void main() {
   }
 
   testWidgets('aucune session → guidage + CTA créer', (tester) async {
-    await tester.pumpWidget(boot());
-    await tester.pumpAndSettle();
+    await boot(tester);
 
     expect(find.textContaining('première session'), findsOneWidget);
     expect(find.text('Nouvelle session'), findsOneWidget);
@@ -77,8 +69,7 @@ void main() {
     tester,
   ) async {
     await creerSessionActive();
-    await tester.pumpWidget(boot());
-    await tester.pumpAndSettle();
+    await boot(tester);
 
     expect(find.byTooltip('Session suivante'), findsOneWidget);
     expect(find.byTooltip('Session précédente'), findsOneWidget);
@@ -90,8 +81,7 @@ void main() {
   testWidgets('le CTA « Nouvelle session » ouvre le formulaire', (
     tester,
   ) async {
-    await tester.pumpWidget(boot());
-    await tester.pumpAndSettle();
+    await boot(tester);
 
     // On est sur la liste (guidage). Le CTA pousse la route du formulaire.
     expect(find.byKey(const Key('champ-libelle')), findsNothing);
@@ -113,8 +103,7 @@ void main() {
       session.id,
     );
 
-    await tester.pumpWidget(boot());
-    await tester.pumpAndSettle();
+    await boot(tester);
 
     // La session enregistrée est bien celle affichée comme courante.
     expect(container.read(sessionCouranteProvider)?.id, session.id);
@@ -124,8 +113,7 @@ void main() {
     tester,
   ) async {
     await creerSessionActive();
-    await tester.pumpWidget(boot());
-    await tester.pumpAndSettle();
+    await boot(tester);
     await ouvrirSessions(tester);
 
     // Le menu de réglage est à droite de l'AppBar de l'écran Sessions.
@@ -146,8 +134,7 @@ void main() {
     tester,
   ) async {
     await creerSessionActive();
-    await tester.pumpWidget(boot());
-    await tester.pumpAndSettle();
+    await boot(tester);
     await ouvrirSessions(tester);
 
     // Le formulaire est accessible depuis l'écran Sessions, même avec une

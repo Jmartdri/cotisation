@@ -1,6 +1,5 @@
 import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
-import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/presentation/active_session_provider.dart';
@@ -11,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'coque_test_helper.dart';
 
 /// Parcours F2 complet à l'écran (DoD 2.4) : annuaire → famille créée avec
 /// membres à la volée → effet au mois suivant affiché (règle 5) → ajout,
@@ -25,10 +26,9 @@ void main() {
     await PreferencesStore.initialiser();
     db = AppDatabase.forTesting(NativeDatabase.memory());
     container = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
+      overrides: overridesCoque(db, [
         horlogeProvider.overrideWithValue(() => DateTime(2025, 3, 15)),
-      ],
+      ]),
     );
   });
 
@@ -39,13 +39,8 @@ void main() {
     await db.close().timeout(const Duration(seconds: 5));
   });
 
-  Widget boot() => UncontrolledProviderScope(
-    container: container,
-    child: MaterialApp.router(
-      theme: AppTheme.de(Brightness.light),
-      routerConfig: container.read(goRouterProvider),
-    ),
-  );
+  Future<void> boot(WidgetTester tester) =>
+      coqueDeverrouillee(tester, container);
 
   Future<void> creerSession() async {
     final sessions = container.read(sessionServiceProvider);
@@ -63,8 +58,7 @@ void main() {
     tester,
   ) async {
     await creerSession();
-    await tester.pumpWidget(boot());
-    await tester.pumpAndSettle();
+    await boot(tester);
 
     // 1. Écran Familles vide, avec l'appel à créer.
     container.read(goRouterProvider).go('/familles');
@@ -165,8 +159,7 @@ void main() {
 
   testWidgets('annuaire : creation et renommage tracé', (tester) async {
     await creerSession();
-    await tester.pumpWidget(boot());
-    await tester.pumpAndSettle();
+    await boot(tester);
 
     container.read(goRouterProvider).go('/familles');
     await tester.pumpAndSettle();

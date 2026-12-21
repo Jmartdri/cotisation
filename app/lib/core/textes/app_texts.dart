@@ -126,7 +126,10 @@ abstract final class AppTexts {
   static const String moisEnRetardAucun =
       'Aucun mois en attente : tout est à jour.';
   static const String ouvrirLeMois = 'Ouvrir le mois';
-  static const String ouvertureEnCours = 'Ouverture en cours…';
+
+  /// État transitoire du garde de coque (6.3) : le rattrapage A23 court
+  /// avant que le premier contenu de branche ne se peigne.
+  static const String ouvertureEnCours = 'Ouverture des mois…';
   static const String confirmationOuverture = 'Confirmer l\'ouverture';
   static const String ouvrirMoisConfirmation =
       r'Ouvrir $mois ? Le dû de chaque famille sera créé et figé : '

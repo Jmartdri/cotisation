@@ -3,20 +3,19 @@ import 'package:cotisation/core/format/app_formats.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/domain/models/journal_audit.dart';
-import 'package:cotisation/domain/models/utilisateur.dart';
 import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/roles.dart';
 import 'package:cotisation/domain/values/statuts.dart';
 import 'package:cotisation/presentation/audit_page.dart';
-import 'package:cotisation/presentation/auth_controller.dart';
 import 'package:cotisation/presentation/preferences_store.dart';
-import 'package:cotisation/presentation/routes.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'coque_test_helper.dart';
 
 /// S25 (6.3) — Journal d'audit : liste date/objet/résumé/auteur, filtres
 /// objet + période + famille composables, feuille détail lecture seule,
@@ -30,10 +29,9 @@ void main() {
     await PreferencesStore.initialiser();
     db = AppDatabase.forTesting(NativeDatabase.memory());
     container = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
+      overrides: overridesCoque(db, [
         horlogeProvider.overrideWithValue(() => DateTime(2026, 12, 21)),
-      ],
+      ]),
     );
   });
 
@@ -387,26 +385,9 @@ void main() {
   testWidgets(
     'entrée Plus « Journal d’audit » n’est plus bientôt : tap → S25',
     (tester) async {
-      // Garde de session anticipé (task 6) : coque déverrouillée, utilisateur
-      // connecté, sans changer le sens du test.
-      await utilisateur('Alice');
-      container.read(authControllerProvider.notifier).state = AsyncData(
-        Utilisateur(
-          id: 1,
-          nom: 'Alice',
-          role: RoleUtilisateur.operateur,
-          createdAt: DateTime(2026, 1, 1),
-        ),
-      );
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(
-            routerConfig: container.read(goRouterProvider),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
+      // Coque déverrouillée par le helper (task 6) : session simulée avec
+      // PIN, verrou levé — sans changer le sens du test.
+      await coqueDeverrouillee(tester, container);
 
       await tester.tap(
         find.descendant(

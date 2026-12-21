@@ -1,7 +1,6 @@
 import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/format/app_formats.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
-import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/data/repositories/encaissement_repository_impl.dart';
 import 'package:cotisation/domain/values/montant.dart';
@@ -13,6 +12,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'coque_test_helper.dart';
 
 /// Parcours F1 complet (README_UI S13→S14) : choisir la famille, taper le
 /// montant au pavé, vérifier la ventilation calculée par le vrai FIFO,
@@ -28,11 +29,21 @@ void main() {
     await PreferencesStore.initialiser();
     db = AppDatabase.forTesting(NativeDatabase.memory());
     container = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
+      overrides: overridesCoque(db, [
         horlogeProvider.overrideWithValue(() => DateTime(2026, 12, 19)),
-      ],
+      ]),
     );
+  });
+
+  // Pas de tearDown : la fermeture container+db se fait dans le corps du
+  // test via [fermerCoque] (voir sa raison — fake-async).
+
+  /// Préparation F1 : session 2026 validée + Rakoto 1 tête + rattrapage
+  /// (11 mois ouverts au 19/12/2026). Exécutée dans le CORPS du test, pas
+  /// dans setUp : sous fake-async, les allers-retours isolate de Drift ne
+  /// se répondent de façon fiable qu'une fois le test engagé (précédent :
+  /// caisse_s17, qui prépare déjà ses données hors setUp widget).
+  Future<void> seed() async {
     final sessions = container.read(sessionServiceProvider);
     final s = await sessions.creerSession(
       libelle: 'Session 2026',
@@ -52,25 +63,17 @@ void main() {
     familleId = creee.famille.id!;
     // Rattrapage : les 12 mois de 2026 s'ouvrent (validation hors écran).
     await container.read(ouvertureMoisServiceProvider).openMonth();
-  });
-
-  tearDown(() async {
-    container.dispose();
-    await db.close().timeout(const Duration(seconds: 5));
-  });
-
-  Future<void> boot(WidgetTester tester) async {
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(
-          theme: AppTheme.de(Brightness.light),
-          routerConfig: container.read(goRouterProvider),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
   }
+
+  Future<void> boot(WidgetTester tester) =>
+      coqueDeverrouillee(tester, container);
+
+  /// Fermeture propre après un boot full-router : la garde de coque laisse
+  /// des flux Drift ouverts dont le timer de fermeture (durée 0) ne répond
+  /// jamais sous fake-async — `db.close()` attendrait éternellement. Dans la
+  /// vraie boucle d'événements (`runAsync`), dispose et close se répondent.
+  Future<void> fermerCoque(WidgetTester tester) =>
+      coquePropre(tester, container, db);
 
   Future<void> taper(WidgetTester tester, String chiffres) async {
     for (final c in chiffres.split('')) {
@@ -83,6 +86,7 @@ void main() {
   testWidgets('F1 complet : famille choisie, 60 000 ventile 6 mois, reçu', (
     tester,
   ) async {
+    await seed();
     await boot(tester);
     container
         .read(goRouterProvider)
@@ -123,13 +127,13 @@ void main() {
     );
     final solde = await EncaissementRepositoryImpl(db).soldeFamille(familleId);
     expect(solde, 0, reason: 'tout est imputé, rien ne reste en crédit');
-    // Purge les timers de fermeture des streams drift avant la fin du test.
-    await tester.pump();
+    await fermerCoque(tester);
   });
 
   testWidgets('sans famille : recherche puis sélection avant le montant', (
     tester,
   ) async {
+    await seed();
     await boot(tester);
     container.read(goRouterProvider).push('/versement/nouveau');
     await tester.pumpAndSettle();
@@ -158,12 +162,14 @@ void main() {
       find.byKey(const Key('bouton-enregistrer')),
     );
     expect(bouton.onPressed, isNull);
+    await fermerCoque(tester);
   });
 
   testWidgets(
     'suggestion « Solder » préremplit ; au-delà de la dette, crédit',
     (tester) async {
       // Dette ouverte : 11 mois × 10 000 = 110 000.
+      await seed();
       await boot(tester);
       container
           .read(goRouterProvider)
@@ -192,14 +198,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(await EncaissementRepositoryImpl(db).soldeFamille(familleId), 5000);
+      expect(
+        await EncaissementRepositoryImpl(db).soldeFamille(familleId),
+        5000,
+      );
       final obligations = await db.select(db.obligationMensuelles).get();
       expect(
         obligations.where((o) => o.statut == StatutObligation.solde),
         hasLength(11),
       );
       // Purge les timers de fermeture des streams drift avant la fin du test.
-      await tester.pump();
+      await fermerCoque(tester);
     },
   );
 }
