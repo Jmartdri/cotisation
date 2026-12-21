@@ -177,6 +177,28 @@ void main() {
     expect(lignes.single.objet, 'Personne');
   });
 
+  test('filtre objet autre : les objets inconnus sont des « autre »', () async {
+    final u = await utilisateur('Alice');
+    await tracer(
+      objet: 'Famille',
+      objetId: 1,
+      auteur: u,
+      date: DateTime(2026, 3, 1),
+    );
+    await tracer(
+      objet: 'Session',
+      objetId: 2,
+      auteur: u,
+      date: DateTime(2026, 3, 2),
+    );
+
+    final lignes = await repo
+        .watch(const JournalFiltre(objet: ObjetAudit.autre))
+        .first;
+    expect(lignes, hasLength(1));
+    expect(lignes.single.objet, 'Session');
+  });
+
   test('filtre période : bornes incluses, hors bornes exclu', () async {
     final u = await utilisateur('Alice');
     final debut = DateTime(2026, 3, 1);

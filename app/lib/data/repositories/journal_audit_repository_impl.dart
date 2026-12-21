@@ -28,7 +28,16 @@ class JournalAuditRepositoryImpl implements JournalAuditRepository {
 
     final objet = filtre.objet;
     if (objet != null) {
-      q.where(_db.journalAudits.objet.isIn(_nomsObjet(objet)));
+      final connue = switch (objet) {
+        ObjetAudit.famille => 'Famille',
+        ObjetAudit.personne => 'Personne',
+        ObjetAudit.autre => null,
+      };
+      q.where(
+        connue == null
+            ? _db.journalAudits.objet.isNotIn(const ['Famille', 'Personne'])
+            : _db.journalAudits.objet.equals(connue),
+      );
     }
     final periode = filtre.periode;
     if (periode != null) {
@@ -78,10 +87,3 @@ class JournalAuditRepositoryImpl implements JournalAuditRepository {
     motif: row.motif,
   );
 }
-
-/// Les noms d'objet tels qu'ils sont écrits par `journaliser()`.
-List<String> _nomsObjet(ObjetAudit objet) => switch (objet) {
-  ObjetAudit.famille => const ['Famille'],
-  ObjetAudit.personne => const ['Personne'],
-  ObjetAudit.autre => const [],
-};
