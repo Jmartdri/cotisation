@@ -8,15 +8,21 @@ import '../../core/theme/app_dims.dart';
 import '../../core/widgets/amount_text.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/status_chip.dart';
+import '../../data/datasources/database.dart' show RetardFamille;
 import '../../domain/models/famille.dart';
 import '../active_session_provider.dart';
 import '../familles_controllers.dart';
 import '../ui_mapper.dart';
+import '../versement_controllers.dart' show retardsFamillesProvider;
 
 /// Liste des familles de la session courante (2.4) : recherche par nom,
 /// crédit coloré, accès fiche. Créer/annuaire = actions hautes.
+/// `filtreInitial` (cible de l'accueil, `?etat=`) restreint la liste :
+/// `retard` = familles en retard, `credit` = familles à solde positif.
 class FamillesPage extends ConsumerStatefulWidget {
-  const FamillesPage({super.key});
+  const FamillesPage({super.key, this.filtreInitial});
+
+  final String? filtreInitial;
 
   @override
   ConsumerState<FamillesPage> createState() => _FamillesPageState();
@@ -24,6 +30,17 @@ class FamillesPage extends ConsumerStatefulWidget {
 
 class _FamillesPageState extends ConsumerState<FamillesPage> {
   String _terme = '';
+  late String? _filtre = widget.filtreInitial;
+
+  @override
+  void didUpdateWidget(FamillesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // `go` vers la branche avec une nouvelle cible réactualise le widget sans
+    // recréer l'état : la cible de l'accueil est reprise ici.
+    if (widget.filtreInitial != oldWidget.filtreInitial) {
+      setState(() => _filtre = widget.filtreInitial);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +50,7 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
     }
     final familles = ref.watch(famillesSessionProvider);
     final soldes = ref.watch(soldesFamillesProvider).value ?? const {};
+    final retards = ref.watch(retardsFamillesProvider).value ?? const [];
     return Scaffold(
       body: Column(
         children: [
@@ -67,15 +85,19 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (e, _) => Center(child: Text(messageErreur(e))),
               data: (liste) {
-                final filtrees = _terme.isEmpty
-                    ? liste
-                    : liste
-                          .where(
-                            (f) => f.nom.toLowerCase().contains(
-                              _terme.trim().toLowerCase(),
-                            ),
-                          )
-                          .toList();
+                final filtrees = _appliquerCible(
+                  _terme.isEmpty
+                      ? liste
+                      : liste
+                            .where(
+                              (f) => f.nom.toLowerCase().contains(
+                                _terme.trim().toLowerCase(),
+                              ),
+                            )
+                            .toList(),
+                  soldes: soldes,
+                  retards: retards,
+                );
                 if (liste.isEmpty) {
                   return EmptyState(
                     message: AppTexts.aucuneFamille,
@@ -105,6 +127,25 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
       ),
     );
   }
+
+  /// Cible venue de l'accueil (`?etat=`) : sans paramètre, liste inchangée.
+  /// Le flux des retards n'est pas encore résolu → rien à lister plutôt
+  /// qu'une liste complète non filtrée trompeuse.
+  List<Famille> _appliquerCible(
+    List<Famille> liste, {
+    required Map<int, int> soldes,
+    required List<RetardFamille> retards,
+  }) => switch (_filtre) {
+    'retard' => [
+      for (final f in liste)
+        if (retards.any((r) => r.familleId == f.id)) f,
+    ],
+    'credit' => [
+      for (final f in liste)
+        if ((soldes[f.id] ?? 0) > 0) f,
+    ],
+    _ => liste,
+  };
 
   Widget _boutonCree() => TextButton.icon(
     key: const Key('bouton-nouvelle-famille-vide'),

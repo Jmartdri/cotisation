@@ -5,6 +5,7 @@ import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/presentation/preferences_store.dart';
 import 'package:cotisation/presentation/routes.dart';
 import 'package:drift/native.dart';
+import 'package:flutter/widgets.dart' show Scrollable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -92,6 +93,13 @@ void main() {
 
       // Mars ouvert et facturé → rien en attente, le mois figure dans « ouverts ».
       expect(find.text(AppTexts.moisEnRetardAucun), findsOneWidget);
+      // Le bloc « mois en cours » (6.1) a ajouté de la hauteur sous la
+      // bannière : la liste paresseuse ne peint le titre qu'une fois visible.
+      await tester.scrollUntilVisible(
+        find.text(AppTexts.moisOuvertsTitre),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text(AppTexts.moisOuvertsTitre), findsOneWidget);
 
       final moisMars =

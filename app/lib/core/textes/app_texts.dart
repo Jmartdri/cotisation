@@ -430,6 +430,28 @@ abstract final class AppTexts {
       'réinitialisation possible sans l’ancien PIN.';
   static const String blocTechnique = 'Technique';
 
+  // --- S01 — Accueil complet (6.1) --------------------------------------------
+
+  static const String aEncaisser = 'à encaisser';
+  static String encaisseReste(String encaisse, String reste) =>
+      'Encaissé $encaisse · Reste $reste';
+  static String enRetardCompteur(int n) => '$enRetard ($n)';
+  static const String toutVoir = 'Tout voir';
+  static const String toutesFamillesAJour = 'Toutes les familles sont à jour.';
+  static const String changementsProchainsTitre = 'Changements au 1ᵉʳ prochain';
+
+  /// Mois passé en toutes lettres (`AppFormats.mois` du 1ᵉʳ du mois suivant).
+  static String au1erProchain(String mois, int entrees, int sorties) =>
+      'Au 1ᵉʳ $mois : +$entrees / −$sorties membres';
+  static String projectionDu(String avant, String apres) => '$avant → $apres';
+  static const String creditsSortiesTitre = 'Crédits en attente';
+  static String creditsSortiesResume(int n, String somme) =>
+      '$n famille(s) · $somme — familles sorties avec crédit';
+  static const String sauvegardeAFaire = 'Sauvegarde à faire';
+  static const String sauvegardeJamais = 'Sauvegarde jamais faite';
+  static const String faire = 'Faire';
+  static const String continuerReconduction = 'Continuer la reconduction';
+
   // --- S27 — Verrouillage (6.3) ----------------------------------------------
 
   static const String verrouTitre = 'Verrouillage';
