@@ -49,6 +49,41 @@ void main() {
               debutEffet: DateTime(2026, 2, 1),
             ),
           );
+      final sessionId = await db
+          .into(db.sessions)
+          .insert(
+            SessionsCompanion.insert(
+              libelle: 'Session 2026',
+              dateDebut: DateTime(2026, 1, 1),
+              dateFin: DateTime(2026, 12, 31),
+              nbMois: 12,
+              statut: StatutSession.brouillon,
+            ),
+          );
+      // Une adhésion `planifiee` (effaçable, S23) et une `active` (D19) : la
+      // decoche sur appareil migré doit distinguer les deux après upgrade.
+      await db
+          .into(db.adhesionCotisations)
+          .insert(
+            AdhesionCotisationsCompanion.insert(
+              familleId: familleId,
+              sessionId: sessionId,
+              dateDebut: DateTime(2026, 1, 1),
+              debutEffet: DateTime(2026, 1, 1),
+              statut: StatutAdhesionCotisation.planifiee,
+            ),
+          );
+      await db
+          .into(db.adhesionCotisations)
+          .insert(
+            AdhesionCotisationsCompanion.insert(
+              familleId: familleId,
+              sessionId: sessionId,
+              dateDebut: DateTime(2026, 1, 1),
+              debutEffet: DateTime(2026, 1, 1),
+              statut: StatutAdhesionCotisation.active,
+            ),
+          );
       await db
           .into(db.versements)
           .insert(
@@ -149,6 +184,48 @@ void main() {
           .customSelect("SELECT coordonnees FROM personnes WHERE nom = 'Rasoa'")
           .getSingle();
       expect(nouvelle.read<String?>('coordonnees'), '0320000000');
+    },
+  );
+
+  test(
+    'v4 → v5 : l\'ancien trigger inconditionnel d\'adhesion_cotisations est '
+    'recréé conditionnel — delete « planifiee » OK, « active » refusé',
+    () async {
+      // Fidélité appareil : la 1.2.0 portait l'ANCIEN trigger inconditionnel
+      // (avant la decoche S23). On le pose à cru sur le fichier v4 figé.
+      final base = sql.sqlite3.open(fichier.path);
+      base.execute('DROP TRIGGER trg_adhesion_cotisations_pas_de_delete');
+      base.execute('''
+        CREATE TRIGGER trg_adhesion_cotisations_pas_de_delete
+        BEFORE DELETE ON adhesion_cotisations
+        BEGIN
+          SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
+        END
+      ''');
+      base.dispose();
+
+      // Réouverture avec la classe courante : déclenche onUpgrade v4 → v5.
+      final db = AppDatabase.forTesting(NativeDatabase(fichier));
+      addTearDown(() => db.close().timeout(const Duration(seconds: 5)));
+
+      // (a) Annuler une coche en brouillon doit passer APRÈS l'upgrade.
+      await db.customStatement(
+        "DELETE FROM adhesion_cotisations WHERE statut = 'planifiee'",
+      );
+      final restePlanifiees = await db
+          .customSelect(
+            "SELECT * FROM adhesion_cotisations WHERE statut = 'planifiee'",
+          )
+          .get();
+      expect(restePlanifiees, isEmpty);
+
+      // (b) Une adhésion active reste sous D19 absolu.
+      await expectLater(
+        db.customStatement(
+          "DELETE FROM adhesion_cotisations WHERE statut = 'active'",
+        ),
+        throwsA(isA<sql.SqliteException>()),
+      );
     },
   );
 }

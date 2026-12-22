@@ -256,6 +256,20 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => 5;
 
+  /// Garde D19 sur les adhésions, conditionnelle depuis la decoche S23 : une
+  /// adhésion `planifiee` (choix en brouillon) est effaçable, le reste non.
+  /// Définition UNIQUE, partagée onCreate/onUpgrade : la divergence des deux
+  /// définitions est précisément le bug corrigé en v5.
+  static const _sqlTriggerAdhesionPasDeDelete = '''
+    CREATE TRIGGER trg_adhesion_cotisations_pas_de_delete
+    BEFORE DELETE ON adhesion_cotisations
+    FOR EACH ROW
+    WHEN OLD.statut <> 'planifiee'
+    BEGIN
+      SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
+    END
+  ''';
+
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
@@ -347,6 +361,14 @@ class AppDatabase extends _$AppDatabase {
         await customStatement(
           'ALTER TABLE personnes ADD COLUMN coordonnees TEXT',
         );
+        // Un appareil v4 porte l'ANCIEN trigger d'adhesion inconditionnel :
+        // sans cette recréation, la decoche S23 (delete « planifiee »)
+        // échouerait sur l'appareil malgré le code v5. Même définition qu'en
+        // onCreate — d'où la constante partagée.
+        await customStatement(
+          'DROP TRIGGER IF EXISTS trg_adhesion_cotisations_pas_de_delete',
+        );
+        await customStatement(_sqlTriggerAdhesionPasDeDelete);
       }
     },
   );
@@ -547,15 +569,7 @@ class AppDatabase extends _$AppDatabase {
     // Décoche S23 : une adhésion `planifiee` est un CHOIX en brouillon, pas
     // une histoire vécue — elle seule peut être effacée (annuler une coche ne
     // doit laisser aucune orpheline). Active ou passée : D19 reste absolu.
-    await customStatement('''
-      CREATE TRIGGER trg_adhesion_cotisations_pas_de_delete
-      BEFORE DELETE ON adhesion_cotisations
-      FOR EACH ROW
-      WHEN OLD.statut <> 'planifiee'
-      BEGIN
-        SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
-      END
-    ''');
+    await customStatement(_sqlTriggerAdhesionPasDeDelete);
     // session_mois : régime spécial — les mois d'un **brouillon** sont
     // régénérables (tâche 1.1, correction avant validation). Dès que la
     // session quitte le brouillon, plus aucun DELETE (D19).
