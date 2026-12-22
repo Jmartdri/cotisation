@@ -535,11 +535,11 @@ void main() {
     },
   );
 
-  // --- 5. « Corriger ce mois » : actif si dû net > 0, désactivé si 0 -----------
+  // --- 5. « Corriger ce mois » : ouvre S07, désactivé si dû net à 0 --------------
 
   testWidgets(
-    'S06 : « Corriger ce mois » actif (sans action, S07 en tâche 4) quand le '
-    'dû net > 0, désactivé quand le dû net est à 0 (mois annulé)',
+    'S06 : « Corriger ce mois » ouvre la feuille S07 (tâche 4) quand le dû '
+    'net > 0 ; désactivé quand le dû net est à 0 (mois annulé)',
     (tester) async {
       final r = await semis();
       await ecritures(r);
@@ -552,8 +552,13 @@ void main() {
       expect(tester.widget<FilledButton>(bouton).onPressed, isNotNull);
       await tester.tap(bouton);
       await tester.pumpAndSettle();
-      // Aucune action en T3 : rien de nouveau ne s'ouvre, rien ne casse.
-      expect(find.byKey(const Key('feuille-mois-detail')), findsNWidgets(1));
+      // S07 (branchée en T4) s'ouvre par-dessus S06, toujours présente.
+      expect(find.byKey(const Key('feuille-corriger-mois')), findsOneWidget);
+      expect(find.byKey(const Key('feuille-mois-detail')), findsOneWidget);
+      Navigator.of(
+        tester.element(find.byKey(const Key('feuille-corriger-mois'))),
+      ).pop();
+      await tester.pumpAndSettle();
 
       // Fermer la feuille de juillet, ouvrir celle d'octobre (dû net à 0).
       Navigator.of(

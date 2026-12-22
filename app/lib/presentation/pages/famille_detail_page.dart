@@ -263,7 +263,9 @@ class FamilleDetailPage extends ConsumerWidget {
           : null,
       // Tap → S06 (feuille détail du mois, T3) ; un mois non facturé (à
       // venir) n'a rien à détailler — pastille inerte, jamais un crash.
-      onTap: l.facturee ? () => showMoisDetailSheet(context, ref, l) : null,
+      onTap: l.facturee
+          ? () => showMoisDetailSheet(context, ref, l, familleId: familleId)
+          : null,
     );
   }
 
@@ -448,7 +450,7 @@ class FamilleDetailPage extends ConsumerWidget {
         ],
       ),
       trailing: ObligationStatusChip(_statutObligationUi(l)),
-      onTap: () => showMoisDetailSheet(context, ref, l),
+      onTap: () => showMoisDetailSheet(context, ref, l, familleId: familleId),
     );
   }
 

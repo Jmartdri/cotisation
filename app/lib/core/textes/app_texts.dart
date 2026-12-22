@@ -626,6 +626,45 @@ abstract final class AppTexts {
   static const String voirRemboursement = 'voir le remboursement';
   static const String corrigerCeMois = 'Corriger ce mois';
 
+  // --- S07 Corriger ou rembourser un mois (6.5) --------------------------------
+
+  // En-tête : « Corriger février » + « Dû net 40 000 Ar · payé 40 000 Ar ».
+  static String corrigerMoisTitre(String mois) => 'Corriger $mois';
+  static String duNetPaye(String du, String paye) => 'Dû net $du · payé $paye';
+  static const String montantARetirer = 'Montant à retirer';
+  static const String motifTitre = 'Motif';
+  static const String motifErreurEffectif = 'Erreur d’effectif';
+  static const String motifErreurTarif = 'Erreur de tarif';
+  static const String motifGesteCommercial = 'Geste commercial';
+  static const String motifLibreLabel = 'Précisez le motif';
+  static const String rembourserLArgent = 'Rembourser l’argent';
+
+  // Aperçu interrupteur éteint (marbre) : une seule phrase, deux effets.
+  static String apercuLiberation(
+    String duAvant,
+    String duApres,
+    String excedent,
+  ) =>
+      'Dû net $duAvant → $duApres. Excédent libéré vers le crédit : $excedent.';
+  static const String moisSerAnnule = 'Le mois sera annulé.';
+
+  // SimulationCard (interrupteur allumé) : crédit lu + arithmétique d'affichage.
+  static const String ligneCreditActuel = 'Crédit actuel';
+  static const String ligneSortieCaisse = 'Sortie de caisse';
+
+  // Garde-fous rendus : O6 (jamais à la hausse) et crédit après libération.
+  static String montantDepasseDuNet(String duNet) =>
+      'Le montant ne peut pas dépasser le dû net ($duNet) : on corrige '
+      'uniquement à la baisse.';
+  static String creditInsuffisantApresLiberation(String disponibles) =>
+      'Crédit insuffisant après libération : $disponibles disponibles.';
+
+  // Libellé du bouton (patron N2) et snacks de succès.
+  static String corrigerBouton(String montant, {bool rembourser = false}) =>
+      rembourser ? 'Corriger et rembourser $montant' : 'Corriger $montant';
+  static const String moisCorrige = 'Mois corrigé.';
+  static const String moisCorrigeRembourse = 'Mois corrigé et remboursé.';
+
   static String reconduitesResume(String libelle, int reconduites, int total) =>
       '$libelle · $reconduites / $total familles reconduites';
   static const String continuer = 'Continuer';
