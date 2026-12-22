@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/format/app_formats.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
@@ -24,10 +26,30 @@ void main() {
   late ProviderContainer container;
   late int familleId;
 
+  // Filet (revue 6.3) : un `expect` qui échoue saute [fermerCoque] et laisse
+  // container+DB ouverts. Ce `addTearDown` de sécurité ne ferme qu'une base
+  // ENCORE ouverte (`close()` sur une base fermée lève StateError — le filet
+  // ne doit jamais échouer le test à la place de la vraie faute).
+  void filetFermeture() {
+    var fermee = false;
+    addTearDown(() async {
+      if (fermee) return;
+      fermee = true;
+      try {
+        await db.close().timeout(const Duration(seconds: 5));
+      } on StateError {
+        // déjà fermée par [fermerCoque] : rien à faire.
+      } on TimeoutException {
+        // le close de filet pend sous fake-async : ignorable.
+      }
+    });
+  }
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await PreferencesStore.initialiser();
     db = AppDatabase.forTesting(NativeDatabase.memory());
+    filetFermeture();
     container = ProviderContainer(
       overrides: overridesCoque(db, [
         horlogeProvider.overrideWithValue(() => DateTime(2026, 12, 19)),

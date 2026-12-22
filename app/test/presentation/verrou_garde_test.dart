@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
-import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/pin.dart';
@@ -22,12 +21,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'coque_test_helper.dart';
 
-/// Garde de session de la coque (6.3, task 6) : tant que la session est
-/// absente ou le verrou armé, le corps du shell EST la porte S27 — aucun
-/// contenu de branche, aucun rattrapage actif. Verrou levé et session
+/// Garde GLOBAL de session (6.3, task 6) : posé au-dessus du routeur, la
+/// porte S27 remplace TOUTE la navigation — coque ET routes poussées — tant
+/// que la session est absente ou le verrou armé. Verrou levé et session
 /// présents, l'état transitoire « Ouverture des mois… » se peint pendant que
 /// `demarrageOuvertureProvider` court, et S01 n'arrive qu'après : au premier
-/// texte d'accueil, les mois rattrapés sont déjà ouverts en base (A23).
+/// texte d'accueil, les mois rattrapés sont DÉJÀ ouverts en base (A23),
+/// vérifié à la peinture, pas après coup.
 void main() {
   late AppDatabase db;
   late _CycleFake cycle;
@@ -43,7 +43,6 @@ void main() {
 
   tearDown(() async {
     cycle.dispose();
-    await db.close().timeout(const Duration(seconds: 5));
   });
 
   ProviderContainer container({List<Override> autres = const []}) =>
@@ -67,18 +66,6 @@ void main() {
           pin: Pin.saisi('2468'),
         );
     await c.read(authControllerProvider.notifier).connexion('2468');
-  }
-
-  Future<void> monterCoque(WidgetTester tester, ProviderContainer c) async {
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: c,
-        child: MaterialApp.router(
-          theme: AppTheme.de(Brightness.light),
-          routerConfig: c.read(goRouterProvider),
-        ),
-      ),
-    );
   }
 
   /// Session 2026 validée + famille admise au 05/11 : au 21/12/2026, les
@@ -105,21 +92,12 @@ void main() {
     return s.id!;
   }
 
-  /// Frame par frame jusqu'à l'état transitoire (le rattrapage Drift rend sa
-  /// parole sous fake-async ; on veut la PEINTURE du transitoire, pas sa fin).
-  Future<void> attendreTransitoire(WidgetTester tester) async {
-    for (var i = 0; i < 300; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-      if (find.text(AppTexts.ouvertureEnCours).evaluate().isNotEmpty) return;
-    }
-  }
-
   testWidgets('froid avec PIN pose : premier frame = porte S27, aucun '
       'contenu d accueil ni barre de navigation', (tester) async {
     final c = container();
     addTearDown(c.dispose);
     await sessionPinPosee(c);
-    await monterCoque(tester, c);
+    await coqueDeTest(tester, c);
     await tester.pump();
 
     // Tout premier frame : la porte, rien qu'elle — le garde est piloté par
@@ -137,7 +115,7 @@ void main() {
       'l identite resolue, puis la porte', (tester) async {
     final c = container();
     addTearDown(c.dispose);
-    await monterCoque(tester, c);
+    await coqueDeTest(tester, c);
 
     // Identité en cours de restauration : ni porte (elle jugerait pose vs
     // saisie sur une identité fictive), ni coque.
@@ -146,7 +124,7 @@ void main() {
     expect(find.text(AppTexts.ouvertureEnCours), findsNothing);
 
     await tester.pumpAndSettle();
-    // Résolue : le gestionnaire seedé sans PIN → pose obligatoire S27.
+    // Résolue : le compte seedé sans PIN → pose obligatoire S27.
     expect(find.byType(VerrouPage), findsOneWidget);
     expect(find.text(AppTexts.verrouTitre), findsOneWidget);
   });
@@ -155,7 +133,6 @@ void main() {
     tester,
   ) async {
     final c = container();
-    addTearDown(c.dispose);
     await sessionAvecMoisDu(c);
     await coqueDeverrouillee(tester, c, lever: false);
     expect(find.byType(VerrouPage), findsOneWidget);
@@ -171,44 +148,76 @@ void main() {
     expect(find.text(AppTexts.sessionDuJour), findsNothing);
     expect(find.text(AppTexts.ouvertureEnCours), findsNothing);
     expect(find.byType(VerrouPage), findsOneWidget);
+    await coquePropre(tester, c, db);
   });
 
-  testWidgets('apres deverrouillage : transitoire d ouverture puis S01 ; au '
-      'premier texte d accueil le mois est ouvert en base (A23)', (
-    tester,
-  ) async {
+  testWidgets('apres deverrouillage : transitoire d ouverture puis S01 ; a la '
+      'PREMIERE peinture du texte d accueil les mois sont deja ouverts en '
+      'base (A23)', (tester) async {
     final c = container();
-    addTearDown(c.dispose);
     final sessionId = await sessionAvecMoisDu(c);
     await coqueDeverrouillee(tester, c, lever: false);
 
-    await tester.enterText(find.byKey(const Key('verrou-champ-pin')), '2468');
-    await tester.tap(find.byKey(const Key('verrou-bouton-deverrouiller')));
+    // Le déverrouillage se pilote par l'état (comme le helper) : la levée
+    // démonte la porte dans le même frame, et AppShell, sous le garde,
+    // enchaîne le rattrapage A23 (transitoire peint) avant S01. La saisie
+    // PIN dans le champ de la porte est couverte par les tests S27 — ici on
+    // prouve l'ORDRE, pas la UX de saisie.
+    c.read(controleurVerrouProvider.notifier).lever();
+    await tester.pump();
 
     // L'état transitoire se peint PENDANT que le rattrapage court : la porte
-    // est levée, le contenu de branche attend le futur.
-    await attendreTransitoire(tester);
+    // est levée, le contenu de branche attend le futur. On l'observe au
+    // PREMIER pump — `attendreTransitoire` frame-par-frame le manquerait si
+    // le pump de 50 ms le traverse (le rattrapage Drift rend sa parole entre
+    // deux frames).
     expect(find.text(AppTexts.ouvertureEnCours), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.text(AppTexts.sessionDuJour), findsNothing);
 
-    // Puis S01. À cette peinture, le rattrapage est FINI : les 12 mois sont
-    // ouverts et Rakoto doit décembre — vérifié en base, pas sur l'écran.
-    await tester.pumpAndSettle();
-    expect(find.text(AppTexts.ouvertureEnCours), findsNothing);
-    expect(find.text(AppTexts.sessionDuJour), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget);
-
-    final mois = await c.read(sessionRepositoryProvider).moisDe(sessionId);
+    // Puis on attends S01 FRAME PAR FRAME : le PREMIER frame où le marqueur
+    // d'accueil apparaît est enregistré — l'ordre A23 se joue LÀ, pas après
+    // `pumpAndSettle`. (Un `expect` placé après settle laisserait passer un
+    // rattrapage qui finit juste après la peinture : ce n'est pas ce qu'on
+    // veut prouver.) La lecture DB vient APRÈS le pump : sous fake-async, un
+    // `runAsync` en cours de pump casse le framework (EditableText.dispose
+    // en plein batch) — le filet est la fermeture `coquePropre` en fin de
+    // test, pas un runAsync pendant la peinture.
+    var vusAuPremierFrame = false;
+    for (var i = 0; i < 600; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      if (find.text(AppTexts.sessionDuJour).evaluate().isNotEmpty) {
+        vusAuPremierFrame = true;
+        break;
+      }
+    }
     expect(
-      mois.where((m) => m.statut == StatutSessionMois.ouvert),
+      vusAuPremierFrame,
+      isTrue,
+      reason: "le texte d'accueil doit se peindre",
+    );
+
+    // La base est interrogée dès la sortie du pump, à la peinture atteinte :
+    // si les 12 mois ne sont PAS encore ouverts ici, c'est que l'accueil a
+    // été peint AVANT la fin du rattrapage — l'invariant A23 est violé.
+    final mois = await db.select(db.sessionMois).get();
+    expect(
+      mois.where(
+        (m) => m.sessionId == sessionId && m.statut == StatutSessionMois.ouvert,
+      ),
       hasLength(12),
       reason:
           'le premier texte d accueil ne se peint jamais avant le '
-          'rattrapage A23',
+          'rattrapage A23 : au frame atteint, les 12 mois sont déjà ouverts',
     );
+    expect(find.text(AppTexts.ouvertureEnCours), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
+
+    // Les obligations dues existent déjà à cette peinture (le rattrapage les
+    // pose avec les mois).
     final obligations = await db.select(db.obligationMensuelles).get();
     expect(obligations, isNotEmpty);
+    await coquePropre(tester, c, db);
   });
 
   testWidgets('delai jamais : aucune porte, coque peinte directement', (
@@ -249,6 +258,36 @@ void main() {
     expect(find.text(AppTexts.verrouTitre), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.textContaining('première session'), findsNothing);
+  });
+
+  testWidgets('pause puis reprise sur une ROUTE POUSSEE : la porte remplace '
+      'la page poussee, pas seulement la coque', (tester) async {
+    await ecrireDelai(DelaiVerrou.uneMinute);
+    final c = container();
+    await sessionAvecMoisDu(c);
+    await coqueDeverrouillee(tester, c);
+    await tester.pumpAndSettle();
+
+    // Une fiche poussée par-dessus la coque : la liste des sessions, écran
+    // complet du Navigator racine, AU-DESSUS d'AppShell.
+    c.read(goRouterProvider).push('/plus/sessions');
+    await tester.pumpAndSettle();
+    expect(find.text(AppTexts.sessions), findsOneWidget);
+    expect(find.byType(VerrouPage), findsNothing);
+
+    maintenant = maintenant.add(const Duration(seconds: 10));
+    cycle.pause();
+    maintenant = maintenant.add(const Duration(minutes: 2));
+    cycle.resume();
+    await tester.pump();
+
+    // La porte remplace LA PAGE POUSSÉE : plus de liste, plus de sa barre.
+    // C'est précisément ce que le garde de coque seul ne pouvait pas faire —
+    // une route poussée vit au-dessus du shell.
+    expect(find.byType(VerrouPage), findsOneWidget);
+    expect(find.text(AppTexts.verrouTitre), findsOneWidget);
+    expect(find.text(AppTexts.sessions), findsNothing);
+    await coquePropre(tester, c, db);
   });
 }
 

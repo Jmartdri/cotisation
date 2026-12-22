@@ -69,13 +69,10 @@ class _AppShellState extends ConsumerState<AppShell> {
       _identiteResolue = true;
     }
     // Le verrou n'est lu qu'ici, identité déjà résolue : son armement à froid
-    // juge alors un vrai PIN posé, jamais une identité fictive.
+    // juge alors un vrai PIN posé, jamais une identité fictive. La décision
+    // est LA MÊME que le garde global (une seule fonction, pas deux copies).
     final verrou = ref.watch(controleurVerrouProvider);
-    final utilisateur = identite.value;
-    if (verrou ||
-        identite.hasError ||
-        utilisateur == null ||
-        !utilisateur.aUnPin) {
+    if (porteFermee(identite, verrou)) {
       return const VerrouPage(mode: VerrouMode.porte);
     }
     // Déclenchement de l'automate (jamais de bouton) : une passe au démarrage

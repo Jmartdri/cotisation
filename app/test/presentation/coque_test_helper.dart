@@ -7,6 +7,7 @@ import 'package:cotisation/domain/values/pin.dart';
 import 'package:cotisation/domain/values/roles.dart';
 import 'package:cotisation/presentation/auth_controller.dart';
 import 'package:cotisation/presentation/biometrie.dart';
+import 'package:cotisation/presentation/garde_global.dart';
 import 'package:cotisation/presentation/routes.dart';
 import 'package:cotisation/presentation/verrou_controllers.dart';
 import 'package:flutter/material.dart';
@@ -74,12 +75,17 @@ Future<ProviderContainer> coqueDeverrouillee(
       );
   await container.read(authControllerProvider.notifier).connexion('2468');
   if (lever) container.read(controleurVerrouProvider.notifier).lever();
+  // Meme forme que main.dart : le garde global au-dessus des pages du
+  // routeur. Les tests full-router valident donc la porte QUI COUVRE LES
+  // ROUTES POUSSEES, pas seulement le corps du shell.
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp.router(
         theme: AppTheme.de(Brightness.light),
         routerConfig: container.read(goRouterProvider),
+        builder: (_, enfant) =>
+            GardeGlobal(enfant: enfant ?? const SizedBox.shrink()),
       ),
     ),
   );
@@ -87,11 +93,38 @@ Future<ProviderContainer> coqueDeverrouillee(
   // Le bootstrap peut laisser un SnackBar dans la file Material : les boots
   // antérieurs (sans garde) n'en peignaient aucun — on part du même état
   // neutre pour que les SnackBars affichés par les tests restent seuls.
-  ScaffoldMessenger.of(
-    tester.element(find.byType(Navigator).first),
-  ).clearSnackBars();
+  // Sous le GARDE GLOBAL, la porte remplace le routeur : pas de Navigator
+  // (ni de SnackBar) dans l'arbre quand la porte est fermée — on ne nettoie
+  // que si le routeur est réellement peint.
+  if (find.byType(Navigator).evaluate().isNotEmpty) {
+    ScaffoldMessenger.of(
+      tester.element(find.byType(Navigator).first),
+    ).clearSnackBars();
+  }
   await tester.pump();
   return container;
+}
+
+/// Monte la coque complète (go_router, les 4 branches) sous le GARDE GLOBAL
+/// (la même forme que main.dart), sans session ni déverrouillage : le test
+/// pilote lui-même ce qui se passe (compte, connexion, levée du verrou).
+/// Les assertions du garde — premier frame, porte au-dessus des routes
+/// poussées — exigent de peindre frame par frame, d'où ce boot nu.
+Future<void> coqueDeTest(
+  WidgetTester tester,
+  ProviderContainer container,
+) async {
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(
+        theme: AppTheme.de(Brightness.light),
+        routerConfig: container.read(goRouterProvider),
+        builder: (_, enfant) =>
+            GardeGlobal(enfant: enfant ?? const SizedBox.shrink()),
+      ),
+    ),
+  );
 }
 
 /// Fermeture propre d'une coque gardee (task 6) apres un test full-router :
@@ -99,6 +132,9 @@ Future<ProviderContainer> coqueDeverrouillee(
 /// StreamQueryStore.markAsClosed) ne repond jamais sous fake-async —
 /// `db.close()` attendrait eternellement. Dans la vraie boucle
 /// d'evenements (`tester.runAsync`), dispose et close se repondent.
+///
+/// Le `.timeout` est un filet : si quelque chose rebouche la boucle reelle,
+/// la fermeture Echoue (le test tombe en echec) au lieu de pendre 30 min.
 ///
 /// Appeler cette fonction a la fin du test (dans `testWidgets`) ou dans
 /// `tearDown` avec le container/la base en parametre explicite.
@@ -108,5 +144,5 @@ Future<void> coquePropre(
   AppDatabase db,
 ) => tester.runAsync(() async {
   container.dispose();
-  await db.close();
+  await db.close().timeout(const Duration(seconds: 10));
 });

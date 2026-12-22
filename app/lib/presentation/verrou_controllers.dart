@@ -8,6 +8,17 @@ import '../domain/models/utilisateur.dart';
 import '../domain/verrou/verrouillage.dart';
 import 'auth_controller.dart';
 
+/// Decision du garde de session (6.3, task 6) — UN SEUL endroit pour les
+/// deux gardes (global au-dessus du routeur, coque dans le shell) : la porte
+/// S27 est fermée tant que l'identité n'est pas résolue ET présentée avec un
+/// PIN posé, ou tant que le verrou est armé. L'état d'identité en chargement
+/// (`AsyncLoading`) n'est PAS la porte : le garde choisit le blanc neutre.
+bool porteFermee(AsyncValue<Utilisateur?> identite, bool verrou) =>
+    verrou ||
+    identite.hasError ||
+    identite.value == null ||
+    !identite.value!.aUnPin;
+
 /// Seam cycle de vie (6.3) : le verrou observe l'app sans jamais toucher
 /// `WidgetsBinding` directement — en test container, la seam s'écrase par un
 /// faux pilotable (pas de binding réel, pas de stream attendu en peinture).

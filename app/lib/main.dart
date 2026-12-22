@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/datasources/session_stockage.dart';
 import 'presentation/preferences_store.dart';
+import 'presentation/garde_global.dart';
 import 'presentation/routes.dart';
 import 'presentation/theme_controllers.dart';
 
@@ -33,6 +34,14 @@ class CotisationApp extends ConsumerWidget {
       themeMode: themeMode,
       routerConfig: ref.watch(goRouterProvider),
       debugShowCheckedModeBanner: false,
+      // Garde GLOBAL (6.3 revue) : la porte S27 doit couvrir les routes
+      // POUSSEES, qui vivent dans le Navigator racine AU-DESSUS du shell —
+      // le corps du shell seul ne les masque pas. Le routeur construit ses
+      // pages via `builder`, donc le passe-through habille chaque page ; la
+      // porte remplace chaque page, push compris. L'URL reste dans le
+      // routeur (la coque ne navigue jamais).
+      builder: (_, enfant) =>
+          GardeGlobal(enfant: enfant ?? const SizedBox.shrink()),
     );
   }
 }
