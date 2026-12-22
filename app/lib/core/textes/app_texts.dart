@@ -573,6 +573,37 @@ abstract final class AppTexts {
   static String tarifAppliquer(String mois) => 'Appliquer à partir de $mois';
   static String tarifApplique(String mois) =>
       'Tarif appliqué à partir de $mois';
+
+  // --- S23 — Assistant de reconduction (6.4) ----------------------------------
+
+  static const String etapeSession = 'Session';
+  static const String etapeFamilles = 'Familles';
+  static const String etapeRecap = 'Récap';
+  static const String suivant = 'Suivant';
+  static const String precedent = 'Précédent';
+  static const String toutCocher = 'Tout cocher';
+  static const String toutDecocher = 'Tout décocher';
+
+  /// Repères par famille dans la liste S23 (lectures de solde existantes).
+  static String repereArriere(String montant) => 'arriéré $montant';
+  static String repereCredit(String montant) => 'crédit $montant';
+
+  static const String ajouterMembrePlus = '+ Ajouter';
+
+  /// Ruling contrôleur 6.4 : le moteur attache l'adhésion membre à la session
+  /// **courante** de la famille, pas au brouillon — l'ajout reste dans la fiche.
+  static const String membreAjoutBrouillonInterdit =
+      'L\'ajout d\'un membre se fait dans la fiche de la famille, une fois la '
+      'session ouverte.';
+
+  static const String validerLaSession = 'Valider la session';
+  static String recapFamillesReconduites(int n) => '$n familles reconduites';
+  static String recapEffectifTotal(int n) => 'Effectif total : $n';
+  static String recapDuEstime(String montant) => 'Dû mensuel estimé : $montant';
+  static String recapArrieresReportes(String montant) =>
+      'Arriérés reportés : $montant';
+  static String recapCreditsReportes(String montant) =>
+      'Crédits reportés : $montant';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

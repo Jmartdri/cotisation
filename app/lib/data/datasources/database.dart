@@ -533,6 +533,9 @@ class AppDatabase extends _$AppDatabase {
           table == 'baremes') {
         continue; // exceptions conditionnelles, créées ci-dessous
       }
+      if (table == 'adhesion_cotisations') {
+        continue; // exception conditionnelle, créée ci-dessous
+      }
       await customStatement('''
         CREATE TRIGGER trg_${table}_pas_de_delete
         BEFORE DELETE ON $table
@@ -541,6 +544,18 @@ class AppDatabase extends _$AppDatabase {
         END
       ''');
     }
+    // Décoche S23 : une adhésion `planifiee` est un CHOIX en brouillon, pas
+    // une histoire vécue — elle seule peut être effacée (annuler une coche ne
+    // doit laisser aucune orpheline). Active ou passée : D19 reste absolu.
+    await customStatement('''
+      CREATE TRIGGER trg_adhesion_cotisations_pas_de_delete
+      BEFORE DELETE ON adhesion_cotisations
+      FOR EACH ROW
+      WHEN OLD.statut <> 'planifiee'
+      BEGIN
+        SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
+      END
+    ''');
     // session_mois : régime spécial — les mois d'un **brouillon** sont
     // régénérables (tâche 1.1, correction avant validation). Dès que la
     // session quitte le brouillon, plus aucun DELETE (D19).
@@ -741,6 +756,22 @@ class AppDatabase extends _$AppDatabase {
           reconduites: row.read<int>('reconduites'),
           total: row.read<int>('total'),
         ),
+      );
+
+  /// Coches S23 = **état en base** : ids des familles ayant une adhésion
+  /// `planifiee` dans ce brouillon. La coche est persistée sitôt posée,
+  /// l'écran ne garde aucun état local de sélection.
+  Stream<List<int>> watchReconduitesBrouillonIds(int sessionIdBrouillon) =>
+      customSelect(
+        '''
+        SELECT famille_id FROM adhesion_cotisations
+        WHERE session_id = ? AND statut = 'planifiee'
+        ORDER BY famille_id
+        ''',
+        variables: [Variable<int>(sessionIdBrouillon)],
+        readsFrom: {adhesionCotisations},
+      ).watch().map(
+        (rows) => [for (final row in rows) row.read<int>('famille_id')],
       );
 
   /// Obligations d'une famille, ordre FIFO global (mois croissant, inter-sessions).
