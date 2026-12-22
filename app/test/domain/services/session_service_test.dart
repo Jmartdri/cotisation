@@ -84,6 +84,11 @@ class FakeSessionRepository implements SessionRepository {
   Future<int> nbAdhesionsDe(int sessionId) async =>
       nbAdhesionsParSession[sessionId] ?? 0;
 
+  /// Passe-part : les tests de rollback vécus sont dans
+  /// `audit_transactionnel_m2_test.dart`, sur SQLite réel.
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) => action();
+
   @override
   Future<void> supprimerBrouillon(int sessionId) async {
     sessions.remove(sessionId);

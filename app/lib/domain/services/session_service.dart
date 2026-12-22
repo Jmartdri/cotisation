@@ -56,28 +56,32 @@ class SessionService {
       dateFin: dateFin,
       nbMois: nbMois,
     );
-    final id = await _sessions.inserer(session);
-    await _sessions.syncEcheancier(id, dateDebut, nbMois);
-    if (montantBareme != null) {
-      await _appliquerMontant(
-        id,
-        montantBareme,
-        premierDuMois(dateDebut),
-        auteur,
-        date,
+    // Engagement M2 (6.5) : écritures ET lignes d'audit dans la même
+    // transaction — un crash après le point d'audit roule tout (règle 31).
+    return _sessions.transaction(() async {
+      final id = await _sessions.inserer(session);
+      await _sessions.syncEcheancier(id, dateDebut, nbMois);
+      if (montantBareme != null) {
+        await _appliquerMontant(
+          id,
+          montantBareme,
+          premierDuMois(dateDebut),
+          auteur,
+          date,
+        );
+      }
+      await _tracer(
+        JournalAudit.tracer(
+          objet: 'Session',
+          objetId: id,
+          operation: OperationAudit.creation,
+          auteur: auteur,
+          date: dateOnly(date),
+          motif: 'Session « $libelle » créée ($nbMois mois)',
+        ),
       );
-    }
-    await _tracer(
-      JournalAudit.tracer(
-        objet: 'Session',
-        objetId: id,
-        operation: OperationAudit.creation,
-        auteur: auteur,
-        date: dateOnly(date),
-        motif: 'Session « $libelle » créée ($nbMois mois)',
-      ),
-    );
-    return session.copyWith(id: id);
+      return session.copyWith(id: id);
+    });
   }
 
   /// `UpdateSessionDraft` — autorisé **uniquement** en brouillon (règle 1).
@@ -99,37 +103,40 @@ class SessionService {
       dateFin: dateFin,
       nbMois: nbMois,
     );
-    await _sessions.maj(maj);
-    final datesChangees =
-        courante.dateDebut != maj.dateDebut || courante.nbMois != maj.nbMois;
-    if (datesChangees) {
-      await _sessions.syncEcheancier(id, maj.dateDebut, maj.nbMois);
-    }
-    if (montantBareme != null) {
-      await _appliquerMontant(
-        id,
-        montantBareme,
-        premierDuMois(maj.dateDebut),
-        auteur,
-        date,
+    // M2 : correction + échéancier + barème + lignes, tout ou rien.
+    return _sessions.transaction(() async {
+      await _sessions.maj(maj);
+      final datesChangees =
+          courante.dateDebut != maj.dateDebut || courante.nbMois != maj.nbMois;
+      if (datesChangees) {
+        await _sessions.syncEcheancier(id, maj.dateDebut, maj.nbMois);
+      }
+      if (montantBareme != null) {
+        await _appliquerMontant(
+          id,
+          montantBareme,
+          premierDuMois(maj.dateDebut),
+          auteur,
+          date,
+        );
+      }
+      await _tracerChamps(
+        objetId: id,
+        auteur: auteur,
+        date: date,
+        changements: [
+          if (maj.libelle != courante.libelle)
+            ('libelle', courante.libelle, maj.libelle),
+          if (maj.dateDebut != courante.dateDebut)
+            ('debut', _jour(courante.dateDebut), _jour(maj.dateDebut)),
+          if (maj.dateFin != courante.dateFin)
+            ('fin', _jour(courante.dateFin), _jour(maj.dateFin)),
+          if (maj.nbMois != courante.nbMois)
+            ('duree', '${courante.nbMois} mois', '${maj.nbMois} mois'),
+        ],
       );
-    }
-    await _tracerChamps(
-      objetId: id,
-      auteur: auteur,
-      date: date,
-      changements: [
-        if (maj.libelle != courante.libelle)
-          ('libelle', courante.libelle, maj.libelle),
-        if (maj.dateDebut != courante.dateDebut)
-          ('debut', _jour(courante.dateDebut), _jour(maj.dateDebut)),
-        if (maj.dateFin != courante.dateFin)
-          ('fin', _jour(courante.dateFin), _jour(maj.dateFin)),
-        if (maj.nbMois != courante.nbMois)
-          ('duree', '${courante.nbMois} mois', '${maj.nbMois} mois'),
-      ],
-    );
-    return maj;
+      return maj;
+    });
   }
 
   /// `ValidateSession` : brouillon → active, dates figées.
@@ -164,32 +171,33 @@ class SessionService {
       );
     }
 
-    // Le démarrage active aussi le barème : créé au 1er de la session, ou
-    // corrigé sur place si le brouillon en portait un (valeur identique →
-    // on reprend l'existant, aucune nouvelle version).
-    if (montantBareme != null) {
-      await _appliquerMontant(
-        id,
-        montantBareme,
-        premierDuMois(validee.dateDebut),
-        auteur,
-        date,
+    // M2 : le barème porte ses propres lignes — démarrage et traçage
+    // forment une seule écriture insécable.
+    return _sessions.transaction(() async {
+      if (montantBareme != null) {
+        await _appliquerMontant(
+          id,
+          montantBareme,
+          premierDuMois(validee.dateDebut),
+          auteur,
+          date,
+        );
+      }
+      await _sessions.maj(validee);
+      await _tracer(
+        JournalAudit.tracer(
+          objet: 'Session',
+          objetId: id,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: dateOnly(date),
+          champ: 'statut',
+          valeurAvant: courante.statut.name,
+          valeurApres: validee.statut.name,
+        ),
       );
-    }
-    await _sessions.maj(validee);
-    await _tracer(
-      JournalAudit.tracer(
-        objet: 'Session',
-        objetId: id,
-        operation: OperationAudit.modification,
-        auteur: auteur,
-        date: dateOnly(date),
-        champ: 'statut',
-        valeurAvant: courante.statut.name,
-        valeurApres: validee.statut.name,
-      ),
-    );
-    return validee;
+      return validee;
+    });
   }
 
   /// Suppression d'un **brouillon** avec ses dépendances (échéancier, barème).
@@ -223,17 +231,20 @@ class SessionService {
         'est refusée (D19).',
       );
     }
-    await _sessions.supprimerBrouillon(id);
-    await _tracer(
-      JournalAudit.tracer(
-        objet: 'Session',
-        objetId: id,
-        operation: OperationAudit.annulation,
-        auteur: auteur,
-        date: dateOnly(date),
-        motif: 'Brouillon « ${courante.libelle} » supprimé',
-      ),
-    );
+    // M2 : la suppression et sa trace ne font qu'un.
+    await _sessions.transaction(() async {
+      await _sessions.supprimerBrouillon(id);
+      await _tracer(
+        JournalAudit.tracer(
+          objet: 'Session',
+          objetId: id,
+          operation: OperationAudit.annulation,
+          auteur: auteur,
+          date: dateOnly(date),
+          motif: 'Brouillon « ${courante.libelle} » supprimé',
+        ),
+      );
+    });
   }
 
   /// Montant saisi sur le brouillon : absent → création au 1er ; identique →
@@ -314,20 +325,23 @@ class SessionService {
       return courante; // idempotent
     }
     final cloturee = courante.cloturer();
-    await _sessions.maj(cloturee);
-    await _tracer(
-      JournalAudit.tracer(
-        objet: 'Session',
-        objetId: id,
-        operation: OperationAudit.modification,
-        auteur: auteur,
-        date: dateOnly(date),
-        champ: 'statut',
-        valeurAvant: courante.statut.name,
-        valeurApres: cloturee.statut.name,
-        motif: 'Clôture manuelle (A22)',
-      ),
-    );
+    // M2 : statut et trace ensemble.
+    await _sessions.transaction(() async {
+      await _sessions.maj(cloturee);
+      await _tracer(
+        JournalAudit.tracer(
+          objet: 'Session',
+          objetId: id,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: dateOnly(date),
+          champ: 'statut',
+          valeurAvant: courante.statut.name,
+          valeurApres: cloturee.statut.name,
+          motif: 'Clôture manuelle (A22)',
+        ),
+      );
+    });
     return cloturee;
   }
 

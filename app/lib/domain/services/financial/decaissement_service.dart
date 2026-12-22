@@ -96,21 +96,26 @@ class DecaissementService {
     );
     // Exécutoire même après la sortie de la famille (règle 23) : aucune
     // condition sur le statut de la famille ici.
-    final cree = await _decaissements.inserer(
-      decaissement,
-      beneficiaires: beneficiaires,
-    );
-    // Règle 31 : l'auteur est celui porté par l'écriture (traite_par).
-    await _journal.journaliser(
-      JournalAudit.tracer(
-        objet: 'Decaissement',
-        objetId: cree.id!,
-        operation: OperationAudit.creation,
-        auteur: traitePar,
-        date: dateOnly(date),
-        motif: 'Décaissement (${motif.name}) : ${montant.value} Ar',
-      ),
-    );
+    // Engagement M2 (6.5) : écriture + ligne d'audit dans la même
+    // transaction — crash après le point d'audit = ni décaissement, ni ligne.
+    final cree = await _decaissements.transaction(() async {
+      final cree = await _decaissements.inserer(
+        decaissement,
+        beneficiaires: beneficiaires,
+      );
+      // Règle 31 : l'auteur est celui porté par l'écriture (traite_par).
+      await _journal.journaliser(
+        JournalAudit.tracer(
+          objet: 'Decaissement',
+          objetId: cree.id!,
+          operation: OperationAudit.creation,
+          auteur: traitePar,
+          date: dateOnly(date),
+          motif: 'Décaissement (${motif.name}) : ${montant.value} Ar',
+        ),
+      );
+      return cree;
+    });
     return cree;
   }
 

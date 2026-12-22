@@ -82,23 +82,29 @@ class VersementService {
     );
     final cibles = await _cash.ciblesDeFamille(familleId);
     final plan = planFifo(cibles: cibles, disponible: versement.montant);
-    final ecrit = await _cash.enregistrerVersementEtLettrage(
-      versement: versement,
-      lettres: plan.lettres,
-    );
-    // Règle 31 : l'auteur est celui porté par l'écriture (encaisse_par).
-    await _journal.journaliser(
-      JournalAudit.tracer(
-        objet: 'Versement',
-        objetId: ecrit.id!,
-        operation: OperationAudit.creation,
-        auteur: encaissePar,
-        date: dateOnly(date),
-        motif:
-            'Versement de ${montant.value} Ar encaissé'
-            '${transactionRef == null ? '' : ' (réf. $transactionRef)'}',
-      ),
-    );
+    // Engagement M2 (6.5) : l'écriture et sa ligne d'audit partagent la
+    // même transaction — crash après le point d'audit = ni versement, ni
+    // lettrage, ni ligne (`enregistrerVersementEtLettrage` roule aussi).
+    final ecrit = await _cash.transaction(() async {
+      final ecrit = await _cash.enregistrerVersementEtLettrage(
+        versement: versement,
+        lettres: plan.lettres,
+      );
+      // Règle 31 : l'auteur est celui porté par l'écriture (encaisse_par).
+      await _journal.journaliser(
+        JournalAudit.tracer(
+          objet: 'Versement',
+          objetId: ecrit.id!,
+          operation: OperationAudit.creation,
+          auteur: encaissePar,
+          date: dateOnly(date),
+          motif:
+              'Versement de ${montant.value} Ar encaissé'
+              '${transactionRef == null ? '' : ' (réf. $transactionRef)'}',
+        ),
+      );
+      return ecrit;
+    });
     return ResultatEncaissement(
       versement: ecrit,
       lettres: plan.lettres,

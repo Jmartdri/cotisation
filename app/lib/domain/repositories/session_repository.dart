@@ -36,6 +36,11 @@ abstract interface class SessionRepository {
   /// Adhésions rattachées à la session — garde de la suppression de brouillon.
   Future<int> nbAdhesionsDe(int sessionId);
 
+  /// Regroupe les écritures liées d'une même commande en une transaction
+  /// (engagement M2, 6.5 : données + ligne d'audit insécables — même port que
+  /// Famille/Encaissement/Decaissement/Ajustement, même base partagée).
+  Future<T> transaction<T>(Future<T> Function() action);
+
   /// Suppression **physique** d'un brouillon : échéancier + barème + session,
   /// en une transaction. Exception D19 justifiée : un brouillon n'a aucune
   /// valeur fiscale ; les triggers interdisent la suppression d'une session
