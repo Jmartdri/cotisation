@@ -789,6 +789,42 @@ abstract final class AppTexts {
   static const String sortieSansSolde =
       'Aucun arriéré ni crédit : rien à reporter après la sortie.';
 
+  // --- S11/S12 (6.5 T6) : ledger signé et trois cartes ----------------------
+
+  /// Carte 2 de S12 : nombre de mois en retard LUS + manque lu, à recouvrer.
+  static String sortieArrieresMois(int mois, String total) =>
+      '$mois mois, $total — à recouvrer';
+  static const String sortieAucunArriere = 'Aucun arriéré';
+  static const String sortieAucunCredit = 'Aucun crédit en attente';
+  static const String sortieAucunMoisFacture =
+      'Aucun mois facturé pour l’instant';
+  static const String titreDernierMoisDu = 'Dernier mois dû';
+  static const String titreArrieres = 'Arriérés';
+
+  /// Bouton tonal d'alerte de S12 + récap du ConfirmSheet.
+  static const String resilierLaFamille = 'Résilier la famille';
+
+  /// Soudure T5 : le moteur a déjà soldé la famille (transfert qui la vide) —
+  /// la feuille figée rend l'acquis, son bouton n'écrit rien.
+  static const String resiliationDejaSoldee =
+      'La famille est sortie depuis le transfert : rien à réécrire, les '
+      'conséquences sont figées.';
+  static const String enregistrerResiliation = 'Enregistrer la résiliation';
+
+  /// Motifs de résiliation S12 (chips — informationnels, la sortie du moteur
+  /// reste tracée sous son motif §4.6).
+  static const String motifResiliationDepart = 'Départ';
+  static const String motifResiliationMenage = 'Déménagement';
+  static const String motifResiliationDeces = 'Décès';
+  static const String motifResiliationFinancier = 'Difficultés financières';
+
+  /// S11 — mention du lien C1 : l'écriture affichée a été ressaisie en
+  /// remplacement d'une écriture annulée (date de l'originale, lue).
+  static String remplaceVersementDu(String date) =>
+      'remplace le versement du $date';
+  static String remplaceDecaissementDu(String date) =>
+      'remplace le décaissement du $date';
+
   /// Boutons-résultat (patron N2 là où aucun montant n'est saisi : le geste
   /// engage une personne, le libellé la reprend — comme « Transférer Jean
   /// vers G » de la spec S10).

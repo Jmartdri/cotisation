@@ -1031,11 +1031,33 @@ class AppDatabase extends _$AppDatabase {
     readsFrom: {obligationMensuelles, familles, ajustementsObligations},
   ).watch().map((rows) => rows.map(ObligationFamille.fromRow).toList());
 
+  /// Ledger d'une famille (S11) :payeur joint en entrée, lien `remplace` et
+  /// date de l'écriture remplacée (mention « remplace le versement du … »).
+  /// La vue `transactions_famille` (schéma v5, figée) ne porte ni le payeur
+  /// ni la date d'origine — la requête la double ici sans toucher au schéma.
   Stream<List<TransactionEntry>> watchTransactionsByFamille(int familleId) =>
       customSelect(
-        'SELECT * FROM transactions_famille WHERE famille_id = ? ORDER BY date DESC, id DESC',
+        '''
+        SELECT base.*
+        FROM (
+          SELECT 'versement' AS type, v.id AS id, v.famille_id AS famille_id,
+                 v.montant, v.date, v.statut, NULL AS motif, v.remplace_id,
+                 $_nomPersonneSelect AS payeur, r.date AS remplace_date
+          FROM versements v
+          LEFT JOIN personnes pr ON pr.id = v.payeur_personne_id
+          LEFT JOIN versements r ON r.id = v.remplace_id
+          UNION ALL
+          SELECT 'decaissement', d.id, d.famille_id,
+                 d.montant, d.date, d.statut, d.motif, d.remplace_id,
+                 NULL, rd.date
+          FROM decaissements d
+          LEFT JOIN decaissements rd ON rd.id = d.remplace_id
+        ) base
+        WHERE base.famille_id = ?
+        ORDER BY base.date DESC, base.id DESC
+        ''',
         variables: [Variable<int>(familleId)],
-        readsFrom: {versements, decaissements},
+        readsFrom: {versements, decaissements, personnes},
       ).watch().map(
         (rows) => rows.map(TransactionEntry.fromRow).toList(growable: false),
       );
@@ -1044,11 +1066,26 @@ class AppDatabase extends _$AppDatabase {
   /// famille ; la page filtre la période et les motifs, jamais le SQL.
   Stream<List<TransactionEntry>> watchTransactionsGlobales() =>
       customSelect(
-        '''SELECT tf.*, f.nom AS famille_nom
-       FROM transactions_famille tf
-       JOIN familles f ON f.id = tf.famille_id
-       ORDER BY tf.date DESC, tf.id DESC''',
-        readsFrom: {versements, decaissements, familles},
+        '''
+        SELECT base.*, f.nom AS famille_nom
+        FROM (
+          SELECT 'versement' AS type, v.id AS id, v.famille_id AS famille_id,
+                 v.montant, v.date, v.statut, NULL AS motif, v.remplace_id,
+                 $_nomPersonneSelect AS payeur, r.date AS remplace_date
+          FROM versements v
+          LEFT JOIN personnes pr ON pr.id = v.payeur_personne_id
+          LEFT JOIN versements r ON r.id = v.remplace_id
+          UNION ALL
+          SELECT 'decaissement', d.id, d.famille_id,
+                 d.montant, d.date, d.statut, d.motif, d.remplace_id,
+                 NULL, rd.date
+          FROM decaissements d
+          LEFT JOIN decaissements rd ON rd.id = d.remplace_id
+        ) base
+        JOIN familles f ON f.id = base.famille_id
+        ORDER BY base.date DESC, base.id DESC
+        ''',
+        readsFrom: {versements, decaissements, personnes, familles},
       ).watch().map(
         (rows) => rows.map(TransactionEntry.fromRow).toList(growable: false),
       );
@@ -1627,7 +1664,9 @@ class ChangementsFamille {
   );
 }
 
-/// Ligne de la vue `transactions_famille`.
+/// Ligne du ledger (S11/S17) — lecture `watchTransactionsByFamille` /
+/// `watchTransactionsGlobales` (mêmes colonnes que la vue `transactions_famille`,
+/// enrichies du payeur et du lien de remplace).
 class TransactionEntry {
   const TransactionEntry({
     required this.type,
@@ -1638,6 +1677,9 @@ class TransactionEntry {
     required this.statut,
     this.motif,
     this.familleNom,
+    this.payeurNom,
+    this.remplaceId,
+    this.remplaceDate,
   });
 
   /// 'versement' | 'decaissement'.
@@ -1652,6 +1694,15 @@ class TransactionEntry {
   /// Présent seulement sur le journal global (S17).
   final String? familleNom;
 
+  /// Libellé d'une entrée (S11) : le payeur de l'écriture.
+  final String? payeurNom;
+
+  /// Lien C1 : écriture annulée que celle-ci remplace (ressaisie).
+  final int? remplaceId;
+
+  /// Date de l'écriture remplacée (mention « remplace le versement du … »).
+  final DateTime? remplaceDate;
+
   factory TransactionEntry.fromRow(QueryRow row) => TransactionEntry(
     type: row.read<String>('type'),
     id: row.read<int>('id'),
@@ -1664,6 +1715,15 @@ class TransactionEntry {
         : const MotifDecaissementConverter().fromSql(row.read('motif')),
     familleNom: row.data.containsKey('famille_nom')
         ? row.read<String>('famille_nom')
+        : null,
+    payeurNom: row.data.containsKey('payeur')
+        ? row.read<String?>('payeur')
+        : null,
+    remplaceId: row.data.containsKey('remplace_id')
+        ? row.read<int?>('remplace_id')
+        : null,
+    remplaceDate: row.data.containsKey('remplace_date')
+        ? row.read<DateTime?>('remplace_date')
         : null,
   );
 }

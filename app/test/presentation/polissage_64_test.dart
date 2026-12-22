@@ -1,4 +1,5 @@
 import 'package:cotisation/composition/providers.dart';
+import 'package:cotisation/core/format/app_formats.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/domain/values/mois_calendaire.dart';
@@ -391,32 +392,44 @@ void main() {
       await tester.pumpAndSettle();
       await tapKey(tester, const Key('marquer-sortie'));
 
-      final apercu = find.byKey(const Key('impact-preview'));
-      expect(apercu, findsOneWidget);
+      // S12 (6.5 T6) : la confirmation est une feuille haute dont les trois
+      // cartes rendent les conséquences LUES, au-dessus du bouton.
+      expect(find.byKey(const Key('feuille-resiliation')), findsOneWidget);
+      final cartes = find.byKey(const Key('cartes-consequences'));
+      expect(cartes, findsOneWidget);
       // Dernier mois dû : le mois courant (novembre), dû en entier.
       expect(
         find.descendant(
-          of: apercu,
+          of: find.byKey(const Key('carte-dernier-mois-du')),
           matching: find.textContaining(
             'novembre 2026 (le mois de résiliation est dû en entier)',
           ),
         ),
         findsOneWidget,
       );
-      // Arriéré : l'obligation de novembre non payée, lu (pas ressaisi).
+      // Arriéré : l'obligation de novembre non payée, lue (pas ressaisie).
       expect(
         find.descendant(
-          of: apercu,
-          matching: find.textContaining(
-            'Arriérés : 32\u00A0000 Ar — à recouvrer',
-          ),
+          of: find.byKey(const Key('carte-arrieres-resiliation')),
+          matching: find.textContaining(AppFormats.montant(32000)),
         ),
         findsOneWidget,
       );
-      // Pas de crédit au semis : la mention « rien à reporter » est absente
-      // (une ligne d'arriéré est présente).
+      // Pas de crédit au semis : la carte crédit est sobre (« aucun crédit »).
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('carte-credit-resiliation')),
+          matching: find.text(AppTexts.sortieAucunCredit),
+        ),
+        findsOneWidget,
+      );
 
-      await tapKey(tester, const Key('bouton-confirmer'));
+      // Le bouton d'alerte passe par le ConfirmSheet avant que le moteur écrive.
+      await tapKey(tester, const Key('bouton-resilier-famille'));
+      await tester.tap(
+        find.widgetWithText(FilledButton, AppTexts.marquerSortie),
+      );
+      await tester.pumpAndSettle();
       await attendreSnack(tester, AppTexts.familleSortieMarquee);
       await tester.pumpAndSettle();
       // Relecture du port : la famille est passée en sortie (règle 10).

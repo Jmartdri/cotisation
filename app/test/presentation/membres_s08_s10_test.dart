@@ -607,16 +607,19 @@ void main() {
     expect(find.text(AppTexts.continuerVersResiliation), findsOneWidget);
     await tapKey(tester, const Key('bouton-confirmer-retrait'));
 
-    // La feuille résiliation (S12 actuel, famille préremplie) s'ouvre ; le
+    // La feuille résiliation S12 (6.5 T6) s'ouvre, famille préremplie ; le
     // retrait seul n'a rien écrit (c'est la résiliation qui conclut).
-    expect(find.text(AppTexts.marquerSortie), findsWidgets);
-    expect(find.byKey(const Key('bouton-confirmer')), findsOneWidget);
+    expect(find.byKey(const Key('feuille-resiliation')), findsOneWidget);
+    expect(find.byKey(const Key('bouton-resilier-famille')), findsOneWidget);
     final avant = await (db.select(
       db.adhesionFamilles,
     )..where((t) => t.id.equals(idUniq))).getSingle();
     expect(avant.finEffet, isNull);
 
-    await tapKey(tester, const Key('bouton-confirmer'));
+    // Le bouton d'alerte passe par le ConfirmSheet avant que le moteur écrive.
+    await tapKey(tester, const Key('bouton-resilier-famille'));
+    await tester.tap(find.widgetWithText(FilledButton, AppTexts.marquerSortie));
+    await tester.pumpAndSettle();
     await attendreSnack(tester, AppTexts.familleSortieMarquee);
     final sortie = await (db.select(
       db.familles,
@@ -748,8 +751,15 @@ void main() {
       await attendreSnack(tester, AppTexts.membreTransfere);
       await laisserPartirSnack(tester);
 
-      // Enchaînement : le moteur a soldé F en le vidant (§4.6) ; la case
-      // cochée rend cette résiliation acquise (rien n'est rejoué à l'écran).
+      // Enchaînement (soudure T5, 6.5 T6) : le moteur a soldé F en le vidant
+      // (§4.6) ; la case cochée rend la main au S12 de F en mode figé — le
+      // bouton rend la résiliation acquise, rien n'est rejoué à l'écran.
+      expect(find.byKey(const Key('feuille-resiliation')), findsOneWidget);
+      expect(
+        find.byKey(const Key('bandeau-resiliation-deja-soldee')),
+        findsOneWidget,
+      );
+      await tapKey(tester, const Key('bouton-enregistrer-resiliation'));
       await attendreSnack(tester, AppTexts.familleSortieMarquee);
       final sortie = await (db.select(
         db.familles,
