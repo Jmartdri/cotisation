@@ -104,27 +104,89 @@ class OuvertureMoisService {
   /// Bascule O4 : `planifiee → active` dès le 1er du premier mois de la
   /// nouvelle session, ancienne adhésion → `venue_a_terme` clôturée à la
   /// veille de l'effet (jamais deux actives, D10). // O4 pending
+  ///
+  /// Règle 31 : la bascule est une écriture, elle se trace — par **lignes
+  /// groupées** (une par mouvement, pas une par famille : sinon S25 se noie),
+  /// dans la **même transaction** que les `majAdhesionCotisation`. Auteur et
+  /// date = ceux des lignes d'ouverture du mois (pattern O1).
   Future<void> _activerPlanifiees(DateTime maintenant) async {
     final seul = dateOnly(maintenant);
-    for (final a in await _familles.adhesionsPlanifieesDeToutesSessions()) {
-      if (!a.periode.debutEffet.isAfter(seul)) {
-        await _familles.transaction(() => _basculer(a));
+    final aBasculer = (await _familles.adhesionsPlanifieesDeToutesSessions())
+        .where((a) => !a.periode.debutEffet.isAfter(seul))
+        .toList();
+    if (aBasculer.isEmpty) return;
+
+    final activeesParSession = <int, int>{};
+    final termeesParSession = <int, int>{};
+    await _familles.transaction(() async {
+      for (final a in aBasculer) {
+        final cloturee = await _basculer(a);
+        activeesParSession[a.sessionId] =
+            (activeesParSession[a.sessionId] ?? 0) + 1;
+        if (cloturee != null) {
+          termeesParSession[cloturee.sessionId] =
+              (termeesParSession[cloturee.sessionId] ?? 0) + 1;
+        }
       }
-    }
+      // Une ligne groupée seulement si le mouvement a fait des passages.
+      for (final e in activeesParSession.entries) {
+        final sessionId = e.key;
+        final n = e.value;
+        final session = await _sessions.parId(sessionId);
+        await _familles.journaliser(
+          JournalAudit.tracer(
+            objet: 'Adhesion',
+            objetId: sessionId,
+            operation: OperationAudit.modification,
+            champ: 'statut',
+            valeurAvant: 'planifiee',
+            valeurApres: 'active',
+            auteur: auteur,
+            date: dateOnly(maintenant),
+            motif:
+                '$n cotisation${n == 1 ? '' : 's'} activée'
+                '${n == 1 ? '' : 's'} pour '
+                '« ${session?.libelle ?? 'session $sessionId'} »',
+          ),
+        );
+      }
+      for (final e in termeesParSession.entries) {
+        final sessionId = e.key;
+        final n = e.value;
+        await _familles.journaliser(
+          JournalAudit.tracer(
+            objet: 'Adhesion',
+            objetId: sessionId,
+            operation: OperationAudit.modification,
+            champ: 'statut',
+            valeurAvant: 'active',
+            valeurApres: StatutAdhesionCotisation.venueATerme.name,
+            auteur: auteur,
+            date: dateOnly(maintenant),
+            motif:
+                '$n cotisation${n == 1 ? '' : 's'} venue'
+                '${n == 1 ? '' : 's'} à terme',
+          ),
+        );
+      }
+    });
   }
 
-  Future<void> _basculer(AdhesionCotisation planifiee) async {
+  /// Bascule d'une adhésion ; rend l'ancienne adhésion closée `venue_a_terme`
+  /// (null si la famille n'en avait pas) — le comptage des passages remonte
+  /// jusqu'à la ligne d'audit groupée.
+  Future<AdhesionCotisation?> _basculer(AdhesionCotisation planifiee) async {
     final ancienne = await _familles.adhesionActive(planifiee.familleId);
+    AdhesionCotisation? cloturee;
     if (ancienne != null &&
         ancienne.periode.debutEffet.isBefore(planifiee.periode.debutEffet)) {
-      await _familles.majAdhesionCotisation(
-        ancienne.terminer(
-          StatutAdhesionCotisation.venueATerme,
-          dateReelle: planifiee.periode.debutEffet.subtract(
-            const Duration(days: 1),
-          ),
+      cloturee = ancienne.terminer(
+        StatutAdhesionCotisation.venueATerme,
+        dateReelle: planifiee.periode.debutEffet.subtract(
+          const Duration(days: 1),
         ),
       );
+      await _familles.majAdhesionCotisation(cloturee);
     }
     await _familles.majAdhesionCotisation(
       AdhesionCotisation(
@@ -136,6 +198,7 @@ class OuvertureMoisService {
         statutAdhesion: StatutAdhesionCotisation.active,
       ),
     );
+    return cloturee;
   }
 
   Future<List<(Session, SessionMois)>> _moisDuAVenir(
@@ -209,7 +272,7 @@ class OuvertureMoisService {
           objetId: mois.id!,
           operation: OperationAudit.creation,
           auteur: auteur,
-          date: maintenant,
+          date: dateOnly(maintenant),
           motif:
               'mois de ${libelleMoisFr(mois.debut)} ouvert : '
               '${aEcrire.length} cotisation${aEcrire.length == 1 ? '' : 's'}',
