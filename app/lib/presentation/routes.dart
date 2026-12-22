@@ -107,8 +107,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/familles',
-                pageBuilder: (_, _) =>
-                    const NoTransitionPage(child: FamillesPage()),
+                pageBuilder: (_, state) => NoTransitionPage(
+                  child: FamillesPage(
+                    // Cible de l'accueil : « ?etat=retard » / « ?etat=credit ».
+                    filtreInitial: state.uri.queryParameters['etat'],
+                  ),
+                ),
               ),
             ],
           ),

@@ -923,6 +923,117 @@ class AppDatabase extends _$AppDatabase {
     readsFrom: {obligationMensuelles, sessionMois, ajustementsObligations},
   ).watch().map((rows) => rows.map(RetardFamille.fromRow).toList());
 
+  /// Carte « mois en cours » (S01.2) : totaux du mois **ouvert le plus récent**
+  /// de la session ; `null` si aucun mois ouvert (jamais de zéro mensonger).
+  /// Le mois d'abord, la somme ensuite : sans mois ouvert on n'agrège rien.
+  Stream<TotauxMoisEnCours?> watchTotauxMoisEnCours(int sessionId) =>
+      customSelect(
+            '''
+        SELECT id, debut FROM session_mois
+        WHERE session_id = ? AND statut = 'ouvert'
+        ORDER BY debut DESC LIMIT 1
+        ''',
+            variables: [Variable<int>(sessionId)],
+            readsFrom: {sessionMois},
+          )
+          .watchSingleOrNull()
+          .asyncMap((mois) {
+            if (mois == null) {
+              return Stream<TotauxMoisEnCours?>.value(null);
+            }
+            return customSelect(
+              '''
+          SELECT sm.id AS session_mois_id, sm.debut AS debut,
+                 COALESCE(SUM(od.montant_due - od.total_ajustements), 0) AS du,
+                 COALESCE(SUM(od.montant_paye), 0) AS encaisse,
+                 COALESCE(SUM(od.montant_due - od.total_ajustements), 0)
+                   - COALESCE(SUM(od.montant_paye), 0) AS reste
+          FROM session_mois sm
+          LEFT JOIN obligation_detail od
+            ON od.session_mois_id = sm.id AND od.statut <> 'annulee'
+          WHERE sm.id = ?
+          ''',
+              variables: [Variable<int>(mois.read<int>('id'))],
+              // Tables réelles alimentant la vue obligation_detail + session_mois.
+              readsFrom: {
+                obligationMensuelles,
+                ajustementsObligations,
+                adhesionCotisations,
+                sessionMois,
+              },
+            ).watchSingle().map(TotauxMoisEnCours.fromRow);
+          })
+          .asyncExpand((s) => s);
+
+  /// Carte S01.3 : mouvements prenant effet au `premierProchain` (1ᵉʳ du mois
+  /// suivant) et dû mensuel projeté = effectif à cette date × barème actif en
+  /// vigueur (tout calculé en SQL ; sans barème, dû projeté = 0).
+  Stream<ChangementsProchains> watchChangementsAu1erProchain(
+    DateTime premierProchain,
+  ) => customSelect(
+    '''
+    SELECT
+      (SELECT COUNT(*) FROM adhesion_familles WHERE debut_effet = ?) AS entrees,
+      (SELECT COUNT(*) FROM adhesion_familles WHERE fin_effet = ?) AS sorties,
+      (SELECT COUNT(*) FROM adhesion_familles
+         WHERE debut_effet <= ? AND (fin_effet IS NULL OR fin_effet > ?))
+      * COALESCE((SELECT montant FROM baremes
+                  WHERE actif = 1 AND date_debut <= ?
+                  ORDER BY date_debut DESC LIMIT 1), 0) AS du_apres
+    ''',
+    variables: [
+      Variable<DateTime>(premierProchain),
+      Variable<DateTime>(premierProchain),
+      Variable<DateTime>(premierProchain),
+      Variable<DateTime>(premierProchain),
+      Variable<DateTime>(premierProchain),
+    ],
+    readsFrom: {adhesionFamilles, baremes},
+  ).watchSingle().map(ChangementsProchains.fromRow);
+
+  /// Carte S01.5 : familles `statut = 'sortie'` avec crédit > 0, crédit
+  /// décroissant (vue `solde_famille`).
+  Stream<List<CreditSortie>> watchCreditsSorties() =>
+      customSelect(
+        '''
+    SELECT f.id AS famille_id, f.nom AS nom, sf.credit AS credit
+    FROM solde_famille sf
+    JOIN familles f ON f.id = sf.famille_id
+    WHERE f.statut = 'sortie' AND sf.credit > 0
+    ORDER BY sf.credit DESC
+    ''',
+        readsFrom: {familles, versements, imputations, decaissements},
+      ).watch().map(
+        (rows) => rows.map(CreditSortie.fromRow).toList(growable: false),
+      );
+
+  /// Carte S01.4 : mêmes lignes que [watchRetardsFamilles] avec le nom joint,
+  /// manque décroissant. La lecture rend TOUS les retards (volume borné par
+  /// le nombre de familles) ; le plafond d'affichage est présentation.
+  Stream<List<RetardAvecNom>> watchRetardsAvecNom() =>
+      customSelect(
+        '''
+        SELECT od.famille_id AS famille_id, f.nom AS nom,
+               SUM(od.montant_due - od.total_ajustements - od.montant_paye) AS manque
+        FROM obligation_detail od
+        JOIN session_mois sm ON sm.id = od.session_mois_id
+        JOIN familles f ON f.id = od.famille_id
+        WHERE od.statut <> 'annulee' AND sm.statut = 'ouvert'
+        GROUP BY od.famille_id, f.nom
+        HAVING manque > 0
+        ORDER BY manque DESC
+        ''',
+        readsFrom: {
+          obligationMensuelles,
+          ajustementsObligations,
+          adhesionCotisations,
+          sessionMois,
+          familles,
+        },
+      ).watch().map(
+        (rows) => rows.map(RetardAvecNom.fromRow).toList(growable: false),
+      );
+
   /// Familles des derniers encaissements (raccourci « Récentes » de S13).
   Stream<List<int>> watchFamillesRecentes({int limite = 5}) => customSelect(
     '''
@@ -1090,6 +1201,92 @@ class RetardFamille {
     familleId: row.read<int>('famille_id'),
     manque: Montant.derive(row.read<int>('manque')),
     premierMois: row.read<DateTime>('premier_mois'),
+  );
+}
+
+/// Totaux du mois ouvert le plus récent (carte « mois en cours », S01.2).
+class TotauxMoisEnCours {
+  const TotauxMoisEnCours({
+    required this.sessionMoisId,
+    required this.debutMois,
+    required this.du,
+    required this.encaisse,
+    required this.reste,
+  });
+
+  final int sessionMoisId;
+  final DateTime debutMois;
+  final Montant du;
+  final Montant encaisse;
+  final Montant reste;
+
+  factory TotauxMoisEnCours.fromRow(QueryRow row) => TotauxMoisEnCours(
+    sessionMoisId: row.read<int>('session_mois_id'),
+    debutMois: row.read<DateTime>('debut'),
+    du: Montant.derive(row.read<int>('du')),
+    encaisse: Montant.derive(row.read<int>('encaisse')),
+    reste: Montant.derive(row.read<int>('reste')),
+  );
+}
+
+/// Mouvements prenant effet au 1ᵉʳ du mois suivant + dû mensuel projeté
+/// (carte S01.3).
+class ChangementsProchains {
+  const ChangementsProchains({
+    required this.entrees,
+    required this.sorties,
+    required this.duApres,
+  });
+
+  final int entrees;
+  final int sorties;
+  final Montant duApres;
+
+  /// Vrai quand aucun mouvement : le bloc de l'accueil est alors masqué.
+  bool get vide => entrees == 0 && sorties == 0;
+
+  factory ChangementsProchains.fromRow(QueryRow row) => ChangementsProchains(
+    entrees: row.read<int>('entrees'),
+    sorties: row.read<int>('sorties'),
+    duApres: Montant.derive(row.read<int>('du_apres')),
+  );
+}
+
+/// Crédit en attente d'une famille sortie (carte S01.5).
+class CreditSortie {
+  const CreditSortie({
+    required this.familleId,
+    required this.nom,
+    required this.credit,
+  });
+
+  final int familleId;
+  final String nom;
+  final Montant credit;
+
+  factory CreditSortie.fromRow(QueryRow row) => CreditSortie(
+    familleId: row.read<int>('famille_id'),
+    nom: row.read<String>('nom'),
+    credit: Montant.derive(row.read<int>('credit')),
+  );
+}
+
+/// Manque d'une famille en retard, nom joint (carte S01.4).
+class RetardAvecNom {
+  const RetardAvecNom({
+    required this.familleId,
+    required this.nom,
+    required this.manque,
+  });
+
+  final int familleId;
+  final String nom;
+  final Montant manque;
+
+  factory RetardAvecNom.fromRow(QueryRow row) => RetardAvecNom(
+    familleId: row.read<int>('famille_id'),
+    nom: row.read<String>('nom'),
+    manque: Montant.derive(row.read<int>('manque')),
   );
 }
 

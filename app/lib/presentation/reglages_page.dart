@@ -10,6 +10,7 @@ import '../core/textes/app_texts.dart';
 import '../core/widgets/section_card.dart';
 import '../composition/providers.dart';
 import '../domain/values/roles.dart';
+import 'accueil_controllers.dart';
 import 'auth_controller.dart';
 import 'biometrie.dart';
 import '../domain/verrou/verrouillage.dart';
@@ -95,6 +96,11 @@ class _ReglagesPageState extends ConsumerState<ReglagesPage> {
       await ref.read(controleurSauvegardeProvider.notifier).marquer(maintenant);
       if (!mounted) return;
       setState(() => _derniereExport = maintenant.millisecondsSinceEpoch);
+      // Le rappel S01 lit ces FutureProvider, qui ne se rafraîchissent
+      // jamais seuls : sans invalidation, l'accueil ment « Sauvegarde à
+      // faire » jusqu'au redémarrage.
+      ref.invalidate(derniereExportProvider);
+      ref.invalidate(aSauvegarderProvider);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(

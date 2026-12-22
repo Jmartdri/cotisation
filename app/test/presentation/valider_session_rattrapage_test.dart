@@ -84,6 +84,13 @@ void main() {
       container.read(goRouterProvider).go('/accueil');
       await tester.pumpAndSettle();
       expect(find.text(AppTexts.moisEnRetardAucun), findsOneWidget);
+      // Les blocs S01 (6.1) ajoutent de la hauteur : la liste paresseuse ne
+      // peint le titre des mois ouverts qu'une fois visible.
+      await tester.scrollUntilVisible(
+        find.text(AppTexts.moisOuvertsTitre),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text(AppTexts.moisOuvertsTitre), findsOneWidget);
     },
   );
