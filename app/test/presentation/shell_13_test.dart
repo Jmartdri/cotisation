@@ -25,7 +25,7 @@ void main() {
 
   tearDown(() async {
     container.dispose();
-    await db.close();
+    await db.close().timeout(const Duration(seconds: 5));
   });
 
   Future<void> boot(WidgetTester tester) =>

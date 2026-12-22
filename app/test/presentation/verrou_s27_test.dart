@@ -17,6 +17,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'biometrie_fake.dart';
+
 /// S27 (6.3) — porte, pose forcée au 1er lancement, réglages (changement de
 /// PIN, biométrie, délai). Le vrai stockage sécurisé ne répond jamais sous
 /// fake-async : il est toujours écrasé, comme le plugin biométrie.

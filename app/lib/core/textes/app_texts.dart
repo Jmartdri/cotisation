@@ -252,7 +252,6 @@ abstract final class AppTexts {
   static const String auditChoisirFamille = 'Choisir une famille';
   static const String auditFamilleToutes = 'Toutes';
   static const String reglagesSauvegarde = 'Réglages et sauvegarde';
-  static const String bientotDisponible = 'Bientôt disponible';
   static const String sessionDuJour = 'Session en cours';
   static const String soldeDeCaisse = 'Solde de caisse';
   static const String aideSoldeCaisse =

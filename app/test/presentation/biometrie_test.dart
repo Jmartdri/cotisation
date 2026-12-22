@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'biometrie_fake.dart';
+
 /// Seam biométrie (6.3) en container pur : le fake est pilotable, la
 /// préférence « biométrie » est opt-in (défaut false) et survit au
 /// « redémarrage » (nouveau Notifier, mêmes prefs).

@@ -396,7 +396,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text(AppTexts.bientotDisponible), findsNothing);
+      expect(find.text('Bientôt disponible'), findsNothing);
 
       await tester.scrollUntilVisible(
         find.text(AppTexts.journalAudit),

@@ -14,6 +14,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'biometrie_fake.dart';
+
 /// Cycle de vie simulé (6.3) : le stream réel de `AppLifecycleReel` ne répond
 /// jamais sous fake-async — un boot widget qui monte `controleurVerrouProvider`
 /// sans full-router (S26) écrase cette seam par un muet sans horodatages.

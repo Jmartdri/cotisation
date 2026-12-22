@@ -33,10 +33,30 @@ void main() {
   late _CycleFake cycle;
   late DateTime maintenant;
 
+  // Filet (revue 6.3, T6-M1) : un échec d'expect saute [coquePropre] et laisse
+  // la DB ouverte. Ce filet ne ferme qu'une base ENCORE ouverte — `close()`
+  // sur une base fermée lève StateError, le filet ne doit jamais échouer le
+  // test à la place de la vraie faute.
+  void filetFermeture() {
+    var fermee = false;
+    addTearDown(() async {
+      if (fermee) return;
+      fermee = true;
+      try {
+        await db.close().timeout(const Duration(seconds: 5));
+      } on StateError {
+        // déjà fermée par [coquePropre] : rien à faire.
+      } on TimeoutException {
+        // le close de filet pend sous fake-async : ignorable.
+      }
+    });
+  }
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await PreferencesStore.initialiser();
     db = AppDatabase.forTesting(NativeDatabase.memory());
+    filetFermeture();
     maintenant = DateTime(2026, 12, 21);
     cycle = _CycleFake(() => maintenant);
   });
