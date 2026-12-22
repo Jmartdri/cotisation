@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../composition/providers.dart';
+import '../../core/format/app_formats.dart';
 import '../../core/textes/app_texts.dart';
 import '../../core/theme/app_dims.dart';
 import '../../core/widgets/app_button.dart';
+import '../../core/widgets/impact_preview.dart';
 import '../../domain/models/personne.dart';
+import '../../domain/values/date_effects.dart' show moisSuivant;
 import '../familles_controllers.dart';
+import '../sessions_controllers.dart' show baremeCourantProvider;
 import '../ui_mapper.dart';
 
 /// Création d'une famille (2.4) : nom + membres existants (recherche
@@ -39,6 +43,11 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
     final resultats = terme.isEmpty
         ? const AsyncValue<List<Personne>>.data([])
         : ref.watch(recherchePersonnesProvider(terme));
+    // Aperçu d'effets (6.4) : tarif courant lu + effet du moteur pour une
+    // entrée du jour (1ᵉʳ du mois suivant, règle 5). Formulaire incomplet
+    // — pas de membre ou pas de tarif — aucune ligne à rendre, pas de carte.
+    final tarif = ref.watch(baremeCourantProvider)?.montant.value;
+    final effet = moisSuivant(ref.watch(horlogeProvider)());
     return Scaffold(
       appBar: AppBar(title: const Text(AppTexts.nouvelleFamille)),
       body: Form(
@@ -80,10 +89,27 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
                 label: Text(p.nomComplet),
                 onDeleted: () => setState(() => _choisis.remove(p)),
               ),
+            if (_choisis.isNotEmpty && tarif != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.m),
+                child: ImpactPreview(
+                  // Exemple README S03 : « Effet le 1er avril · premier mois
+                  // dû : avril · 3 × 10 = 30 Ar par mois », valeurs lues.
+                  lignes: [
+                    AppTexts.impactCreationFamille(
+                      AppTexts.effetLe(effet),
+                      AppFormats.mois(effet),
+                      _choisis.length,
+                      AppFormats.montant(tarif).replaceFirst(' Ar', ''),
+                      AppFormats.montant(_choisis.length * tarif),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: AppSpacing.l),
             AppButton(
               key: const Key('bouton-enregistrer-famille'),
-              label: AppTexts.enregistrer,
+              label: AppTexts.creerLaFamille,
               variante: VarianteButton.primaire,
               onPressed: _enCours ? null : _enregistrer,
             ),

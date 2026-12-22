@@ -1,6 +1,10 @@
 /// Tous les libellés de l'app vivent ici — aucun écran n'écrit de texte en
 /// dur (DoD 5.3). Français d'abord ; une migration ARB i18n se fera en
 /// remplaçant le corps par des `Intl.message`, pas en touchant les écrans.
+library;
+
+import '../format/app_formats.dart';
+
 abstract final class AppTexts {
   static const String appName = 'Cotisation Familiale';
 
@@ -228,6 +232,10 @@ abstract final class AppTexts {
       'Comptera à partir du 1ᵉʳ ${moisCourt[d.month - 1]} ${d.year}';
   static String membreNeComptePlusLe(DateTime d) =>
       'Ne compte plus depuis le 1ᵉʳ ${moisCourt[d.month - 1]} ${d.year}';
+
+  /// « 1ᵉʳ décembre 2026 » — date d'effet lisible des aperçus d'impact :
+  /// mois complet (l'aperçu est une phrase, pas une ligne de liste).
+  static String effetLe(DateTime d) => '1ᵉʳ ${AppFormats.mois(d)}';
 
   static String statutFamille(StatutFamilleUi s) => switch (s) {
     StatutFamilleUi.active => 'Active',
@@ -604,6 +612,66 @@ abstract final class AppTexts {
       'Arriérés reportés : $montant';
   static String recapCreditsReportes(String montant) =>
       'Crédits reportés : $montant';
+
+  // --- Polissage 6.4 : ImpactPreview S03/S09/S10/S12 + boutons-résultat -------
+
+  /// Aperçu S03 (exemple README : « Effet le 1er avril · premier mois dû :
+  /// avril · 3 × 10 = 30 Ar par mois »). L'effet est celui du moteur : une
+  /// entrée du jour compte au 1ᵉʳ du mois suivant (règle 5) ; le total est
+  /// têtes × tarif courant — arithmétique pure d'affichage, aucune dette.
+  static String impactCreationFamille(
+    String dateEffet,
+    String mois,
+    int tetes,
+    String tarif,
+    String total,
+  ) =>
+      'Effet le $dateEffet · premier mois dû : $mois · '
+      '$tetes × $tarif = $total par mois';
+
+  /// Aperçu S09 ajouter (README : « Effet le 1er avril. Cotisation :
+  /// 30 → 40 Ar. ») — mois d'effet choisi par le moteur (règles 5 et 7).
+  static String impactAjoutMembre(
+    String dateEffet,
+    String avant,
+    String apres,
+  ) => 'Effet le $dateEffet. Cotisation : $avant → $apres Ar.';
+
+  /// Aperçu S09 retirer (README : « Compte encore pour mars. Effet le
+  /// 1er avril : 40 → 30 Ar. »).
+  static String impactRetraitMembre(
+    String moisCourant,
+    String dateEffet,
+    String avant,
+    String apres,
+  ) =>
+      'Compte encore pour $moisCourant. '
+      'Effet le $dateEffet : $avant → $apres Ar.';
+
+  /// Cas du dernier membre (README S09) : le retrait résilie la famille.
+  static const String impactDernierMembre =
+      'Dernier membre : la famille sera résiliée.';
+
+  /// Conséquences S12 (README) calculées en direct depuis les lectures.
+  static String sortieDernierMoisDu(String mois) =>
+      '$mois (le mois de résiliation est dû en entier)';
+  static String sortieArrieres(String total) =>
+      'Arriérés : $total — à recouvrer.';
+  static String sortieCredit(String total) =>
+      'Crédit $total — restera en attente, remboursable plus tard.';
+  static const String sortieSansSolde =
+      'Aucun arriéré ni crédit : rien à reporter après la sortie.';
+
+  /// Boutons-résultat (patron N2 là où aucun montant n'est saisi : le geste
+  /// engage une personne, le libellé la reprend — comme « Transférer Jean
+  /// vers G » de la spec S10).
+  static String ajouterMembreNom(String nom) => 'Ajouter $nom';
+  static String retirerMembreNom(String nom) => 'Retirer $nom';
+
+  /// S03 : libellé final de la spec (« Créer la famille »). Pas de montant
+  /// engagé à ce geste — l'effectif est déjà rendu dans l'aperçu et les
+  /// chips, le libellé reste stable (décision consignée au rapport 6.4 T7).
+  static const String creerLaFamille = 'Créer la famille';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

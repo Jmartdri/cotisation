@@ -106,13 +106,20 @@ void main() {
     expect(find.text('Bina'), findsOneWidget);
     expect(find.text(effetAvril), findsNWidgets(2));
 
-    // 4. Ajout d'un troisième membre (création à la volée depuis la fiche).
+    // 4. Ajout d'un troisième membre (création à la volée depuis la fiche,
+    // puis confirmation — le tap choisit, le bouton écrit, tâche 7 de 6.4).
     await tester.enterText(
       find.byKey(const Key('champ-ajouter-membre')),
       'Vojo',
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('creer-personne-a-la-volee')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('bouton-confirmer-ajouter-membre')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bouton-confirmer-ajouter-membre')));
     await tester.pumpAndSettle();
     expect(find.text('Vojo'), findsOneWidget);
     // Le SnackBar d'ajout reprend le même texte que les lignes : le laisser
@@ -121,11 +128,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(effetAvril), findsNWidgets(3));
 
-    // 5. Retrait motivé de Bina : devient « ne compte plus ».
+    // 5. Retrait motivé de Bina : la feuille rend l'effet (tâche 7) puis le
+    // bouton « Retirer Bina » écrit — Bina devient « ne compte plus ».
     await _menuMembre(tester, 'Bina');
     await tester.tap(find.text(AppTexts.retirerMembre));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('motif-retrait')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bouton-confirmer-retrait')));
     await tester.pumpAndSettle();
     expect(find.text(AppTexts.membreRetire), findsOneWidget);
     expect(
@@ -205,11 +215,13 @@ Future<void> _menuMembre(WidgetTester tester, String nom) async {
     of: find.text(nom),
     matching: find.byType(ListTile),
   );
-  await tester.tap(
-    find.descendant(
-      of: ligne.last,
-      matching: find.byType(PopupMenuButton<String>),
-    ),
+  final menu = find.descendant(
+    of: ligne.last,
+    matching: find.byType(PopupMenuButton<String>),
   );
+  // L'étape d'ajout a pu faire défiler la liste : amener la ligne d'abord.
+  await tester.ensureVisible(menu);
+  await tester.pumpAndSettle();
+  await tester.tap(menu);
   await tester.pumpAndSettle();
 }
