@@ -362,12 +362,19 @@ class FakeFamilleRepository implements FamilleRepository {
     return enCours.isEmpty ? null : familles[enCours.first.familleId];
   }
 
+  /// Simule le crash APRÈS l'écriture de la ligne d'audit (engagement M1) :
+  /// le rollback doit emporter et l'écriture métier et la ligne.
+  bool lacherApresJournaliser = false;
+
   @override
   Future<T> transaction<T>(Future<T> Function() action) async {
-    // Snapshot pour reproduire le rollback SQLite (tout ou rien).
+    // Snapshot pour reproduire le rollback SQLite (tout ou rien) — le journal
+    // roule avec les données : une ligne isolée après rollback serait exactement
+    // l'anomalie que l'engagement M1 interdit.
     final sf = Map.of(familles);
     final sa = Map.of(adhesions);
     final sm = Map.of(membres);
+    final sj = List.of(journal);
     final sid = _prochainId;
     try {
       return await action();
@@ -381,6 +388,9 @@ class FakeFamilleRepository implements FamilleRepository {
       membres
         ..clear()
         ..addAll(sm);
+      journal
+        ..clear()
+        ..addAll(sj);
       _prochainId = sid;
       rethrow;
     }
@@ -389,5 +399,8 @@ class FakeFamilleRepository implements FamilleRepository {
   @override
   Future<void> journaliser(JournalAudit audit) async {
     journal.add(audit);
+    if (lacherApresJournaliser) {
+      throw StateError('crash après le point d audit');
+    }
   }
 }

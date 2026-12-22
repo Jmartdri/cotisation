@@ -3,6 +3,12 @@ import '../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
+import 'package:cotisation/domain/models/adhesion_cotisation.dart';
+import 'package:cotisation/domain/models/adhesion_famille.dart';
+import 'package:cotisation/domain/models/famille.dart';
+import 'package:cotisation/domain/models/journal_audit.dart';
+import 'package:cotisation/domain/models/personne.dart';
+import 'package:cotisation/domain/repositories/famille_repository.dart';
 import 'package:cotisation/domain/services/famille_service.dart';
 import 'package:cotisation/domain/services/membership_service.dart';
 import 'package:cotisation/domain/services/session_service.dart';
@@ -63,6 +69,8 @@ void main() {
       familleId: f.famille.id!,
       personneId: jean,
       dateReelle: DateTime(2026, 2, 10),
+      auteur: 1,
+      date: horloge(),
     );
     expect(entree.periode.debutEffet, DateTime(2026, 3, 1));
 
@@ -71,6 +79,8 @@ void main() {
       familleDeId: f.famille.id!,
       familleVersId: g.famille.id!,
       dateReelle: DateTime(2026, 3, 15),
+      auteur: 1,
+      date: horloge(),
     );
     expect(r.finChezF.periode.finEffet, DateTime(2026, 4, 1));
     expect(r.debutChezG.periode.debutEffet, DateTime(2026, 4, 1));
@@ -95,6 +105,8 @@ void main() {
         adhesionId: membres.single.id!,
         motifFin: MotifFinAdhesion.retrait,
         dateReelle: DateTime(2026, 3, 20),
+        auteur: 1,
+        date: horloge(),
       );
       expect(r.familleSortie, isTrue);
 
@@ -104,4 +116,143 @@ void main() {
       expect(await familles.adhesionActive(f.famille.id!), isNull);
     },
   );
+
+  test(
+    'les trois gestes tracent leur ligne Adhesion, relue dans journal_audits '
+    '(engagement M1)',
+    () async {
+      final jean = await annuaire.creerPersonne(nom: 'JEAN');
+      final f = await annuaire.creerFamille(nom: 'F', membres: []);
+      final g = await annuaire.creerFamille(nom: 'G', membres: []);
+
+      Future<List<String>> motifsAdhesion() async =>
+          (await (db.select(
+                db.journalAudits,
+              )..where((t) => t.objet.equals('Adhesion'))).get())
+              .map((r) => r.motif!)
+              .toList();
+
+      await mouvements.ajouterMembre(
+        familleId: f.famille.id!,
+        personneId: jean,
+        dateReelle: DateTime(2026, 2, 10),
+        auteur: 4,
+        date: horloge(),
+      );
+      expect(await motifsAdhesion(), ['JEAN rejoint F (effet mars 2026)']);
+
+      await mouvements.transfererMembre(
+        personneId: jean,
+        familleDeId: f.famille.id!,
+        familleVersId: g.famille.id!,
+        dateReelle: DateTime(2026, 3, 15),
+        auteur: 4,
+        date: horloge(),
+      );
+      expect(await motifsAdhesion(), [
+        'JEAN rejoint F (effet mars 2026)',
+        'JEAN transféré de F vers G (effet avril 2026)',
+      ]);
+
+      final membres = await familles.membresDeFamille(g.famille.id!);
+      await mouvements.retirerMembre(
+        adhesionId: membres.single.id!,
+        motifFin: MotifFinAdhesion.retrait,
+        dateReelle: DateTime(2026, 3, 20),
+        auteur: 4,
+        date: horloge(),
+      );
+      final lignes = await (db.select(
+        db.journalAudits,
+      )..where((t) => t.objet.equals('Adhesion'))).get();
+      expect(
+        lignes.map((r) => r.motif!),
+        contains('JEAN quitte G (motif retrait, effet avril 2026)'),
+      );
+      expect(lignes.map((r) => r.auteur).toSet(), {4});
+      // Retrait du dernier membre de G : la ligne Famille (§4.6) s'ajoute,
+      // les objets restent distincts — pas de double traçage. (La création de
+      // G a laissé sa propre ligne Famille : on isole bien la ligne §4.6.)
+      final lignesFamille = await (db.select(
+        db.journalAudits,
+      )..where((t) => t.objet.equals('Famille'))).get();
+      expect(
+        lignesFamille.where(
+          (r) => r.objetId == g.famille.id! && (r.motif ?? '').contains('§4.6'),
+        ),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'crash après le point d\'audit sur SQLite réel : ni adhésion ni ligne en '
+    'base (l\'audit vit dans la transaction)',
+    () async {
+      final jean = await annuaire.creerPersonne(nom: 'JEAN');
+      final f = await annuaire.creerFamille(nom: 'F', membres: []);
+      final quiLachent = MembershipService(
+        _FamillesLachantApresJournal(familles),
+        SessionRepositoryImpl(db),
+        horloge: horloge,
+      );
+
+      await expectLater(
+        quiLachent.ajouterMembre(
+          familleId: f.famille.id!,
+          personneId: jean,
+          dateReelle: DateTime(2026, 2, 10),
+          auteur: 1,
+          date: horloge(),
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(await familles.membresDeFamille(f.famille.id!), isEmpty);
+      expect(
+        await (db.select(
+          db.journalAudits,
+        )..where((t) => t.objet.equals('Adhesion'))).get(),
+        isEmpty,
+      );
+    },
+  );
+}
+
+/// Décorateur qui écrit VRAIMENT la ligne (dans la transaction) puis échoue :
+/// le rollback SQLite doit emporter et l'adhésion, et la ligne (M1).
+class _FamillesLachantApresJournal implements FamilleRepository {
+  _FamillesLachantApresJournal(this._interne);
+
+  final FamilleRepository _interne;
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) =>
+      _interne.transaction(action);
+
+  @override
+  Future<Famille?> familleParId(int id) => _interne.familleParId(id);
+
+  @override
+  Future<Personne?> personneParId(int id) => _interne.personneParId(id);
+
+  @override
+  Future<AdhesionCotisation?> adhesionActive(int familleId) =>
+      _interne.adhesionActive(familleId);
+
+  @override
+  Future<AdhesionFamille?> adhesionFamilleEnCours(int personneId) =>
+      _interne.adhesionFamilleEnCours(personneId);
+
+  @override
+  Future<int> insererAdhesionFamille(AdhesionFamille a) =>
+      _interne.insererAdhesionFamille(a);
+
+  @override
+  Future<void> journaliser(JournalAudit audit) async {
+    await _interne.journaliser(audit);
+    throw StateError('crash après le point d audit');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }

@@ -20,6 +20,7 @@ import '../../domain/values/date_effects.dart' show moisSuivant, premierDuMois;
 import '../../domain/values/motifs.dart';
 import '../../domain/values/statuts.dart';
 import '../active_session_provider.dart' show sessionCouranteProvider;
+import '../auth_controller.dart' show auteurIdCourant;
 import '../caisse_controllers.dart' show TypeEcriture;
 import '../corriger_mois_feuille.dart';
 import '../ecriture_detail_sheet.dart';
@@ -1007,6 +1008,8 @@ class FamilleDetailPage extends ConsumerWidget {
       final r = await service.retirerMembre(
         adhesionId: l.adhesion.id!,
         motifFin: choix as MotifFinAdhesion,
+        auteur: auteurIdCourant(ref),
+        date: ref.read(horlogeProvider)(),
       );
       messenger.showSnackBar(
         SnackBar(
@@ -1274,6 +1277,8 @@ class FamilleDetailPage extends ConsumerWidget {
         personneId: personneId,
         familleDeId: familleDe.id!,
         familleVersId: familleVers.id!,
+        auteur: auteurIdCourant(ref),
+        date: ref.read(horlogeProvider)(),
       );
       messenger.showSnackBar(
         const SnackBar(content: Text(AppTexts.membreTransfere)),
@@ -1564,6 +1569,8 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
       final a = await service.ajouterMembre(
         familleId: widget.familleId,
         personneId: personneId,
+        auteur: auteurIdCourant(ref),
+        date: ref.read(horlogeProvider)(),
       );
       _recherche.clear();
       setState(() {
