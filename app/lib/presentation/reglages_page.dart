@@ -11,10 +11,14 @@ import '../core/widgets/section_card.dart';
 import '../composition/providers.dart';
 import '../domain/values/roles.dart';
 import 'auth_controller.dart';
+import 'biometrie.dart';
+import '../domain/verrou/verrouillage.dart';
 import 'reglages_controllers.dart';
 import 'routes.dart';
 import 'theme_controllers.dart';
 import 'ui_mapper.dart';
+import 'verrou_controllers.dart';
+import 'verrou_page.dart';
 
 /// S26 — Réglages et sauvegarde (README_UI §S26, fiche 6.2) : ligne
 /// connecté en lecture seule (les comptes sont l'affaire du gestionnaire,
@@ -37,11 +41,23 @@ class _ReglagesPageState extends ConsumerState<ReglagesPage> {
   int? _derniereExport;
   String _version = '—';
 
+  /// Résolutions hors chemin de peinture : `local_auth` ne répond jamais sous
+  /// fake-async et le channel version non plus — jamais d'`await` dans
+  /// `build()` (précédent verrou_page.dart).
+  bool? _biometrieDisponible;
+
   @override
   void initState() {
     super.initState();
     _charger();
     _chargerVersion();
+    _resoudreBiometrie();
+  }
+
+  Future<void> _resoudreBiometrie() async {
+    final dispo = await ref.read(biometrieProvider).disponible();
+    if (!mounted) return;
+    setState(() => _biometrieDisponible = dispo);
   }
 
   Future<void> _charger() async {
@@ -208,11 +224,75 @@ class _ReglagesPageState extends ConsumerState<ReglagesPage> {
         const SizedBox(height: 12),
         SectionCard(
           titre: AppTexts.securiteTitre,
-          enfant: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.lock_outline),
-            title: const Text(AppTexts.securiteTitre),
-            subtitle: const Text(AppTexts.securiteSousTitre),
+          enfant: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                key: const Key('s26-ligne-pin'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.lock_outline),
+                title: const Text(AppTexts.verrouChangerPin),
+                // Jamais la biométrie promise sans capteur résolu disponible.
+                subtitle: const Text(AppTexts.securiteSousTitrePin),
+                // Pas de route go_router pour le mode réglages : la porte
+                // inline du garde n'a pas d'URL — push Materials simple.
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const VerrouPage(mode: VerrouMode.reglages),
+                  ),
+                ),
+              ),
+              // Sans capteur, afficher la bascule serait un mensonge : la
+              // disponibilité est résolue hors peinture, jamais devinée.
+              if (_biometrieDisponible == true)
+                SwitchListTile(
+                  key: const Key('s26-bascule-biometrie'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(AppTexts.verrouBiometrie),
+                  subtitle: const Text(AppTexts.verrouBiometrieAide),
+                  value: ref.watch(prefererBiometrieProvider),
+                  onChanged: (valeur) => ref
+                      .read(prefererBiometrieProvider.notifier)
+                      .activer(valeur),
+                ),
+              Text(
+                AppTexts.verrouDelai,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 8),
+              // Valeur lue à la source à chaque peinture : `changerDelai`
+              // écrit la préférence avant que le segment ne se repeigne.
+              SegmentedButton<DelaiVerrou>(
+                segments: const [
+                  ButtonSegment(
+                    value: DelaiVerrou.immediat,
+                    label: Text(AppTexts.verrouDelaiImmediat),
+                  ),
+                  ButtonSegment(
+                    value: DelaiVerrou.uneMinute,
+                    label: Text(AppTexts.verrouDelaiUneMinute),
+                  ),
+                  ButtonSegment(
+                    value: DelaiVerrou.cinqMinutes,
+                    label: Text(AppTexts.verrouDelaiCinqMinutes),
+                  ),
+                  ButtonSegment(
+                    value: DelaiVerrou.jamais,
+                    label: Text(AppTexts.verrouDelaiJamais),
+                  ),
+                ],
+                selected: {ref.read(controleurVerrouProvider.notifier).delai()},
+                onSelectionChanged: (choix) => ref
+                    .read(controleurVerrouProvider.notifier)
+                    .changerDelai(choix.first),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                AppTexts.securiteNoteHonnete,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),

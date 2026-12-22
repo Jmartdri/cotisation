@@ -425,8 +425,11 @@ abstract final class AppTexts {
   static const String themeClair = 'Clair';
   static const String themeSombre = 'Sombre';
   static const String securiteTitre = 'Sécurité';
-  static const String securiteSousTitre =
-      'Verrouillage par PIN — bientôt disponible';
+  static const String securiteSousTitrePin = 'Changer le PIN d’accès';
+  static const String securiteNoteHonnete =
+      'Le verrou gêne l’accès ; il ne chiffre pas les données. Un PIN oublié '
+      'impose une réinstallation avec restauration de sauvegarde — aucune '
+      'réinitialisation possible sans l’ancien PIN.';
   static const String blocTechnique = 'Technique';
 
   // --- S27 — Verrouillage (6.3) ----------------------------------------------

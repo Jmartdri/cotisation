@@ -14,6 +14,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// Cycle de vie simulé (6.3) : le stream réel de `AppLifecycleReel` ne répond
+/// jamais sous fake-async — un boot widget qui monte `controleurVerrouProvider`
+/// sans full-router (S26) écrase cette seam par un muet sans horodatages.
+class AppLifecycleSimule extends AppLifecycle {
+  @override
+  Stream<AppLifecycleState> get etats =>
+      const Stream<AppLifecycleState>.empty();
+
+  @override
+  DateTime? dernierPause;
+
+  @override
+  DateTime? dernierReveil;
+}
+
 /// Session simulée (6.3) : le stockage sécurisé réel n'est jamais réhydraté
 /// en test et son écriture part vers un plugin muet sous fake-async — la
 /// coque gardee (task 6) résout l'identité AU DÉMARRAGE, donc tout boot

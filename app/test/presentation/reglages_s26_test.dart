@@ -4,9 +4,13 @@ import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/domain/repositories/savegarde.dart';
+import 'package:cotisation/domain/verrou/verrouillage.dart';
+import 'package:cotisation/presentation/biometrie.dart';
 import 'package:cotisation/presentation/caisse_controllers.dart';
 import 'package:cotisation/presentation/preferences_store.dart';
 import 'package:cotisation/presentation/reglages_page.dart';
+import 'package:cotisation/presentation/verrou_controllers.dart';
+import 'package:cotisation/presentation/verrou_page.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,6 +76,53 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  /// Boot de la carte Sécurité (6.3) : le verrou consomme le cycle de vie,
+  /// dont le stream réel ne répond jamais sous fake-async — la seam écrasée
+  /// livre un muet. Le container est rendu pour que le test affirme par le
+  /// même seam que `changerDelai` (préférence relue par le notifier).
+  Future<ProviderContainer> bootSecurite(
+    WidgetTester tester, {
+    Biomtrie? biometrie,
+  }) async {
+    SharedPreferences.setMockInitialValues({});
+    await PreferencesStore.initialiser();
+    final c = ProviderContainer(
+      overrides: overridesCoque(db, [
+        appLifecycleProvider.overrideWithValue(AppLifecycleSimule()),
+        biometrieProvider.overrideWithValue(biometrie ?? BiomtrieFake()),
+      ]),
+    );
+    addTearDown(c.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(title: const Text(AppTexts.reglagesSauvegarde)),
+            body: ReglagesPage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return c;
+  }
+
+  /// Amène la carte Sécurité à l'écran : ses lignes sont peintes mais hors
+  /// viewport — `scrollUntilVisible` échoue sur sa garde « déjà visible »
+  /// quand la cible est peinte hors écran, d'où le `drag` direct borné.
+  Future<void> versSecurite(WidgetTester tester) async {
+    for (var i = 0; i < 10; i++) {
+      final cible = find.text(AppTexts.verrouDelai);
+      if (cible.evaluate().isNotEmpty && tester.getRect(cible).bottom <= 600) {
+        return;
+      }
+      await tester.drag(find.byType(ListView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+    }
+    fail('la carte Sécurité ne vient jamais à l’écran');
   }
 
   testWidgets('S26 affiche l’opérateur connecté en lecture seule', (
@@ -247,6 +298,91 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  // --- Carte Sécurité active (6.3, task 7) -----------------------------------
+
+  testWidgets('S26 : choisir 5 minutes dans le segment délai persiste '
+      'cleDelaiVerrou', (tester) async {
+    final c = await bootSecurite(tester);
+    await versSecurite(tester);
+
+    await tester.tap(find.text(AppTexts.verrouDelaiCinqMinutes));
+    await tester.pumpAndSettle();
+
+    // Le même seam que `changerDelai` : PreferencesStore, clé cleDelaiVerrou.
+    expect(PreferencesStore.lireString(cleDelaiVerrou), '5min');
+    expect(
+      c.read(controleurVerrouProvider.notifier).delai(),
+      DelaiVerrou.cinqMinutes,
+    );
+  });
+
+  testWidgets('S26 : « Jamais » reste visible et sélectionnable (jamais '
+      'd’impasse)', (tester) async {
+    final c = await bootSecurite(tester);
+    await versSecurite(tester);
+
+    final segment = tester.widget<SegmentedButton<DelaiVerrou>>(
+      find.byType(SegmentedButton<DelaiVerrou>).last,
+    );
+    // Le segment n'est jamais désactivé, quelle que soit la valeur.
+    expect(segment.selected, {DelaiVerrou.immediat});
+
+    await tester.tap(find.text(AppTexts.verrouDelaiJamais));
+    await tester.pumpAndSettle();
+
+    expect(PreferencesStore.lireString(cleDelaiVerrou), 'jamais');
+    expect(
+      c.read(controleurVerrouProvider.notifier).delai(),
+      DelaiVerrou.jamais,
+    );
+  });
+
+  testWidgets('S26 : la ligne PIN pousse VerrouPage en mode réglages', (
+    tester,
+  ) async {
+    await bootSecurite(tester);
+    await versSecurite(tester);
+
+    await tester.tap(find.byKey(const Key('s26-ligne-pin')));
+    await tester.pumpAndSettle();
+
+    final page = tester.widget<VerrouPage>(find.byType(VerrouPage));
+    expect(page.mode, VerrouMode.reglages);
+  });
+
+  testWidgets('S26 : la note d’honnêteté (pas de chiffrement) est visible', (
+    tester,
+  ) async {
+    await bootSecurite(tester);
+    await versSecurite(tester);
+
+    expect(find.text(AppTexts.securiteNoteHonnete), findsOneWidget);
+  });
+
+  testWidgets('S26 : sans capteur, le sous-titre PIN ne promet jamais la '
+      'biométrie et la bascule reste absente', (tester) async {
+    await bootSecurite(tester, biometrie: BiomtrieFake(dispo: false));
+    await versSecurite(tester);
+
+    expect(find.textContaining('biométrie'), findsNothing);
+    expect(find.byKey(const Key('s26-bascule-biometrie')), findsNothing);
+    // Le sous-titre honnête est là, sans promesse de biométrie.
+    expect(find.text(AppTexts.securiteSousTitrePin), findsOneWidget);
+  });
+
+  testWidgets('S26 : avec capteur, la bascule biométrie opt-in est visible '
+      'et persistée', (tester) async {
+    await bootSecurite(tester, biometrie: BiomtrieFake(dispo: true));
+    await versSecurite(tester);
+
+    final bascule = find.byKey(const Key('s26-bascule-biometrie'));
+    expect(tester.widget<SwitchListTile>(bascule).value, isFalse);
+    await tester.tap(bascule);
+    await tester.pumpAndSettle();
+
+    expect(PreferencesStore.lireBool(cleBiometrie), isTrue);
+  });
 }
 
 /// Spy du port : écrit un vrai fichier pour l'export, compte les

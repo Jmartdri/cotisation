@@ -176,6 +176,10 @@ class ControleurVerrou extends Notifier<bool> {
     );
   }
 
+  /// Délai réglé, lu à la source (préférence courante) : S26 peint la valeur
+  /// sans que le notifier ait à la mémoriser.
+  DelaiVerrou delai() => lireDelai();
+
   /// Referme la porte si le délai l'exige (le « jamais » ne ferme jamais).
   void arremer() {
     if (state) return;
