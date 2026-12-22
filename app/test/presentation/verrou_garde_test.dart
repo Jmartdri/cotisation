@@ -393,19 +393,24 @@ void main() {
     await coquePropre(tester, c, db);
   });
 
-  testWidgets('delai jamais : aucune porte, coque peinte directement', (
-    tester,
-  ) async {
+  testWidgets('delai jamais : aucune re-arme a la reprise', (tester) async {
     await ecrireDelai(DelaiVerrou.jamais);
     final c = container();
     addTearDown(c.dispose);
-    // Verrou NON levé à dessein : « jamais » arme faux, la porte n'existe pas.
-    await coqueDeverrouillee(tester, c, lever: false);
-
-    expect(find.byType(VerrouPage), findsNothing);
-    expect(find.text(AppTexts.verrouTitre), findsNothing);
+    // Le « jamais » ne se juge qu'à la reprise : porte levée, coque peinte.
+    await coqueDeverrouillee(tester, c);
     expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text(AppTexts.accueil), findsWidgets);
+
+    cycle.pause();
+    maintenant = maintenant.add(const Duration(minutes: 10));
+    cycle.resume();
+    await tester.pump();
+
+    // Dix minutes plus tard, la reprise ne ferme pas la porte : la coque
+    // reste peinte. (AU LANCEMENT en revanche la porte s'impose, quel que
+    // soit le délai — voir « armement a froid en ordre de production ».)
+    expect(find.byType(VerrouPage), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
   });
 
   testWidgets('pause puis reprise apres le delai 1 min : verrou rearme, la '
