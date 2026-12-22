@@ -240,6 +240,21 @@ class FakeFamilleRepository implements FamilleRepository {
       adhesions.values.where((a) => a.familleId == familleId).toList();
 
   @override
+  Future<bool> supprimerPlanifiee(int familleId, int sessionId) async {
+    final cible = adhesions.values
+        .where(
+          (a) =>
+              a.familleId == familleId &&
+              a.sessionId == sessionId &&
+              a.statutAdhesion == StatutAdhesionCotisation.planifiee,
+        )
+        .firstOrNull;
+    if (cible == null) return false;
+    adhesions.remove(cible.id);
+    return true;
+  }
+
+  @override
   Future<List<AdhesionCotisation>>
   adhesionsPlanifieesDeToutesSessions() async => adhesions.values
       .where((a) => a.statutAdhesion == StatutAdhesionCotisation.planifiee)

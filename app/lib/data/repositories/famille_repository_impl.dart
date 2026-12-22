@@ -169,6 +169,21 @@ class FamilleRepositoryImpl implements FamilleRepository {
   }
 
   @override
+  Future<bool> supprimerPlanifiee(int familleId, int sessionId) async {
+    // Le filtre `planifiee` est dans le WHERE : une active ou une passée ne
+    // peut pas être effacée par cette voie, même par erreur d'appel.
+    final n =
+        await (_db.delete(_db.adhesionCotisations)..where(
+              (t) =>
+                  t.familleId.equals(familleId) &
+                  t.sessionId.equals(sessionId) &
+                  t.statut.equalsValue(StatutAdhesionCotisation.planifiee),
+            ))
+            .go();
+    return n > 0;
+  }
+
+  @override
   Stream<List<AdhesionCotisation>> watchAdhesionsDeSession(int sessionId) {
     final q = _db.select(_db.adhesionCotisations)
       ..where((t) => t.sessionId.equals(sessionId));

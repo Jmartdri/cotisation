@@ -34,6 +34,11 @@ abstract interface class FamilleRepository {
   /// Adhésions `planifiee` d'une session (bascule d'ouverture, 2.3/3.1).
   Future<List<AdhesionCotisation>> adhesionsPlanifieesDeSession(int sessionId);
 
+  /// Décoche S23 : supprime l'adhésion cotisation `planifiee` de cette famille
+  /// pour cette session. `false` si aucune n'existe — le port ne décide pas,
+  /// c'est le service qui qualifie le refus et trace (règle 31).
+  Future<bool> supprimerPlanifiee(int familleId, int sessionId);
+
   /// Adhésions `planifiee` de toutes les sessions (automate 3.1).
   Future<List<AdhesionCotisation>> adhesionsPlanifieesDeToutesSessions();
 
