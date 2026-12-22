@@ -19,7 +19,7 @@ Cadrage validé avec le partenaire (21/12) :
 - [x] **S25** `/plus/audit` : liste live date/objet/résumé/auteur, filtres composables, tap → feuille détail avant/après + motif, lecture seule stricte ; l'entrée Plus n'est plus « bientôt ». *(commits `35b196b` + `052ce01`)*
 - [x] **S27** : porte plein écran, pose forcée au premier lancement (PIN + confirmation), mauvais PIN refusé sans écraser le hash, biométrie si activée **et** disponible, mode réglages (changer PIN, ancien exigé). *(commit `9385fd3`)*
 - [x] Garde de session **au-dessus du navigateur** (la porte remplace coque + routes poussées) ; après déverrouillage : état « Ouverture des mois… » puis S01 seulement quand A23 est fini en base ; cycle de vie → ré-armement selon délai. *(commits `6cb4df7` + `ebae70e`)*
-- [x] **S26 Sécurité active** : segment délai 4 valeurs persisté (jamais = pas de porte, réglage visible), ligne PIN → S26 réglages, note honnête « le verrou gêne l'accès, il ne chiffre pas ». *(commit `7f9bb01`)*
+- [x] **S26 Sécurité active** : segment délai 4 valeurs persisté (jamais = pas de re-verrouillage à la reprise ; le lancement exige toujours le PIN), ligne PIN → S26 réglages, note honnête « le verrou gêne l'accès, il ne chiffre pas ». *(commit `7f9bb01`)*
 
 ## DoD fiche
 

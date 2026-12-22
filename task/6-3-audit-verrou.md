@@ -30,5 +30,5 @@
 
 - [x] S25 : les filtres objet/période/famille testés widget ; une ligne avant/après par changement tracé ; aucune donnée inventée quand un champ est nul. *(renommage tracé de bout en bout, sans rechargement : « apres un renommage via l'app, la ligne apparait sans rechargement » ; côté data : « renommage tracé en base (règle 31) » et « renommage personne tracé en base (règle 31) », `famille_repository_test.dart`)*
 - [x] Redémarrage app → PIN exigé ; mauvais PIN refusé sans écraser le hash ; bon PIN → rattrapage A23 exécuté **avant** l'affichage de S01 (test d'ordre).
-- [x] Délai « jamais » : pas de verrou, mais le réglage reste visible dans S26 (pas d'impasse silencieuse).
+- [x] Délai « jamais » : pas de re-verrouillage à la reprise, mais le PIN reste exigé à chaque **lancement** (README_UI S27 ; ordonnance partenaire 22/12), et le réglage reste visible dans S26 (pas d'impasse silencieuse).
 - [x] Analyze 0 issue ; tests verts ; APK arm64 livré. *(**431/431**, `dart analyze lib test` = 0, APK arm64 `1.1.0+2` — 23,6 Mo)*
