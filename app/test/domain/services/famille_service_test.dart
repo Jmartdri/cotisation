@@ -420,6 +420,34 @@ void main() {
     });
 
     test(
+      'motif transmis → porté par la ligne d\'audit (S12, règle 31)',
+      () async {
+        final f = await service.creerFamille(nom: 'F', membres: const []);
+        await service.marquerFamilleSortie(f.famille.id!, motif: 'Décès');
+
+        final ligne = familles.journal
+            .where((l) => l.objet == 'Famille' && l.objetId == f.famille.id)
+            .single;
+        expect(ligne.champ, 'statut');
+        expect(ligne.valeurApres, StatutFamille.sortie.name);
+        expect(ligne.motif, 'Décès');
+      },
+    );
+
+    test(
+      'motif absent → motif par défaut §4.6 (comportement inchangé)',
+      () async {
+        final f = await service.creerFamille(nom: 'F', membres: const []);
+        await service.marquerFamilleSortie(f.famille.id!);
+
+        final ligne = familles.journal
+            .where((l) => l.objet == 'Famille' && l.objetId == f.famille.id)
+            .single;
+        expect(ligne.motif, 'Départ du dernier membre');
+      },
+    );
+
+    test(
       'marquer sortie une famille déjà sortie → transition illégale',
       () async {
         final f = await service.creerFamille(nom: 'F', membres: const []);

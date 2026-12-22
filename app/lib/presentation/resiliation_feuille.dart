@@ -90,6 +90,16 @@ class _FeuilleResiliationState extends ConsumerState<_FeuilleResiliation> {
     if (choisie != null) setState(() => _date = choisie);
   }
 
+  /// Libellé FR du chip choisi (jamais la clé interne) — l'écran qui demande
+  /// un motif doit l'écouter : il est porté par la ligne d'audit du moteur.
+  /// « Autre » rend son libellé, la feuille n'ayant pas de champ texte libre.
+  String? get _libelleMotif {
+    for (final (cle, libelle) in _motifs) {
+      if (cle == _motif) return libelle;
+    }
+    return null;
+  }
+
   /// Le geste confirmé : le moteur écrit (statut sortie, tracé §4.6) ; la
   /// feuille se referme, la fiche s'actualise (bandeaux T2, crédits S01).
   Future<void> _resilier() async {
@@ -104,7 +114,10 @@ class _FeuilleResiliationState extends ConsumerState<_FeuilleResiliation> {
     );
     if (ok != true) return;
     try {
-      await service.marquerFamilleSortie(widget.famille.id!);
+      await service.marquerFamilleSortie(
+        widget.famille.id!,
+        motif: _libelleMotif,
+      );
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
       return;

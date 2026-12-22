@@ -554,6 +554,10 @@ void main() {
         findsNothing,
       );
 
+      // L'écran qui demande écoute : le chip « Décès » choisi doit ressortir
+      // dans la ligne d'audit que le moteur écrit (6.5, motif porté au journal).
+      await tapKey(tester, const Key('motif-resiliation-deces'));
+
       // Bouton tonal d'alerte → ConfirmSheet → le moteur écrit (tracé).
       await tapKey(tester, const Key('bouton-resilier-famille'));
       expect(
@@ -567,13 +571,28 @@ void main() {
       await attendreSnack(tester, AppTexts.familleSortieMarquee);
 
       var statut = StatutFamille.active;
+      String? motifJournal;
       await tester.runAsync(() async {
         final fraiche = await (db.select(
           db.familles,
         )..where((t) => t.id.equals(e1.f))).getSingle();
         statut = fraiche.statut;
+        motifJournal = (await db.select(db.journalAudits).get())
+            .where(
+              (l) =>
+                  l.objet == 'Famille' &&
+                  l.objetId == e1.f &&
+                  l.champ == 'statut',
+            )
+            .map((l) => l.motif)
+            .join(' | ');
       });
       expect(statut, StatutFamille.sortie);
+      expect(
+        motifJournal,
+        AppTexts.motifResiliationDeces,
+        reason: 'la ligne « Famille … sortie » porte le libellé du chip',
+      );
 
       // Retour fiche : l'en-tête est en état sortie (bandeau posé par T2),
       // le stream de la famille ayant repoussé après l'écriture.

@@ -255,10 +255,16 @@ class FamilleService {
   }
 
   /// §4.6 : départ du dernier membre → statut sortie, jamais une suppression.
-  Future<Famille> marquerFamilleSortie(int familleId) async {
+  ///
+  /// [motif] (S12) : le libellé choisi à l'écran est porté par la ligne
+  /// d'audit existante (champ `motif` de `JournalAudit.tracer`, texte libre —
+  /// aucune migration). Optionnel et tolérant : absent, il garde le motif
+  /// générique §4.6.
+  Future<Famille> marquerFamilleSortie(int familleId, {String? motif}) async {
     final courante = await _familleOuErreur(familleId);
     final sortie = courante.marquerSortie();
     await _familles.majFamille(sortie);
+    final motifPropre = motif?.trim();
     await _journaliser(
       JournalAudit.tracer(
         objet: 'Famille',
@@ -269,7 +275,9 @@ class FamilleService {
         champ: 'statut',
         valeurAvant: courante.statut.name,
         valeurApres: sortie.statut.name,
-        motif: 'Départ du dernier membre',
+        motif: motifPropre == null || motifPropre.isEmpty
+            ? 'Départ du dernier membre'
+            : motifPropre,
       ),
     );
     return sortie;
