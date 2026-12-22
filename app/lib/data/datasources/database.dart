@@ -835,6 +835,95 @@ class AppDatabase extends _$AppDatabase {
         (rows) => rows.map(ObligationDetail.fromRow).toList(growable: false),
       );
 
+  /// S04 (6.5) — frise des mois d'UNE famille : un par mois de la session
+  /// (joint `session_mois` pour les mois sans obligation = non facturés),
+  /// dû net / payé lus de la vue `obligation_detail` (le dû net n'est jamais
+  /// stocké, D34). Si un mois porte une obligation annulée ET une valide, la
+  /// valide est retenue (annulées ensuite, plus ancienne id écrasée).
+  Stream<List<MoisFamille>> watchMoisFamille(int familleId, int sessionId) =>
+      customSelect(
+        '''
+        SELECT sm.id AS session_mois_id, sm.debut AS debut,
+               sm.sequence AS sequence, sm.statut AS statut_mois,
+               od.id AS obligation_id,
+               od.statut AS statut_obligation,
+               COALESCE(od.montant_due - od.total_ajustements, 0) AS du_net,
+               COALESCE(od.montant_paye, 0) AS paye
+        FROM session_mois sm
+        LEFT JOIN obligation_detail od
+          ON od.session_mois_id = sm.id AND od.famille_id = ?
+         AND od.id = (
+           SELECT o2.id FROM obligation_detail o2
+           WHERE o2.session_mois_id = sm.id AND o2.famille_id = ?
+           ORDER BY (o2.statut = 'annulee') ASC, o2.id DESC LIMIT 1
+         )
+        WHERE sm.session_id = ?
+        ORDER BY sm.sequence ASC
+        ''',
+        variables: [
+          Variable<int>(familleId),
+          Variable<int>(familleId),
+          Variable<int>(sessionId),
+        ],
+        readsFrom: {
+          sessionMois,
+          obligationMensuelles,
+          adhesionCotisations,
+          ajustementsObligations,
+        },
+      ).watch().map(
+        (rows) => rows.map(MoisFamille.fromRow).toList(growable: false),
+      );
+
+  /// S04 (6.5) — changements à venir d'UNE famille au `premierProchain`
+  /// (1ᵉʳ du prochain mois non ouvert) : adhésions prenant effet / finissant
+  /// à cette date, et mensuel projeté = effectif à cette date × barème en
+  /// vigueur à cette date (barème futur déjà enregistré retenu, D9). Même
+  /// forme SQL que `watchChangementsAu1erProchain`, restreinte à la famille.
+  Stream<ChangementsFamille> watchChangementsFamilleAu1er(
+    int familleId,
+    int sessionId,
+    DateTime premierProchain,
+  ) => customSelect(
+    '''
+    SELECT
+      (SELECT COUNT(*) FROM adhesion_familles
+         WHERE famille_id = ? AND debut_effet = ?) AS entrees,
+      (SELECT COUNT(*) FROM adhesion_familles
+         WHERE famille_id = ? AND fin_effet = ?) AS sorties,
+      (SELECT COUNT(*) FROM adhesion_familles
+         WHERE famille_id = ? AND debut_effet <= ?
+           AND (fin_effet IS NULL OR fin_effet > ?))
+      * COALESCE((SELECT montant FROM baremes
+                  WHERE session_id = ?
+                    AND date_debut <= ?
+                    AND (date_fin IS NULL OR date_fin >= ?)
+                  ORDER BY date_debut DESC LIMIT 1), 0) AS du_apres
+    ''',
+    variables: [
+      Variable<int>(familleId),
+      Variable<DateTime>(premierProchain),
+      Variable<int>(familleId),
+      Variable<DateTime>(premierProchain),
+      Variable<int>(familleId),
+      Variable<DateTime>(premierProchain),
+      Variable<DateTime>(premierProchain),
+      Variable<int>(sessionId),
+      Variable<DateTime>(premierProchain),
+      Variable<DateTime>(premierProchain),
+    ],
+    readsFrom: {adhesionFamilles, baremes},
+  ).watchSingle().map(ChangementsFamille.fromRow);
+
+  /// Date de sortie lue d'une famille = effet du départ de sa dernière tête
+  /// (§4.6 : la famille sort quand le dernier membre part) ; null si aucune
+  /// adhésion datée (famille semée sortie de main en main).
+  Stream<DateTime?> watchDateSortieFamille(int familleId) => customSelect(
+    'SELECT MAX(fin_effet) AS fin FROM adhesion_familles WHERE famille_id = ?',
+    variables: [Variable<int>(familleId)],
+    readsFrom: {adhesionFamilles},
+  ).watchSingle().map((row) => row.read<DateTime?>('fin'));
+
   /// Timeline des entrÃ©es/sorties d'une famille, date dÃ©croissante.
   /// Due du mois par famille (obligations non annulées) avec le nom de la
   /// famille — l'écran de détail du mois (3.2).
@@ -1316,6 +1405,79 @@ class ObligationDetail {
         row.read<String>('statut'),
       ),
     ),
+  );
+}
+
+/// Ligne de la frise S04 : un mois de la session vu par une famille
+/// (`watchMoisFamille`). Dû net et payé viennent de `obligation_detail` ;
+/// `obligationId` null = mois non encore facturé à cette famille.
+class MoisFamille {
+  const MoisFamille({
+    required this.sessionMoisId,
+    required this.debut,
+    required this.sequence,
+    required this.statutMois,
+    required this.duNet,
+    required this.paye,
+    this.obligationId,
+    this.statutObligation,
+  });
+
+  final int sessionMoisId;
+  final DateTime debut;
+  final int sequence;
+  final StatutSessionMois statutMois;
+  final int duNet;
+  final int paye;
+  final int? obligationId;
+  final StatutObligation? statutObligation;
+
+  bool get annulee => statutObligation == StatutObligation.annulee;
+  bool get facturee => obligationId != null;
+  int get manque {
+    final m = duNet - paye;
+    return m > 0 ? m : 0;
+  }
+
+  factory MoisFamille.fromRow(QueryRow row) => MoisFamille(
+    sessionMoisId: row.read<int>('session_mois_id'),
+    debut: row.read<DateTime>('debut'),
+    sequence: row.read<int>('sequence'),
+    statutMois: const StatutSessionMoisConverter().fromSql(
+      row.read<String>('statut_mois'),
+    ),
+    duNet: row.read<int>('du_net'),
+    paye: row.read<int>('paye'),
+    obligationId: row.read<int?>('obligation_id'),
+    statutObligation: row.read<String?>('statut_obligation') == null
+        ? null
+        : const StatutObligationConverter().fromSql(
+            row.read<String>('statut_obligation'),
+          ),
+  );
+}
+
+/// Ligne des changements à venir d'une famille au 1ᵉʳ du prochain mois non
+/// ouvert (`watchChangementsFamilleAu1er`) — valeurs lues, le mensuel projeté
+/// est calculé en SQL (effectif × barème en vigueur à cette date).
+class ChangementsFamille {
+  const ChangementsFamille({
+    required this.entrees,
+    required this.sorties,
+    required this.duApres,
+  });
+
+  final int entrees;
+  final int sorties;
+  final int duApres;
+
+  /// Vrai quand aucun mouvement : le bandeau S04 est alors masqué.
+  bool get vide => entrees == 0 && sorties == 0;
+
+  factory ChangementsFamille.fromRow(QueryRow row) => ChangementsFamille(
+    entrees: row.read<int>('entrees'),
+    sorties: row.read<int>('sorties'),
+    duApres: row.read<int>('du_apres'),
   );
 }
 

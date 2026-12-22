@@ -1,14 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../composition/providers.dart';
-import '../data/datasources/database.dart' show TransactionEntry;
+import '../data/datasources/database.dart'
+    show ChangementsFamille, MoisFamille, TransactionEntry;
 import '../domain/models/adhesion_famille.dart';
 import '../domain/models/famille.dart';
 import '../domain/models/personne.dart';
 import '../domain/models/session.dart';
 import '../domain/services/famille_service.dart';
+import '../domain/services/membership_service.dart' show MembershipService;
+import '../domain/values/date_effects.dart' show premierDuMois;
 import '../domain/values/statuts.dart';
 import 'active_session_provider.dart';
+import 'sessions_controllers.dart' show echeancierProvider;
 
 /// F2 — Familles & Membres : providers réactifs (streams Drift). Une écriture
 /// quelque part met à jour tous les écrans abonnés (DoD 2.4).
@@ -103,3 +107,51 @@ final reconduitesBrouillonIdsProvider = StreamProvider<Set<int>>((ref) {
       .watchReconduitesBrouillonIds(brouillon!.id!)
       .map((ids) => ids.toSet());
 });
+
+/// S04 (6.5) — frise des mois de la FAMILLE : un par mois de la session
+/// courante, dû net/payé/statuts lus (jamais de dû recalculé à l'écran).
+final moisFamilleProvider = StreamProvider.family<List<MoisFamille>, int>((
+  ref,
+  familleId,
+) {
+  final session = ref.watch(sessionCouranteProvider);
+  if (session?.id == null) return Stream.value(const <MoisFamille>[]);
+  return ref.watch(databaseProvider).watchMoisFamille(familleId, session!.id!);
+});
+
+/// Effectif actuel de la famille (règle 12 — têtes comptant au 1ᵉʳ du mois
+/// courant, lecture D2) ; alimente le sous-titre « {n} × {tarif} ».
+final effectifFamilleProvider = StreamProvider.family<int, int>((
+  ref,
+  familleId,
+) {
+  final maintenant = ref.watch(horlogeProvider)();
+  return ref
+      .watch(databaseProvider)
+      .watchEffectifAu(familleId, premierDuMois(maintenant));
+});
+
+/// S04 (6.5) — changements à venir de la famille au 1ᵉʳ du prochain mois non
+/// ouvert (même autorité que le moteur : `MembershipService.premierMoisNonOuvert`) ;
+/// null si tous les mois sont ouverts ou si l'échéancier n'est pas chargé.
+final changementsFamilleProvider =
+    StreamProvider.family<ChangementsFamille?, int>((ref, familleId) {
+      final session = ref.watch(sessionCouranteProvider);
+      if (session?.id == null) return Stream.value(null);
+      final mois = ref.watch(echeancierProvider(session!.id!));
+      if (mois.isLoading) return Stream.value(null);
+      final premier = MembershipService.premierMoisNonOuvert(
+        mois.value ?? const [],
+      );
+      if (premier == null) return Stream.value(null);
+      return ref
+          .watch(databaseProvider)
+          .watchChangementsFamilleAu1er(familleId, session.id!, premier);
+    });
+
+/// Date de sortie lue (départ de la dernière tête, §4.6) ; null si la famille
+/// est active ou si aucune adhésion datée n'existe.
+final dateSortieFamilleProvider = StreamProvider.family<DateTime?, int>(
+  (ref, familleId) =>
+      ref.watch(databaseProvider).watchDateSortieFamille(familleId),
+);

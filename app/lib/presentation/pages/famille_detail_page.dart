@@ -5,13 +5,13 @@ import 'package:go_router/go_router.dart';
 import '../../composition/providers.dart';
 import '../../core/format/app_formats.dart';
 import '../../core/textes/app_texts.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_dims.dart';
-import '../../core/widgets/amount_text.dart';
 import '../../core/widgets/impact_preview.dart';
-import '../../core/widgets/section_card.dart';
+import '../../core/widgets/month_strip.dart';
 import '../../core/widgets/status_chip.dart';
 import '../../data/datasources/database.dart'
-    show RetardFamille, TransactionEntry;
+    show MoisFamille, RetardFamille, TransactionEntry;
 import '../../domain/models/adhesion_famille.dart';
 import '../../domain/models/famille.dart';
 import '../../domain/services/membership_service.dart' show MembershipService;
@@ -21,14 +21,18 @@ import '../../domain/values/statuts.dart';
 import '../active_session_provider.dart' show sessionCouranteProvider;
 import '../ecriture_detail_sheet.dart';
 import '../familles_controllers.dart';
+import '../ouverture_mois_controllers.dart' show StatutObligationUi;
 import '../sessions_controllers.dart'
     show baremeCourantProvider, echeancierProvider;
 import '../ui_mapper.dart';
 import '../versement_controllers.dart' show retardsFamillesProvider;
 
-/// Fiche famille (2.4) : entête (nom, statut, crédit), membres avec effet au
-/// mois suivant visualisé, mouvements (ajouter / retirer / transférer),
-/// marquer sortie, accès dues et transactions. Consultation éternelle (D19).
+/// S04 — Fiche famille en HUB (6.5) : en-tête à trois chiffres (lectures
+/// seules), frise des mois de la famille, bandeau de changements à venir,
+/// onglets Mois · Membres · Argent, barre d'actions fixe (Versement ·
+/// + Membre · ⋯). Famille sortie : en-tête grisé, bandeaux date et crédit
+/// en attente, « + Membre » masqué, Versement conservé (recouvrement).
+/// Consultation éternelle (D19).
 class FamilleDetailPage extends ConsumerWidget {
   const FamilleDetailPage({required this.familleId, super.key});
 
@@ -37,103 +41,456 @@ class FamilleDetailPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final detail = ref.watch(familleDetailProvider(familleId));
-    final membres = ref.watch(membresAvecNomProvider(familleId));
-    final credit = ref.watch(soldeFamilleProvider(familleId));
     return detail.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text(messageErreur(e))),
-      data: (d) => ListView(
+      // Loading → rien (contrat 6.5 : jamais de spinner sous pumpAndSettle).
+      loading: () => const Scaffold(body: SizedBox.shrink()),
+      error: (e, _) => Scaffold(
+        appBar: AppBar(title: const Text(AppTexts.familles)),
+        body: Center(child: Text(messageErreur(e))),
+      ),
+      data: (d) => _hub(context, ref, d.famille),
+    );
+  }
+
+  Widget _hub(BuildContext context, WidgetRef ref, Famille famille) {
+    final sortie = !famille.estActive;
+    final credit = ref.watch(soldeFamilleProvider(familleId));
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                famille.nom,
+                style: sortie
+                    ? const TextStyle(
+                        color: Colors.grey,
+                        fontWeight: FontWeight.w500,
+                      )
+                    : null,
+              ),
+            ),
+            FamilleStatusChip(statutFamilleUi(famille.statut)),
+          ],
+        ),
+      ),
+      body: DefaultTabController(
+        length: 3,
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(AppSpacing.m),
+                children: [
+                  _entete(context, ref, famille, credit),
+                  if (sortie) _bandeauSortie(context, ref),
+                  if (sortie) _bandeauCreditSortie(context, credit),
+                  _friseFamille(context, ref),
+                  _bandeauChangements(context, ref),
+                ],
+              ),
+            ),
+            TabBar(
+              tabs: const [
+                Tab(key: Key('onglet-mois'), text: AppTexts.ongletMois),
+                Tab(key: Key('onglet-membres'), text: AppTexts.ongletMembres),
+                Tab(key: Key('onglet-argent'), text: AppTexts.ongletArgent),
+              ],
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _ongletMois(context, ref),
+                  _ongletMembres(context, ref, famille),
+                  _ongletArgent(context, ref),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: _barreActions(context, ref, famille, credit),
+    );
+  }
+
+  // ------------------------------------------------------------- en-tête S04
+
+  /// Trois chiffres lus (D29/D34, aucune arithmétique d'écran) : reste dû
+  /// (ambre si > 0), crédit (bleu si > 0), cotisation mensuelle avec le
+  /// sous-titre « {n} × {tarif} » (effectif actuel — règle 12).
+  Widget _entete(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+    AsyncValue<int> credit,
+  ) {
+    final sortie = !famille.estActive;
+    final s = AppSemantiques.de(context);
+    final solde = credit.value;
+    final retards = ref.watch(retardsFamillesProvider);
+    final resteDu = retards.hasValue
+        ? retards.requireValue
+              .where((r) => r.familleId == familleId)
+              .fold<int>(0, (t, r) => t + r.manque.value)
+        : null;
+    final effectif = ref.watch(effectifFamilleProvider(familleId));
+    final tarif = ref.watch(baremeCourantProvider)?.montant.value;
+    final mensuel = effectif.hasValue && tarif != null
+        ? effectif.requireValue * tarif
+        : null;
+    return Card(
+      // Famille sortie : en-tête grisé (marbre A7), plus que le passé.
+      color: sortie
+          ? Theme.of(context).colorScheme.surfaceContainerHighest
+          : null,
+      child: Padding(
         padding: const EdgeInsets.all(AppSpacing.m),
+        child: Column(
+          key: const Key('entete-trois-chiffres'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(AppFormats.date(famille.dateCreation)),
+            const SizedBox(height: AppSpacing.s),
+            Row(
+              children: [
+                Expanded(
+                  child: _chiffre(
+                    contexte: context,
+                    titre: AppTexts.resteDu,
+                    valeur: resteDu == null
+                        ? null
+                        : AppFormats.montant(resteDu),
+                    couleur: (resteDu ?? 0) > 0 ? s.attention : null,
+                  ),
+                ),
+                Expanded(
+                  child: _chiffre(
+                    contexte: context,
+                    titre: AppTexts.credit,
+                    valeur: solde == null ? null : AppFormats.montant(solde),
+                    couleur: (solde ?? 0) > 0 ? s.info : null,
+                  ),
+                ),
+                Expanded(
+                  child: _chiffre(
+                    contexte: context,
+                    titre: AppTexts.parMois,
+                    valeur: mensuel == null
+                        ? null
+                        : AppFormats.montant(mensuel),
+                    sousTitre: effectif.hasValue && tarif != null
+                        ? AppTexts.cotisationSousTitre(
+                            effectif.requireValue,
+                            _sansUnite(AppFormats.montant(tarif)),
+                          )
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chiffre({
+    required BuildContext contexte,
+    required String titre,
+    String? valeur,
+    Color? couleur,
+    String? sousTitre,
+  }) {
+    final theme = Theme.of(contexte);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(titre, style: theme.textTheme.labelMedium),
+        Text(
+          valeur ?? AppTexts.montantVide,
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: couleur,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        if (sousTitre != null)
+          Text(sousTitre, style: theme.textTheme.bodySmall),
+      ],
+    );
+  }
+
+  // -------------------------------------------------- frise des mois famille
+
+  /// Une pastille par mois de la session (états lus — voir `watchMoisFamille`) ;
+  /// le tap pousse S06 (branché en T3) : no-op documenté en attendant, jamais
+  /// un crash.
+  Widget _friseFamille(BuildContext context, WidgetRef ref) {
+    final lignes = ref.watch(moisFamilleProvider(familleId));
+    return lignes.when(
+      loading: () => const SizedBox.shrink(),
+      error: (e, _) => Text(messageErreur(e)),
+      data: (mois) {
+        if (mois.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+          child: MonthStrip.etats(
+            key: const Key('month-strip-famille'),
+            puces: [for (final m in mois) _puce(m)],
+          ),
+        );
+      },
+    );
+  }
+
+  PuceMois _puce(MoisFamille l) {
+    final etat = !l.facturee
+        ? (l.statutMois == StatutSessionMois.aVenir
+              ? EtatPuceMois.aVenir
+              : EtatPuceMois.enAttente)
+        : l.annulee
+        ? EtatPuceMois.annule
+        : l.manque <= 0
+        ? EtatPuceMois.solde
+        : l.paye > 0
+        ? EtatPuceMois.partiel
+        : EtatPuceMois.enAttente;
+    return PuceMois(
+      etiquette: AppTexts.moisCourt[l.debut.month - 1],
+      tooltip: AppFormats.mois(l.debut),
+      etat: etat,
+      complement: etat == EtatPuceMois.partiel
+          ? AppFormats.montant(l.manque)
+          : null,
+      // TODO (T3 — S06) : pousser la feuille détail du mois (mois_s05_s06).
+      onTap: () {},
+    );
+  }
+
+  // ------------------------------------------------ bandeaux (sortie, futur)
+
+  /// Bandeau « Famille sortie le {date} » — date LUE (départ de la dernière
+  /// tête, §4.6) ; « Réactiver » n'existe pas (O3 non tranché, A7).
+  Widget _bandeauSortie(BuildContext context, WidgetRef ref) {
+    final date = ref.watch(dateSortieFamilleProvider(familleId));
+    final texte = date.value != null
+        ? AppTexts.familleSortieLe(AppFormats.date(date.value!))
+        : AppTexts.familleSortie;
+    return _bandeau(
+      cle: const Key('bandeau-sortie'),
+      icone: Icons.logout,
+      couleur: AppSemantiques.de(context).sortie,
+      texte: texte,
+    );
+  }
+
+  /// Bandeau bleu « Crédit {m} en attente » + bouton Rembourser (S18,
+  /// motif `rembourse_credit`) — le crédit d'une famille sortie s'éteint,
+  /// il doit rester remboursable (jamais perdu).
+  Widget _bandeauCreditSortie(BuildContext context, AsyncValue<int> credit) {
+    final c = credit.value;
+    if (c == null || c <= 0) return const SizedBox.shrink();
+    final s = AppSemantiques.de(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: Container(
+        key: const Key('bandeau-credit-sortie'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s,
+          vertical: AppSpacing.xs,
+        ),
+        decoration: BoxDecoration(
+          color: s.info.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(AppRadius.m),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.savings_outlined, size: AppSizes.icone, color: s.info),
+            const SizedBox(width: AppSpacing.s),
+            Expanded(
+              child: Text(
+                AppTexts.creditEnAttenteBandeau(AppFormats.montant(c)),
+              ),
+            ),
+            FilledButton.tonal(
+              key: const Key('bouton-rembourser-credit'),
+              onPressed: () => context.push(
+                '/decaissement/nouveau?familleId=$familleId'
+                '&motif=rembourseCredit',
+              ),
+              child: const Text(AppTexts.rembourser),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Bandeau des changements à venir (masqué sans mouvement de membres) :
+  /// « Au 1ᵉʳ {mois} : {±n} membres → {nouveau mensuel} par mois » — effectif
+  /// et tarif projetus LUS (`watchChangementsFamilleAu1er`).
+  Widget _bandeauChangements(BuildContext context, WidgetRef ref) {
+    final changements = ref.watch(changementsFamilleProvider(familleId));
+    final c = changements.value;
+    if (c == null || c.vide) return const SizedBox.shrink();
+    final session = ref.watch(sessionCouranteProvider);
+    if (session?.id == null) return const SizedBox.shrink();
+    final premier = MembershipService.premierMoisNonOuvert(
+      ref.watch(echeancierProvider(session!.id!)).value ?? const [],
+    );
+    if (premier == null) return const SizedBox.shrink();
+    return _bandeau(
+      cle: const Key('bandeau-changements'),
+      icone: Icons.info_outline,
+      couleur: AppSemantiques.de(context).info,
+      texte: AppTexts.bandeauChangementsFamille(
+        AppFormats.mois(premier),
+        AppTexts.deltaMembres(c.entrees, c.sorties),
+        AppFormats.montant(c.duApres),
+      ),
+    );
+  }
+
+  Widget _bandeau({
+    required Key cle,
+    required IconData icone,
+    required Color couleur,
+    required String texte,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: Row(
+        key: cle,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _entete(context, ref, d.famille, credit),
-          SectionCard(
-            titre: AppTexts.membresFamille,
-            enfant: membres.when(
-              loading: () => const LinearProgressIndicator(),
-              error: (e, _) => Text(messageErreur(e)),
-              data: (lignes) => _membres(context, ref, d.famille, lignes),
-            ),
-          ),
-          SectionCard(
-            titre: AppTexts.ajouterMembre,
-            enfant: _AjoutMembre(familleId: familleId),
-          ),
-          SectionCard(
-            titre: AppTexts.duesDeLaFamille,
-            enfant: ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(AppTexts.duesDeLaFamille),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/familles/$familleId/obligations'),
-            ),
-          ),
-          SectionCard(
-            titre: AppTexts.mouvementsCaisse,
-            enfant: _mouvements(context, ref),
-          ),
+          Icon(icone, size: AppSizes.icone, color: couleur),
+          const SizedBox(width: AppSpacing.s),
+          Expanded(child: Text(texte)),
         ],
       ),
     );
   }
 
-  /// Journal des écritures (S15) : tap = feuille de détail ; plus les deux
-  /// commandes de caisse qui partent de la famille (F1 encaisser, F4 sortir).
-  Widget _mouvements(BuildContext context, WidgetRef ref) {
-    return Column(
-      children: [
-        Wrap(
-          spacing: AppSpacing.s,
-          children: [
-            TextButton.icon(
-              key: const Key('nouveau-versement-depuis-famille'),
-              icon: const Icon(Icons.call_received),
-              label: const Text(AppTexts.nouveauVersement),
-              onPressed: () =>
-                  context.push('/versement/nouveau?familleId=$familleId'),
+  // -------------------------------------------------------------- les onglets
+
+  /// Onglet Mois (S05 complet en T3) : la liste honnête des mois de la
+  /// session pour cette famille, du plus récent à l'ancien — dû net et payé
+  /// lus, à venir non cliquable.
+  Widget _ongletMois(BuildContext context, WidgetRef ref) {
+    final lignes = ref.watch(moisFamilleProvider(familleId));
+    return lignes.when(
+      loading: () => const SizedBox.shrink(),
+      error: (e, _) => Center(child: Text(messageErreur(e))),
+      data: (mois) => ListView(
+        padding: const EdgeInsets.all(AppSpacing.m),
+        children: [
+          for (final l in mois.reversed)
+            ListTile(
+              key: Key('ligne-mois-${l.sessionMoisId}'),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(AppFormats.mois(l.debut)),
+              subtitle: Text(_sousTitreMois(l)),
+              trailing: l.facturee
+                  ? ObligationStatusChip(_statutObligationUi(l))
+                  : const Text('┄'),
+              // Tap → S06 (feuille détail du mois) : branché en T3 ; ici
+              // aucun geste = aucun crash (mois à venir jamais cliquable).
+              onTap: null,
             ),
-            TextButton.icon(
-              key: const Key('nouveau-decaissement'),
-              icon: const Icon(Icons.call_made),
-              label: const Text(AppTexts.nouveauDecaissement),
-              onPressed: () =>
-                  context.push('/decaissement/nouveau?familleId=$familleId'),
+        ],
+      ),
+    );
+  }
+
+  String _sousTitreMois(MoisFamille l) {
+    if (!l.facturee) {
+      return l.statutMois == StatutSessionMois.aVenir
+          ? AppTexts.moisOuvreLe(AppFormats.mois(l.debut))
+          : AppTexts.obligationEnAttente;
+    }
+    final base = AppTexts.moisDuEtPaye(
+      AppFormats.montant(l.duNet),
+      AppFormats.montant(l.paye),
+    );
+    return l.manque > 0
+        ? '$base · ${AppTexts.moisManque(AppFormats.montant(l.manque))}'
+        : base;
+  }
+
+  StatutObligationUi _statutObligationUi(MoisFamille l) {
+    if (l.annulee) return StatutObligationUi.annulee;
+    if (l.manque <= 0) return StatutObligationUi.solde;
+    return l.paye > 0
+        ? StatutObligationUi.partiel
+        : StatutObligationUi.enAttente;
+  }
+
+  /// Onglet Membres : la liste existante (S08 complet en T5) — tap = choisir,
+  /// menu de ligne = retirer/transférer (gestes tracés 6.4).
+  Widget _ongletMembres(BuildContext context, WidgetRef ref, Famille famille) {
+    final membres = ref.watch(membresAvecNomProvider(familleId));
+    return membres.when(
+      loading: () => const SizedBox.shrink(),
+      error: (e, _) => Center(child: Text(messageErreur(e))),
+      data: (lignes) => ListView(
+        padding: const EdgeInsets.all(AppSpacing.m),
+        children: [
+          if (lignes.isEmpty) Text(AppTexts.aucunePersonne),
+          for (final l in lignes)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(l.nom),
+              subtitle: Text(
+                _statutMembre(l.adhesion, _premierDuMoisCourant(ref)),
+              ),
+              trailing: l.adhesion.estEnCours && famille.estActive
+                  ? _actionsMembre(context, ref, famille, l)
+                  : null,
             ),
-          ],
-        ),
-        ref
-            .watch(transactionsFamilleProvider(familleId))
-            .when(
-              loading: () => const LinearProgressIndicator(minHeight: 2),
-              error: (e, _) => Text(messageErreur(e)),
-              data: (lignes) => lignes.isEmpty
-                  ? Text(AppTexts.aucunMouvement)
-                  : Column(
-                      children: [
-                        for (final t in lignes)
-                          ListTile(
-                            key: Key('mouvement-${t.type}-${t.id}'),
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(
-                              t.type == 'versement'
-                                  ? Icons.call_received
-                                  : Icons.call_made,
-                            ),
-                            title: Text(
-                              '${t.type == 'versement' ? '+' : '−'}'
-                              '${AppFormats.montant(t.montant.value)}',
-                            ),
-                            subtitle: Text(_ligneSecondaire(t)),
-                            trailing: t.statut == StatutEcriture.annule
-                                ? const Text(AppTexts.ecritureAnnulee)
-                                : null,
-                            onTap: () =>
-                                showEcritureDetailSheet(context, ref, t),
-                          ),
-                      ],
-                    ),
+        ],
+      ),
+    );
+  }
+
+  /// Onglet Argent : ledger sobre via `transactionsFamilleProvider` (S11
+  /// complet en T6) ; tap = feuille de détail S15 (existante).
+  Widget _ongletArgent(BuildContext context, WidgetRef ref) {
+    final lignes = ref.watch(transactionsFamilleProvider(familleId));
+    return lignes.when(
+      loading: () => const SizedBox.shrink(),
+      error: (e, _) => Center(child: Text(messageErreur(e))),
+      data: (transactions) => transactions.isEmpty
+          ? ListView(
+              padding: const EdgeInsets.all(AppSpacing.m),
+              children: [Text(AppTexts.aucunMouvement)],
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.all(AppSpacing.m),
+              itemCount: transactions.length,
+              itemBuilder: (context, i) {
+                final t = transactions[i];
+                return ListTile(
+                  key: Key('mouvement-${t.type}-${t.id}'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    t.type == 'versement'
+                        ? Icons.call_received
+                        : Icons.call_made,
+                  ),
+                  title: Text(
+                    '${t.type == 'versement' ? '+' : '−'}'
+                    '${AppFormats.montant(t.montant.value)}',
+                  ),
+                  subtitle: Text(_ligneSecondaire(t)),
+                  trailing: t.statut == StatutEcriture.annule
+                      ? const Text(AppTexts.ecritureAnnulee)
+                      : null,
+                  onTap: () => showEcritureDetailSheet(context, ref, t),
+                );
+              },
             ),
-      ],
     );
   }
 
@@ -146,88 +503,154 @@ class FamilleDetailPage extends ConsumerWidget {
     return partes.join(' · ');
   }
 
-  Widget _entete(
+  // ------------------------------------------------- barre d'actions fixe
+
+  /// [ Versement ] [ + Membre ] [ ⋯ ] — sortie : + Membre masqué, Versement
+  /// conservé (recouvrement d'arriérés, A7).
+  Widget _barreActions(
     BuildContext context,
     WidgetRef ref,
     Famille famille,
     AsyncValue<int> credit,
   ) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.m),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    famille.nom,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
+    return Material(
+      elevation: 8,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.s),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  key: const Key('bouton-versement'),
+                  // Ce geste est aussi la reprise de saisie après un refus
+                  // (S16) : un key pour le retrouver.
+                  icon: const Icon(Icons.call_received),
+                  label: const Text(AppTexts.versement),
+                  onPressed: () =>
+                      context.push('/versement/nouveau?familleId=$familleId'),
                 ),
-                FamilleStatusChip(statutFamilleUi(famille.statut)),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(AppFormats.date(famille.dateCreation)),
-            const SizedBox(height: AppSpacing.xs),
-            Row(
-              children: [
-                Text(AppTexts.credit),
+              ),
+              if (famille.estActive) ...[
                 const SizedBox(width: AppSpacing.s),
-                credit.when(
-                  loading: () => const Text(AppTexts.montantVide),
-                  error: (e, _) => Text(messageErreur(e)),
-                  data: (c) => AmountText(c, solde: true),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.s),
-            Wrap(
-              spacing: AppSpacing.s,
-              children: [
-                TextButton.icon(
-                  key: const Key('renommer-famille'),
-                  icon: const Icon(Icons.drive_file_rename_outline),
-                  label: const Text(AppTexts.renommer),
-                  onPressed: () => _renommer(context, ref, famille),
-                ),
-                if (famille.estActive)
-                  TextButton.icon(
-                    key: const Key('marquer-sortie'),
-                    icon: const Icon(Icons.logout),
-                    label: const Text(AppTexts.marquerSortie),
-                    onPressed: () => _marquerSortie(context, ref, famille),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('bouton-ajouter-membre'),
+                    icon: const Icon(Icons.person_add_alt),
+                    label: const Text(AppTexts.boutonMembre),
+                    onPressed: () => _feuilleAjoutMembre(context),
                   ),
+                ),
               ],
-            ),
-          ],
+              const SizedBox(width: AppSpacing.s),
+              _menuFamille(context, ref, famille, credit),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _membres(
+  /// S09 (feuille) : l'ajout de membre 6.4 (recherche → tap = choisir →
+  /// aperçu lu → bouton qui écrit) est lancé depuis la barre d'actions.
+  void _feuilleAjoutMembre(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: AppSpacing.m,
+            right: AppSpacing.m,
+            top: AppSpacing.s,
+            bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+          ),
+          child: SingleChildScrollView(
+            child: _AjoutMembre(familleId: familleId),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Menu ⋯ : Rembourser le crédit (S18 — MASQUÉ si crédit = 0) · Décaisser
+  /// un secours (S18) · Modifier le nom (feuille tracée existante) · Résilier
+  /// (S12, comportement actuel conservé) · Historique de la famille (S25
+  /// filtré).
+  Widget _menuFamille(
     BuildContext context,
     WidgetRef ref,
     Famille famille,
-    List<MembreAvecNom> lignes,
+    AsyncValue<int> credit,
   ) {
-    if (lignes.isEmpty) return Text(AppTexts.aucunePersonne);
-    final premier = _premierDuMoisCourant(ref);
-    return Column(
-      children: [
-        for (final l in lignes)
-          ListTile(
+    final aDuCredit = (credit.value ?? 0) > 0;
+    return PopupMenuButton<String>(
+      key: const Key('menu-plus-famille'),
+      tooltip: AppTexts.historique,
+      icon: const Icon(Icons.more_vert),
+      onSelected: (v) => switch (v) {
+        'rembourser' => context.push(
+          '/decaissement/nouveau?familleId=$familleId&motif=rembourseCredit',
+        ),
+        'secours' => context.push('/decaissement/nouveau?familleId=$familleId'),
+        'renommer' => _renommer(context, ref, famille),
+        'sortie' => _marquerSortie(context, ref, famille),
+        'historique' => context.push('/plus/audit?familleId=$familleId'),
+        _ => null,
+      },
+      itemBuilder: (context) => [
+        if (aDuCredit)
+          const PopupMenuItem(
+            key: Key('menu-rembourser-credit'),
+            value: 'rembourser',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.savings_outlined),
+              title: Text(AppTexts.motifRembourseCredit),
+            ),
+          ),
+        const PopupMenuItem(
+          key: Key('menu-decaisser-secours'),
+          value: 'secours',
+          child: ListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
-            title: Text(l.nom),
-            subtitle: Text(_statutMembre(l.adhesion, premier)),
-            trailing: l.adhesion.estEnCours && famille.estActive
-                ? _actionsMembre(context, ref, famille, l)
-                : null,
+            leading: Icon(Icons.volunteer_activism_outlined),
+            title: Text(AppTexts.decaisserUnSecours),
           ),
+        ),
+        const PopupMenuItem(
+          key: Key('renommer-famille'),
+          value: 'renommer',
+          child: ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.drive_file_rename_outline),
+            title: Text(AppTexts.renommer),
+          ),
+        ),
+        if (famille.estActive)
+          const PopupMenuItem(
+            key: Key('marquer-sortie'),
+            value: 'sortie',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.logout),
+              title: Text(AppTexts.marquerSortie),
+            ),
+          ),
+        const PopupMenuItem(
+          key: Key('menu-historique-famille'),
+          value: 'historique',
+          child: ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.receipt_long_outlined),
+            title: Text(AppTexts.historiqueDeLaFamille),
+          ),
+        ),
       ],
     );
   }
@@ -557,7 +980,8 @@ class FamilleDetailPage extends ConsumerWidget {
 /// l'`ImpactPreview` du mois d'effet choisi par le moteur (règles 5/7 —
 /// `MembershipService.ajouterMembre` : 1ᵉʳ du mois suivant, glissant au
 /// premier mois non ouvert) se peint AU-DESSUS du bouton, qui reprend la
-/// personne engagée. Rien n'est écrit avant le bouton.
+/// personne engagée. Rien n'est écrit avant le bouton. Une fois écrit, la
+/// feuille se referme (l'ajout est dans la liste des membres, plus bas).
 class _AjoutMembre extends ConsumerStatefulWidget {
   const _AjoutMembre({required this.familleId});
 
@@ -714,6 +1138,9 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
         _choisiNom = null;
         _enCours = false;
       });
+      // L'écriture est faite : la feuille se referme, le membre rejoint la
+      // liste (l'ajout à la chaîne repasse par « + Membre »).
+      if (mounted) Navigator.of(context).pop();
       messenger.showSnackBar(
         SnackBar(content: Text(AppTexts.membreComptera(a.periode.debutEffet))),
       );
@@ -771,7 +1198,7 @@ Future<String?> _saisieNom(
         FilledButton(
           key: const Key('bouton-confirmer-renommage'),
           onPressed: () => Navigator.pop(context, controller.text),
-          child: const Text(AppTexts.confirmerValidationSession),
+          child: const Text(AppTexts.valider),
         ),
       ],
     ),

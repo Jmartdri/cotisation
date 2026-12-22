@@ -218,7 +218,14 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           ),
         ),
       ),
-      GoRoute(path: '/plus/audit', builder: (_, _) => const AuditPage()),
+      GoRoute(
+        path: '/plus/audit',
+        // Le hub famille (S04) pousse « /plus/audit?familleId=… » : le
+        // journal arrive déjà filtré sur la famille.
+        builder: (_, state) => AuditPage(
+          familleId: int.tryParse(state.uri.queryParameters['familleId'] ?? ''),
+        ),
+      ),
       // F1 — encaisser : plein écran, hors shell ; le reçu photographie
       // l'enregistrement (extra = RecuArgs, jamais une nouvelle lecture).
       GoRoute(

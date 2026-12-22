@@ -552,6 +552,59 @@ abstract final class AppTexts {
   static const String friseOuvert = 'Ouvert';
   static const String friseAVenir = 'À venir';
 
+  // --- S04 hub famille (6.5) : en-tête, frise famille, onglets, actions ------
+
+  // En-tête à trois chiffres (valeurs lues, jamais ressaisies).
+  static const String resteDu = 'Reste dû';
+  static const String parMois = 'Par mois';
+  static String cotisationSousTitre(int tetes, String tarif) =>
+      '$tetes × $tarif';
+
+  // États de la frise des mois d'une famille : chaque pastille porte son
+  // texte ET une légende (la couleur ne porte jamais l'information seule).
+  static const String friseEtatSolde = '✓ soldée';
+  static const String friseEtatPartiel = 'partielle';
+  static const String friseEtatEnAttente = '… en attente';
+  static const String friseEtatAVenir = '┄ à venir';
+  static const String friseEtatAnnule = '✗ annulée';
+
+  // Bandeau des changements à venir (masqué sans mouvement de membres).
+  static String bandeauChangementsFamille(
+    String mois,
+    String delta,
+    String montant,
+  ) => 'Au 1ᵉʳ $mois : $delta → $montant par mois';
+  static String deltaMembres(int entrees, int sorties) {
+    String tete(int n) => n == 1 ? 'membre' : 'membres';
+    if (entrees > 0 && sorties > 0) {
+      return '+$entrees / −$sorties ${tete(entrees + sorties)}';
+    }
+    if (entrees > 0) return '+$entrees ${tete(entrees)}';
+    return '−$sorties ${tete(sorties)}';
+  }
+
+  // Barre d'actions fixe et menu ⋯.
+  static const String boutonMembre = '+ Membre';
+  static const String decaisserUnSecours = 'Décaisser un secours';
+  static const String historiqueDeLaFamille = 'Historique de la famille';
+  static const String rembourser = 'Rembourser';
+
+  // Onglets de la fiche famille (hub S04).
+  static const String ongletMois = 'Mois';
+  static const String ongletMembres = 'Membres';
+  static const String ongletArgent = 'Argent';
+
+  // Famille sortie (A7 : « Réactiver » n'existe pas, O3 non tranché).
+  static String familleSortieLe(String date) => 'Famille sortie le $date';
+  static const String familleSortie = 'Famille sortie';
+  static String creditEnAttenteBandeau(String montant) =>
+      'Crédit $montant en attente';
+
+  // Onglet Mois : mois sans obligation (mois ouvert non facturé).
+  static String moisOuvreLe(String mois) => 'Ouvre le 1ᵉʳ $mois';
+  static String moisDuEtPaye(String du, String paye) => '$du · payé $paye';
+  static String moisManque(String manque) => 'manque $manque';
+
   static String reconduitesResume(String libelle, int reconduites, int total) =>
       '$libelle · $reconduites / $total familles reconduites';
   static const String continuer = 'Continuer';

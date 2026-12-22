@@ -266,6 +266,9 @@ void main() {
     (tester) async {
       final semis1 = await semis();
       await ouvrirFiche(tester, semis1.f);
+      // Hub S04 (6.5) : l'ajout de membre passe par la feuille « + Membre ».
+      await tester.tap(find.byKey(const Key('bouton-ajouter-membre')));
+      await tester.pumpAndSettle();
 
       // Aucun candidat choisi : pas de carte.
       expect(find.byKey(const Key('impact-preview')), findsNothing);
@@ -308,6 +311,10 @@ void main() {
         findsWidgets,
       );
       await laisserPartirSnack(tester);
+      // La feuille s'est refermée sur l'écriture : le membre rejoint la liste
+      // de l'onglet Membres (hub S04).
+      await tester.tap(find.byKey(const Key('onglet-membres')));
+      await tester.pumpAndSettle();
       expect(find.text('Vojo'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await coquePropre(tester, container, db);
@@ -322,6 +329,9 @@ void main() {
     (tester) async {
       final semis1 = await semis();
       await ouvrirFiche(tester, semis1.f);
+      // Hub S04 (6.5) : les lignes de membres sont dans l'onglet Membres.
+      await tester.tap(find.byKey(const Key('onglet-membres')));
+      await tester.pumpAndSettle();
 
       await menuMembre(tester, 'Rana');
       await tester.tap(find.text(AppTexts.retirerMembre));
@@ -376,6 +386,9 @@ void main() {
       final semis1 = await semis();
       await ouvrirFiche(tester, semis1.f);
 
+      // Hub S04 (6.5) : « Marquer sortie » est entré dans le menu ⋯.
+      await tester.tap(find.byKey(const Key('menu-plus-famille')));
+      await tester.pumpAndSettle();
       await tapKey(tester, const Key('marquer-sortie'));
 
       final apercu = find.byKey(const Key('impact-preview'));

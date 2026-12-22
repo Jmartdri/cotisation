@@ -101,6 +101,10 @@ void main() {
     // 3. Fiche : les 2 membres entrent au 1ᵉʳ avril (règle 5, saisie le 15/03).
     await tester.tap(find.text('Rakoto').first);
     await tester.pumpAndSettle();
+    // Hub S04 (6.5) : les membres sont dans l'onglet Membres (les onglets
+    // non visibles ne sont pas construits).
+    await tester.tap(find.byKey(const Key('onglet-membres')));
+    await tester.pumpAndSettle();
     final effetAvril = AppTexts.membreComptera(DateTime(2025, 4, 1));
     expect(find.text('Rana'), findsOneWidget);
     expect(find.text('Bina'), findsOneWidget);
@@ -108,6 +112,9 @@ void main() {
 
     // 4. Ajout d'un troisième membre (création à la volée depuis la fiche,
     // puis confirmation — le tap choisit, le bouton écrit, tâche 7 de 6.4).
+    // Hub S04 (6.5) : l'ajout s'ouvre depuis la barre d'actions (« + Membre »).
+    await tester.tap(find.byKey(const Key('bouton-ajouter-membre')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('champ-ajouter-membre')),
       'Vojo',

@@ -135,6 +135,10 @@ void main() {
   Future<void> ouvrirFiche(WidgetTester tester, int versementId) async {
     container.read(goRouterProvider).push('/familles/$familleId');
     await tester.pumpAndSettle();
+    // Hub S04 (6.5) : les mouvements vivent dans l'onglet Argent (les autres
+    // onglets ne sont pas construits tant qu'ils ne sont pas visibles).
+    await tester.tap(find.byKey(const Key('onglet-argent')));
+    await tester.pumpAndSettle();
     final ligne = find.byKey(Key('mouvement-versement-$versementId'));
     await tester.ensureVisible(ligne);
     await tester.pumpAndSettle();
