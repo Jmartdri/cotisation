@@ -46,4 +46,4 @@
 - [x] Clôture (A22) : bouton seulement sur session active ; après clôture, liste en lecture seule ; aucun effet automatique de la date de fin (D35).
 - [x] S24 : coordonnées modifiées → ligne d'audit avant/après vérifiée.
 - [x] Analyze 0 issue ; tests verts.
-- [ ] APK arm64 livré — reste au contrôleur après merge + push (comme 6.1).
+- [x] APK arm64 livré — `app/build/app-release-1.3.0.apk` (23,8 Mo, v1.3.0+4) construit depuis master fusionné le 22/12/2026.

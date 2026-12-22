@@ -25,4 +25,4 @@ L'écran `accueil_page.dart` (livré en N1) a la carte session, la bannière d'o
 - [x] « Encaissé 980 · Reste 260 » : reste = dû − encaissé, cohérent avec le FIFO (test d'intégration : encaisser via `VersementService` → l'accueil bouge sans refresh).
 - [x] Aucun nouveau calcul métier dans la couche présentation : lectures drift ou services uniquement.
 - [x] AsyncValue.when partout ; analyze 0 issue ; tests verts.
-- [ ] APK arm64 livré — **restant, porté par le contrôleur** après merge (tous les autres critères vérifiés le 22/12/2026, 452 tests).
+- [x] APK arm64 livré — v1.2.0+3 depuis master fusionné le 22/12/2026, 452 tests (livraison remplacée depuis par la 1.3.0).

@@ -32,7 +32,7 @@ Le plan d'origine empilait tout le moteur (F1→F4) puis habillait tout en fin d
 
 **Légende** : ⬜ Non commencée · 🟡 En cours · ✅ Terminée (DoD vérifié) · ⛔ Bloquée (motif dans le journal)
 
-**Avancement global : 19 / 21 (90 %)** - la division 6 (conformité aux specs UI 20/12) ajoute 5 tâches.
+**Avancement global : 20 / 21 (95 %)** - la division 6 (conformité aux specs UI 20/12) ajoute 5 tâches.
 
 | ID | Tâche | Statut | Début | Fin | Commit(s) |
 |----|-------|--------|-------|-----|-----------|
