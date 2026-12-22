@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
 import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/repositories/auth_repository_impl.dart';
+import 'package:cotisation/domain/models/utilisateur.dart';
+import 'package:cotisation/domain/repositories/auth_repository.dart';
 import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/pin.dart';
 import 'package:cotisation/domain/values/roles.dart';
@@ -111,6 +114,156 @@ void main() {
     );
     return s.id!;
   }
+
+  /// Compte avec PIN posé et session écrite en stockage, SANS JAMAIS toucher
+  /// `authControllerProvider` : c'est L'ORDRE DE LA PRODUCTION — le provider
+  /// d'identité naît au premier frame sous le garde, en `AsyncLoading`. Les
+  /// boots qui pré-résolvent l'identité (helper, [sessionPinPosee]) ne
+  /// produisent jamais cet ordre ; c'est lui qui révélait le défaut d'armement
+  /// à froid (revue finale 6.3). Gestionnaire, comme le compte du helper : la
+  /// validation de session est réservée au gestionnaire.
+  Future<void> pinPoseSessionRestauree(ProviderContainer c) async {
+    final odile = await c
+        .read(depotUtilisateursProvider)
+        .creer(
+          nom: 'Odile',
+          role: RoleUtilisateur.gestionnaire,
+          pin: Pin.saisi('2468'),
+        );
+    await c.read(sessionStockageProvider).ecrire(odile.id!);
+  }
+
+  testWidgets('armement a froid en ordre de production : premier frame blanc '
+      '(identite en restauration), puis PORTE a la resolution — meme regle '
+      'sur « jamais »', (tester) async {
+    // « jamais » ne gouverne QUE les réarmements à la reprise : un démarrage
+    // à froid avec PIN posé montre la porte quel que soit le réglage
+    // (README_UI S27 : « écran plein AU LANCEMENT et à la reprise »).
+    await ecrireDelai(DelaiVerrou.jamais);
+    final c = container();
+    // Pas d'attente de `authControllerProvider.future` ici, et c'est VOULU :
+    // le provider doit naître sous le garde, en `AsyncLoading`, comme en
+    // production. Pré-résoudre l'identité avant `pumpWidget` est l'ordre
+    // qu'aucun démarrage réel ne produit — et qui masquait le défaut.
+    await pinPoseSessionRestauree(c);
+    await coqueDeTest(tester, c);
+
+    // Premier frame : l'identité se restaure — ni porte, ni coque.
+    expect(find.byType(VerrouPage), findsNothing);
+    expect(find.byType(NavigationBar), findsNothing);
+
+    // Résolue sur un compte AVEC PIN : « tout démarrage à froid arme le
+    // verrou » — la porte se ferme, le contenu ne se peint jamais.
+    await tester.pumpAndSettle();
+    expect(find.byType(VerrouPage), findsOneWidget);
+    expect(find.text(AppTexts.verrouSaisiePin), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.text(AppTexts.sessionDuJour), findsNothing);
+    await coquePropre(tester, c, db);
+  });
+
+  testWidgets('deverrouillage PAR LE GARDE : la connexion en cours ne demonte '
+      'pas la porte (jamais de blanc en plein PIN), puis transitoire A23 puis '
+      'contenu', (tester) async {
+    // La fenêtre `AsyncLoading` d'un `connexion` se PLIE sous faux-async :
+    // les microtâches Drift se répondent AVANT la peinture suivante, alors
+    // qu'en production la requête survit à au moins un frame — c'est dans
+    // cette fenêtre que l'ancien garde démonter la porte. La lentille retient
+    // la réponse de `login` : la fenêtre devient OBSERVABLE, frame par frame.
+    late _AuthALentille lentille;
+    final c = container(
+      autres: [
+        authRepositoryProvider.overrideWith((ref) {
+          lentille = _AuthALentille(
+            DriftAuthRepository(
+              db: ref.watch(databaseProvider),
+              depot: ref.watch(depotUtilisateursProvider),
+              stockage: ref.watch(sessionStockageProvider),
+              hasher: ref.watch(pinHasherProvider),
+            ),
+          );
+          return lentille;
+        }),
+      ],
+    );
+    // Construit la lentille AVANT `pumpWidget` (la graine et les services
+    // n'ont pas besoin du dépôt d'auth ; ce read ne monte pas l'identité).
+    c.read(authRepositoryProvider);
+    // Graine AVANT les services : les providers de session/famille résolvent
+    // l'identité au premier lecteur (auteur des traces, providers.dart) — la
+    // graine posée après figerait le compte bootstrap sans PIN dans l'identité
+    // et la porte serait en pose, pas en saisie.
+    await pinPoseSessionRestauree(c);
+    await sessionAvecMoisDu(c);
+    await coqueDeTest(tester, c);
+    await tester.pumpAndSettle();
+    // Ordre de production : le PIN est saisi DANS la porte que le garde a
+    // lui-même armée — pas dans une page montée à part (précédent S27).
+    expect(find.byType(VerrouPage), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('verrou-champ-pin')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('verrou-champ-pin')), '2468');
+    await tester.tap(find.byKey(const Key('verrou-bouton-deverrouiller')));
+
+    // Fenêtre de connexion OUVERTE (la réponse est retenue, comme un vrai
+    // aller-retour Drift qui survit à un frame) : l'ancien garde peindrait
+    // ICI le blanc et démonterait VerrouPage (Navigator compris) ; sa
+    // continuation `if (!mounted) return` sauterait `_lever()`, la porte
+    // repeinte ne se lèverait plus. Le garde à latch continue de peindre la
+    // porte, indémontée.
+    await tester.pump();
+    expect(
+      find.byType(VerrouPage),
+      findsOneWidget,
+      reason:
+          'jamais de blanc pendant connexion : la porte peinte reste montée',
+    );
+    lentille.laisserPasser();
+
+    // La connexion répond : surveillance frame par frame — JAMAIS de blanc
+    // entre la porte et la coque (le démontage d'EditableText focalisé a déjà
+    // cassé le framework en test, précédent rev4/rev5), transitoire A23 peint
+    // AVANT le contenu.
+    var blancVu = false;
+    var transitoireVu = false;
+    var accueilVu = false;
+    for (var i = 0; i < 600 && !accueilVu; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      final porte = find.byType(VerrouPage).evaluate().isNotEmpty;
+      final transitoire = find
+          .text(AppTexts.ouvertureEnCours)
+          .evaluate()
+          .isNotEmpty;
+      final navigation = find.byType(NavigationBar).evaluate().isNotEmpty;
+      accueilVu = find.text(AppTexts.sessionDuJour).evaluate().isNotEmpty;
+      if (transitoire) transitoireVu = true;
+      if (!porte && !transitoire && !accueilVu && !navigation) blancVu = true;
+    }
+    expect(
+      blancVu,
+      isFalse,
+      reason:
+          'jamais de blanc entre la porte et la coque : la connexion en '
+          'cours ne démonte pas la porte en plein déverrouillage',
+    );
+
+    // Déverrouillé : le rattrapage A23 se peint AVANT le contenu — l'ordre est
+    // l'affaire du test « apres deverrouillage » ; ici on prouve que la levée
+    // passée par le garde y mène bien.
+    expect(
+      transitoireVu,
+      isTrue,
+      reason: 'A23 : « Ouverture des mois… » peint avant S01',
+    );
+    expect(
+      accueilVu,
+      isTrue,
+      reason: "le contenu d'accueil est atteint après le rattrapage",
+    );
+    expect(find.byType(VerrouPage), findsNothing);
+    await coquePropre(tester, c, db);
+  });
 
   testWidgets('froid avec PIN pose : premier frame = porte S27, aucun '
       'contenu d accueil ni barre de navigation', (tester) async {
@@ -340,4 +493,35 @@ class _CycleFake extends AppLifecycle {
   }
 
   void dispose() => _etats.close();
+}
+
+/// Dépôt d'auth-retard (revue finale 6.3) : `login` attend l'ouverture de la
+/// porte — la fenêtre `AsyncLoading` du déverrouillage, pliée par faux-async,
+/// devient une fenêtre de FRAMES peints, celle que la production traverse
+/// vraiment (requête Drift hors navigateur). Tout le reste passe au travers.
+class _AuthALentille implements AuthRepository {
+  _AuthALentille(this._reel);
+
+  final AuthRepository _reel;
+  final _porte = Completer<void>();
+
+  /// Libère la (première) connexion retenue ; les suivantes passent direct.
+  void laisserPasser() {
+    if (!_porte.isCompleted) _porte.complete();
+  }
+
+  @override
+  Future<Utilisateur> login(Pin pin) async {
+    await _porte.future;
+    return _reel.login(pin);
+  }
+
+  @override
+  Future<Utilisateur> deverrouiller() => _reel.deverrouiller();
+
+  @override
+  Future<void> logout() => _reel.logout();
+
+  @override
+  Future<Utilisateur?> currentUser() => _reel.currentUser();
 }

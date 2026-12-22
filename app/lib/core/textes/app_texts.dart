@@ -237,7 +237,6 @@ abstract final class AppTexts {
   static const String auditFiltreObjet = 'Objet';
   static const String auditFiltrePeriode = 'Période';
   static const String auditFiltreFamille = 'Famille';
-  static const String auditTous = 'Tous';
   static const String auditObjetFamille = 'Famille';
   static const String auditObjetPersonne = 'Personne';
   static const String auditObjetAutre = 'Autre';

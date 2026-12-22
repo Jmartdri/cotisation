@@ -232,7 +232,10 @@ class _VerrouPageState extends ConsumerState<VerrouPage> {
     await ref.read(authControllerProvider.notifier).deverrouiller();
     if (!mounted) return;
     setState(() => _enCours = false);
-    if (ref.read(authControllerProvider).hasValue) _lever();
+    if (ref.read(authControllerProvider).hasValue) {
+      _pin.clear();
+      _lever();
+    }
   }
 
   /// Handoff au garde de coque (task 6) : la route `/verrouillage` écoutera
@@ -474,7 +477,8 @@ Widget _champ({
     maxLength: 6,
     keyboardType: TextInputType.numberWithOptions(decimal: false),
     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-    decoration: InputDecoration(labelText: label),
+    // Le compteur « n/6 » de `maxLength` n'a rien à faire sur un champ PIN.
+    decoration: InputDecoration(labelText: label, counterText: ''),
   );
 }
 

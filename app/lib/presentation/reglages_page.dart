@@ -46,9 +46,16 @@ class _ReglagesPageState extends ConsumerState<ReglagesPage> {
   /// `build()` (précédent verrou_page.dart).
   bool? _biometrieDisponible;
 
+  /// Délai affiché par le segment (T7-M1) : la valeur vit dans les
+  /// préférences, pas dans un provider observable — sans état local, la
+  /// sélection du segment ne bougeait pas au tap (lecture par `ref.read`,
+  /// aucune raison de repeindre).
+  late DelaiVerrou _delai;
+
   @override
   void initState() {
     super.initState();
+    _delai = ref.read(controleurVerrouProvider.notifier).delai();
     _charger();
     _chargerVersion();
     _resoudreBiometrie();
@@ -261,8 +268,10 @@ class _ReglagesPageState extends ConsumerState<ReglagesPage> {
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
               const SizedBox(height: 8),
-              // Valeur lue à la source à chaque peinture : `changerDelai`
-              // écrit la préférence avant que le segment ne se repeigne.
+              // Sélection en état local (T7-M1) : `changerDelai` écrit la
+              // préférence mais ne tient pas de provider observable — sans
+              // echo du tap dans `setState`, le segment restait grisé sur
+              // l'ancienne valeur.
               SegmentedButton<DelaiVerrou>(
                 segments: const [
                   ButtonSegment(
@@ -282,10 +291,14 @@ class _ReglagesPageState extends ConsumerState<ReglagesPage> {
                     label: Text(AppTexts.verrouDelaiJamais),
                   ),
                 ],
-                selected: {ref.read(controleurVerrouProvider.notifier).delai()},
-                onSelectionChanged: (choix) => ref
-                    .read(controleurVerrouProvider.notifier)
-                    .changerDelai(choix.first),
+                selected: {_delai},
+                onSelectionChanged: (choix) {
+                  final delai = choix.first;
+                  setState(() => _delai = delai);
+                  ref
+                      .read(controleurVerrouProvider.notifier)
+                      .changerDelai(delai);
+                },
               ),
               const SizedBox(height: 8),
               Text(

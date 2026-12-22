@@ -104,24 +104,56 @@ class ControleurVerrou extends Notifier<bool> {
 
   /// Identité courante (seule `aUnPin` compte). Lu, jamais monté : monter le
   /// provider auth déclencherait une restauration de session (base, stockage
-  /// sécurisé) dans un chemin de verrou. La coque (task 6) lit le verrou
-  /// APRÈS avoir résolu l'identité — l'élément existe alors déjà. `build()`
-  /// ne le touche donc pas : à froid sans identité, le verrou est ouvert.
+  /// sécurisé) dans un chemin de verrou. Là où le garde vit, il a monté
+  /// l'identité AVANT de lire le verrou, dans le même frame — [build] écoute
+  /// alors sa résolution (armement à froid, revue finale 6.3).
   Utilisateur? get _utilisateur => ref.exists(authControllerProvider)
       ? ref.read(authControllerProvider).value
       : null;
 
+  /// La décision d'armement à froid ne se joue QU'UNE FOIS par exécution, à
+  /// la première résolution de l'identité ([_premiereResolution]). Un
+  /// `connexion` en cours, une identité rafraîchie ou revalidée ne re-ferme
+  /// jamais la porte que l'opérateur a levée dans cette exécution.
+  bool _armementFait = false;
+
   @override
   bool build() {
     final cycle = ref.watch(appLifecycleProvider);
-    // Armement à froid : armé seulement si un PIN est posé (sinon la pose
-    // forcée de S27 prend la main).
     _brancher(cycle);
+    // Armement à froid piloté par l'identité (revue finale 6.3) : en
+    // production, le garde monte les deux providers dans le MÊME frame — à la
+    // construction, l'identité est encore `AsyncLoading` et rien d'autre ne
+    // re-évalue jamais l'armement : un PIN posé n'aurait jamais fermé la
+    // porte. `listen`, pas `watch` : la première résolution décide, les
+    // suivantes ne doivent rien rejouer du tout.
+    if (ref.exists(authControllerProvider)) {
+      ref.listen<AsyncValue<Utilisateur?>>(
+        authControllerProvider,
+        (_, apres) => _premiereResolution(apres),
+      );
+      // Déjà résolue à la construction (boots de test, lecture hors garde) :
+      // la décision initiale de [_armed] VA première résolution.
+      if (!ref.read(authControllerProvider).isLoading) _armementFait = true;
+    }
     ref.onDispose(() {
       _ecoute?.cancel();
       _ecoute = null;
     });
     return _armed(cycle);
+  }
+
+  /// « Tout démarrage à froid arme le verrou » (doc 6.3) : la première
+  /// identité résolue qui porte un PIN pose ferme la porte, QUEL QUE SOIT le
+  /// délai — `DelaiVerrou.jamais` ne gouverne que les réarmements à la
+  /// reprise ([arremer]), jamais ce premier armement (README_UI S27 : « écran
+  /// plein AU LANCEMENT et à la reprise après le délai »). Sans PIN, la pose
+  /// obligatoire de S27 prend la main via `porteFermee`. Après cette
+  /// décision, plus rien n'arme ici.
+  void _premiereResolution(AsyncValue<Utilisateur?> identite) {
+    if (_armementFait || identite.isLoading) return;
+    _armementFait = true;
+    if (identite.value?.aUnPin ?? false) state = true;
   }
 
   /// Écoute le cycle de vie : à la reprise, on re-arme selon le temps de

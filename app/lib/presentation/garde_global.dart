@@ -19,7 +19,7 @@ import 'verrou_page.dart';
 /// La levée ([ControleurVerrou.lever], état false) démonte la porte dans le
 /// même frame : la décision est un booléen piloté par l'état, jamais une
 /// navigation post-frame.
-class GardeGlobal extends ConsumerWidget {
+class GardeGlobal extends ConsumerStatefulWidget {
   const GardeGlobal({required this.enfant, super.key});
 
   /// Sous-arbre du routeur (chaque page, push compris), peint tel quel quand
@@ -27,15 +27,32 @@ class GardeGlobal extends ConsumerWidget {
   final Widget enfant;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<GardeGlobal> createState() => _GardeGlobalState();
+}
+
+class _GardeGlobalState extends ConsumerState<GardeGlobal> {
+  /// Latch de première résolution — la même loi qu'AppShell, appliquée au
+  /// sous-arbre que ce garde POSSÈDE (revue finale 6.3) : le blanc n'existe
+  /// que pour la restauration à froid. Un `AsyncLoading` ultérieur est un
+  /// `connexion` en cours DERRIÈRE la porte ; peindre le blanc à ce moment-
+  /// là démonterait VerrouPage (son Navigator, son champ PIN) en plein
+  /// déverrouillage, et la continuation orpheline (`if (!mounted) return`)
+  /// ne lèverait jamais le verrou — porte éternelle.
+  bool _identiteResolue = false;
+
+  @override
+  Widget build(BuildContext context) {
     final identite = ref.watch(authControllerProvider);
-    // Le verrou n'est lu qu'ici, identité déjà résolue : son armement à froid
-    // juge alors un vrai PIN posé, jamais une identité fictive.
+    // Le verrou est monté dès le premier frame : son armement à froid écoute
+    // la résolution de l'identité (voir `ControleurVerrou`).
     final verrou = ref.watch(controleurVerrouProvider);
-    if (identite.isLoading) {
-      // Restauration à froid : ni porte (elle jugerait pose vs saisie sur une
-      // identité fictive), ni navigation (son contenu attend l'identité).
-      return const Scaffold(body: SizedBox.shrink());
+    if (!_identiteResolue) {
+      if (identite.isLoading) {
+        // Restauration à froid : ni porte (elle jugerait pose vs saisie sur
+        // une identité fictive), ni navigation (son contenu attend l'identité).
+        return const Scaffold(body: SizedBox.shrink());
+      }
+      _identiteResolue = true;
     }
     if (porteFermee(identite, verrou)) {
       // Le sous-arbre du routeur (et son Navigator/Overlay) est retiré :
@@ -47,6 +64,6 @@ class GardeGlobal extends ConsumerWidget {
         onDidRemovePage: (_) {},
       );
     }
-    return enfant;
+    return widget.enfant;
   }
 }

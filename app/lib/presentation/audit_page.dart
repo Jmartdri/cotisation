@@ -128,9 +128,12 @@ class AuditPage extends ConsumerWidget {
   };
 
   String _libellePeriode(PeriodeAudit p) => switch (p) {
-    PeriodeAudit.toutes => AppTexts.auditTous,
     PeriodeAudit.ceMois => AppTexts.periodeCeMois,
     PeriodeAudit.session => AppTexts.periodeChoixSession,
+    // « toutes » n'a pas de libellé : le chip est sauté à la peinture (la
+    // période par défaut est l'absence de filtre). Atteindre ce bord serait
+    // un bug d'appel, pas un cas à peindre.
+    _ => throw StateError('libellé demandé pour une période sans chip'),
   };
 
   String _familleChoisie(BuildContext context, WidgetRef ref, int? familleId) {
