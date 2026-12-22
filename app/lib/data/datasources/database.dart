@@ -945,6 +945,9 @@ class AppDatabase extends _$AppDatabase {
          WHERE famille_id = ? AND fin_effet = ?) AS sorties,
       (SELECT COUNT(*) FROM adhesion_familles
          WHERE famille_id = ? AND debut_effet <= ?
+           AND (fin_effet IS NULL OR fin_effet > ?)) AS effectif_apres,
+      (SELECT COUNT(*) FROM adhesion_familles
+         WHERE famille_id = ? AND debut_effet <= ?
            AND (fin_effet IS NULL OR fin_effet > ?))
       * COALESCE((SELECT montant FROM baremes
                   WHERE session_id = ?
@@ -956,6 +959,9 @@ class AppDatabase extends _$AppDatabase {
       Variable<int>(familleId),
       Variable<DateTime>(premierProchain),
       Variable<int>(familleId),
+      Variable<DateTime>(premierProchain),
+      Variable<int>(familleId),
+      Variable<DateTime>(premierProchain),
       Variable<DateTime>(premierProchain),
       Variable<int>(familleId),
       Variable<DateTime>(premierProchain),
@@ -1598,11 +1604,16 @@ class ChangementsFamille {
   const ChangementsFamille({
     required this.entrees,
     required this.sorties,
+    required this.effectifApres,
     required this.duApres,
   });
 
   final int entrees;
   final int sorties;
+
+  /// Effectif projeté à `premierProchain` (têtes dont l'effet couvre ce
+  /// 1ᵉʳ) — lu, jamais recompté à l'écran (en-tête S08).
+  final int effectifApres;
   final int duApres;
 
   /// Vrai quand aucun mouvement : le bandeau S04 est alors masqué.
@@ -1611,6 +1622,7 @@ class ChangementsFamille {
   factory ChangementsFamille.fromRow(QueryRow row) => ChangementsFamille(
     entrees: row.read<int>('entrees'),
     sorties: row.read<int>('sorties'),
+    effectifApres: row.read<int>('effectif_apres'),
     duApres: row.read<int>('du_apres'),
   );
 }

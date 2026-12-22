@@ -151,6 +151,16 @@ final effectifFamilleProvider = StreamProvider.family<int, int>((
       .watchEffectifAu(familleId, premierDuMois(maintenant));
 });
 
+/// 1ᵉʳ du prochain mois non ouvert de la session (autorité du moteur,
+/// `premierMoisNonOuvert`) ; null si l'échéancier n'est pas chargé ou tous
+/// les mois sont ouverts. Partagé par le bandeau S04, l'en-tête S08 et la
+/// détection d'événement tardif S09/S10.
+final premierMoisNonOuvertProvider = Provider.family<DateTime?, int>(
+  (ref, sessionId) => MembershipService.premierMoisNonOuvert(
+    ref.watch(echeancierProvider(sessionId)).value ?? const [],
+  ),
+);
+
 /// S04 (6.5) — changements à venir de la famille au 1ᵉʳ du prochain mois non
 /// ouvert (même autorité que le moteur : `MembershipService.premierMoisNonOuvert`) ;
 /// null si tous les mois sont ouverts ou si l'échéancier n'est pas chargé.
@@ -158,11 +168,7 @@ final changementsFamilleProvider =
     StreamProvider.family<ChangementsFamille?, int>((ref, familleId) {
       final session = ref.watch(sessionCouranteProvider);
       if (session?.id == null) return Stream.value(null);
-      final mois = ref.watch(echeancierProvider(session!.id!));
-      if (mois.isLoading) return Stream.value(null);
-      final premier = MembershipService.premierMoisNonOuvert(
-        mois.value ?? const [],
-      );
+      final premier = ref.watch(premierMoisNonOuvertProvider(session!.id!));
       if (premier == null) return Stream.value(null);
       return ref
           .watch(databaseProvider)

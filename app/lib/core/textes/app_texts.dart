@@ -799,6 +799,80 @@ abstract final class AppTexts {
   /// engagé à ce geste — l'effectif est déjà rendu dans l'aperçu et les
   /// chips, le libellé reste stable (décision consignée au rapport 6.4 T7).
   static const String creerLaFamille = 'Créer la famille';
+
+  // --- S08/S09/S10 membres conformes (6.5 T5) --------------------------------
+
+  /// En-tête S08 : « Effectif actuel 3 · au 1ᵉʳ avril 2026 → 4 » — effectif
+  /// actuel lu + effectif projeté au 1ᵉʳ du prochain mois non ouvert (masqué
+  /// sans changement, même source que le bandeau S04).
+  static String effectifEnTeteS08(int actuel, String mois, int projete) =>
+      'Effectif actuel $actuel · au 1ᵉʳ $mois → $projete';
+
+  /// Ligne de membre S08 : « depuis janvier 2026 » (date d'effet lue).
+  static String depuisLe(String moisAnnee) => 'depuis $moisAnnee';
+
+  /// Chips d'événement S08 (marbre) : verte à l'arrivée, ambre au départ,
+  /// toutes deux au 1ᵉʳ du mois d'effet.
+  static String chipMembreArrive(DateTime d) =>
+      'arrive le 1ᵉʳ ${AppFormats.moisSansAnnee(d)}';
+  static String chipMembreQuitte(DateTime d) =>
+      'quitte le 1ᵉʳ ${AppFormats.moisSansAnnee(d)}';
+
+  /// Section repliée S08 : « Anciens membres » (nom, période, motif de départ).
+  static const String anciensMembres = 'Anciens membres';
+  static String periodeDeAMois(String moisDebut, String moisFin) =>
+      'de $moisDebut à $moisFin';
+
+  /// Menu de ligne S08 : la fiche personne (S24) est accessible du membre.
+  static const String modifierLaPersonne = 'Modifier la personne';
+
+  /// S09 ajouter : la personne appartient déjà à une autre famille (règle 10
+  /// — l'ajout échouerait ; le transfert est le bon geste).
+  static String membreDejaDansFamille(String famille) =>
+      'Cette personne est déjà membre de la famille $famille. '
+      'Proposez un transfert plutôt qu\'un ajout.';
+  static const String proposerTransfert = 'Proposer un transfert';
+
+  /// S09 événement tardif (marbre) : « Effet le 1ᵉʳ mai (avril est déjà
+  /// ouvert) » — le mois d'effet normal est ouvert, la régularisation se fit
+  /// par S07 (lien « Corriger {mois ouvert} »).
+  static String impactAjoutMembreTardif(
+    String dateEffet,
+    String moisOuvert,
+    String avant,
+    String apres,
+  ) =>
+      'Effet le $dateEffet ($moisOuvert est déjà ouvert). '
+      'Cotisation : $avant → $apres Ar.';
+
+  /// S09 retirer la dernière tête : le bouton mène à la résiliation (A9 —
+  /// la bascule engagée en 6.4, livrée ici).
+  static const String continuerVersResiliation =
+      'Continuer vers la résiliation';
+
+  /// S10 : double aperçu F/G (une ligne par famille) + mention fixe (D15).
+  static String apercuTransfertFamille(
+    String famille,
+    String avant,
+    String apres,
+    String mois,
+  ) => 'Famille $famille : $avant → $apres Ar au 1ᵉʳ $mois';
+  static const String mentionTransfertSansArgent =
+      'Aucun mouvement d\'argent. Le crédit reste dans chaque famille.';
+  static String transfertTitre(String nom) => 'Transférer $nom';
+  static String transfererNomVers(String nom, String vers) =>
+      'Transférer $nom vers $vers';
+
+  /// S10 dernière tête de F : bandeau + case « Résilier F » cochée par défaut.
+  static String bandeauPlusDeMembre(String famille) =>
+      '$famille n\'aura plus de membre';
+  static String resilierFamilleNom(String famille) => 'Résilier $famille';
+
+  // --- D36 (tranchée 20/12) : interrupteur d'inscription S03 -------------------
+
+  static const String inscrireSessionActive = 'Inscrire à la session active';
+  static const String explicationHorsSession =
+      'Une famille hors session réintègre par la reconduction.';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

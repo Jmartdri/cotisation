@@ -25,6 +25,10 @@ abstract final class AppFormats {
   /// « janvier 2026 » — pour les mois de l'échéancier.
   static String mois(DateTime d) => '${_mois[d.month - 1]} ${d.year}';
 
+  /// « janvier » — le mois seul (les chips de liste portent déjà l'année
+  /// ailleurs, marbre S08 « arrive le 1ᵉʳ avril »).
+  static String moisSansAnnee(DateTime d) => _mois[d.month - 1];
+
   static String _deux(int v) => v.toString().padLeft(2, '0');
 
   static const List<String> _mois = [

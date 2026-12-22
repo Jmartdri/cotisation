@@ -94,6 +94,30 @@ class FamilleService {
     });
   }
 
+  /// D36 (tranchée 20/12) — création **hors session** : ni adhésion de
+  /// session, ni cotisation ; la famille garde ses membres (règle 5
+  /// d'effet) et sa réintégration passe par la reconduction. Aucun contrôle
+  /// de session : c'est précisément le geste « ne pas inscrire ».
+  Future<Famille> creerFamilleHorsSession({
+    required String nom,
+    required List<int> membres,
+    DateTime? dateEntree,
+  }) async {
+    final entree = dateEntree ?? horloge();
+    final famille = Famille.creer(nom: nom, dateCreation: dateOnly(entree));
+    return _familles.transaction(() async {
+      final familleId = await _familles.insererFamille(famille);
+      for (final personneId in membres) {
+        await _ajouterMembre(
+          familleId: familleId,
+          personneId: personneId,
+          entree: entree,
+        );
+      }
+      return famille.copyWith(id: familleId);
+    });
+  }
+
   /// Règle 3 / D10 : une seule adhésion active par famille.
   Future<AdhesionCotisation> inscrireFamilleDansSession({
     required int familleId,
