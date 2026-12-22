@@ -9,6 +9,7 @@ import '../../core/widgets/status_chip.dart';
 import '../../domain/models/session.dart';
 import '../../domain/values/statuts.dart';
 import '../active_session_provider.dart';
+import '../auth_controller.dart' show auteurIdCourant;
 import '../../composition/providers.dart';
 import '../sessions_controllers.dart';
 import '../ui_mapper.dart';
@@ -126,7 +127,13 @@ class SessionsListPage extends ConsumerWidget {
     );
     if (confirme != true || !context.mounted) return;
     try {
-      await ref.read(sessionServiceProvider).supprimerBrouillon(id);
+      await ref
+          .read(sessionServiceProvider)
+          .supprimerBrouillon(
+            id,
+            auteur: auteurIdCourant(ref),
+            date: ref.read(horlogeProvider)(),
+          );
       // Si la session supprimée était la sélection courante, on la retire.
       if (ref.read(sessionCouranteProvider)?.id == id) {
         ref.read(activeSessionProvider.notifier).retirer();
@@ -156,7 +163,13 @@ class SessionsListPage extends ConsumerWidget {
     );
     if (confirme != true || !context.mounted) return;
     try {
-      await ref.read(sessionServiceProvider).validerSession(id);
+      await ref
+          .read(sessionServiceProvider)
+          .validerSession(
+            id,
+            auteur: auteurIdCourant(ref),
+            date: ref.read(horlogeProvider)(),
+          );
       // Rattrapage immédiat (arbitrage 19/12/2026) : valider une session
       // déclenche l'automate dans la foulée — l'onglet Mois n'attend plus un
       // redémarrage de l'app. Erreurs silencieuses : les listes se recalculent

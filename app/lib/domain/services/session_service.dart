@@ -1,8 +1,10 @@
 import '../errors.dart';
 import '../models/bareme.dart';
+import '../models/journal_audit.dart';
 import '../models/session.dart';
 import '../models/session_mois.dart';
 import '../repositories/bareme_repository.dart';
+import '../repositories/journal_audit_ecriture.dart';
 import '../repositories/session_repository.dart';
 import 'auth/authorisateur.dart';
 import 'auth/garde_role.dart';
@@ -23,12 +25,17 @@ class SessionService {
   SessionService(
     this._sessions, {
     required BaremeRepository baremes,
+    required JournalAuditWriter journal,
     Authorisateur? auteurs,
   }) : _baremes = baremes,
+       _journal = journal,
        _auteurs = auteurs;
 
   final SessionRepository _sessions;
   final BaremeRepository _baremes;
+
+  /// Trace de chaque écriture (règle 31, 6.4).
+  final JournalAuditWriter _journal;
 
   /// Garde de rôle (5.2) : absente = non gardé (tests du moteur pur).
   final Authorisateur? _auteurs;
@@ -40,6 +47,8 @@ class SessionService {
     required DateTime dateFin,
     required int nbMois,
     Montant? montantBareme,
+    required int auteur,
+    required DateTime date,
   }) async {
     final session = Session.brouillon(
       libelle: libelle,
@@ -50,8 +59,24 @@ class SessionService {
     final id = await _sessions.inserer(session);
     await _sessions.syncEcheancier(id, dateDebut, nbMois);
     if (montantBareme != null) {
-      await _appliquerMontant(id, montantBareme, premierDuMois(dateDebut));
+      await _appliquerMontant(
+        id,
+        montantBareme,
+        premierDuMois(dateDebut),
+        auteur,
+        date,
+      );
     }
+    await _tracer(
+      JournalAudit.tracer(
+        objet: 'Session',
+        objetId: id,
+        operation: OperationAudit.creation,
+        auteur: auteur,
+        date: dateOnly(date),
+        motif: 'Session « $libelle » créée ($nbMois mois)',
+      ),
+    );
     return session.copyWith(id: id);
   }
 
@@ -64,6 +89,8 @@ class SessionService {
     DateTime? dateFin,
     int? nbMois,
     Montant? montantBareme,
+    required int auteur,
+    required DateTime date,
   }) async {
     final courante = await _parIdOuErreur(id);
     final maj = courante.modifierBrouillon(
@@ -79,14 +106,40 @@ class SessionService {
       await _sessions.syncEcheancier(id, maj.dateDebut, maj.nbMois);
     }
     if (montantBareme != null) {
-      await _appliquerMontant(id, montantBareme, premierDuMois(maj.dateDebut));
+      await _appliquerMontant(
+        id,
+        montantBareme,
+        premierDuMois(maj.dateDebut),
+        auteur,
+        date,
+      );
     }
+    await _tracerChamps(
+      objetId: id,
+      auteur: auteur,
+      date: date,
+      changements: [
+        if (maj.libelle != courante.libelle)
+          ('libelle', courante.libelle, maj.libelle),
+        if (maj.dateDebut != courante.dateDebut)
+          ('debut', _jour(courante.dateDebut), _jour(maj.dateDebut)),
+        if (maj.dateFin != courante.dateFin)
+          ('fin', _jour(courante.dateFin), _jour(maj.dateFin)),
+        if (maj.nbMois != courante.nbMois)
+          ('duree', '${courante.nbMois} mois', '${maj.nbMois} mois'),
+      ],
+    );
     return maj;
   }
 
   /// `ValidateSession` : brouillon → active, dates figées.
   /// Chevauchement refusé ici (commande) — la base a sa propre garde (règle 3).
-  Future<Session> validerSession(int id, {Montant? montantBareme}) async {
+  Future<Session> validerSession(
+    int id, {
+    Montant? montantBareme,
+    required int auteur,
+    required DateTime date,
+  }) async {
     await _exigerGestionnaire();
     final courante = await _parIdOuErreur(id);
     final validee = courante.valider();
@@ -119,9 +172,23 @@ class SessionService {
         id,
         montantBareme,
         premierDuMois(validee.dateDebut),
+        auteur,
+        date,
       );
     }
     await _sessions.maj(validee);
+    await _tracer(
+      JournalAudit.tracer(
+        objet: 'Session',
+        objetId: id,
+        operation: OperationAudit.modification,
+        auteur: auteur,
+        date: dateOnly(date),
+        champ: 'statut',
+        valeurAvant: courante.statut.name,
+        valeurApres: validee.statut.name,
+      ),
+    );
     return validee;
   }
 
@@ -129,7 +196,11 @@ class SessionService {
   /// Exception assumée à D19 : un brouillon n'a aucune valeur fiscale ; une
   /// session validée reste à vie. Une session déjà peuplée de familles est
   /// refusée — ces enregistrements-là sont protégés par D19.
-  Future<void> supprimerBrouillon(int id) async {
+  Future<void> supprimerBrouillon(
+    int id, {
+    required int auteur,
+    required DateTime date,
+  }) async {
     final courante = await _parIdOuErreur(id);
     if (!courante.estBrouillon) {
       throw IllegalTransitionError(
@@ -153,6 +224,16 @@ class SessionService {
       );
     }
     await _sessions.supprimerBrouillon(id);
+    await _tracer(
+      JournalAudit.tracer(
+        objet: 'Session',
+        objetId: id,
+        operation: OperationAudit.annulation,
+        auteur: auteur,
+        date: dateOnly(date),
+        motif: 'Brouillon « ${courante.libelle} » supprimé',
+      ),
+    );
   }
 
   /// Montant saisi sur le brouillon : absent → création au 1er ; identique →
@@ -162,14 +243,28 @@ class SessionService {
     int sessionId,
     Montant montant,
     DateTime premier,
+    int auteur,
+    DateTime date,
   ) async {
     final existant = await _baremes.actif(sessionId);
     if (existant == null) {
-      await _baremes.inserer(
+      final id = await _baremes.inserer(
         Bareme.creer(
           sessionId: sessionId,
           montant: montant,
           dateDebut: premier,
+        ),
+      );
+      await _tracer(
+        JournalAudit.tracer(
+          objet: 'Bareme',
+          objetId: id,
+          operation: OperationAudit.creation,
+          auteur: auteur,
+          date: dateOnly(date),
+          motif:
+              'Tarif initial : ${montant.value} Ar à compter du '
+              '${libelleMoisFr(premier)}',
         ),
       );
       return;
@@ -180,6 +275,7 @@ class SessionService {
     // Un brouillon dont on a décalé le début laisse un barème hors période :
     // on le recale sur le 1ᵉʳ de la session. Un barème volontairement
     // décalé en milieu de session (saison) est conservé tel quel.
+    final avant = existant.montant;
     await _baremes.maj(
       existant.copyWith(
         montant: montant,
@@ -188,17 +284,50 @@ class SessionService {
             : existant.dateDebut,
       ),
     );
+    // Seule une correction du montant se trace : le simple recale de date
+    // (à montant égal) est un ajustement interne du brouillon.
+    if (avant != montant) {
+      await _tracer(
+        JournalAudit.tracer(
+          objet: 'Bareme',
+          objetId: existant.id!,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: dateOnly(date),
+          champ: 'montant',
+          valeurAvant: '${avant.value} Ar',
+          valeurApres: '${montant.value} Ar',
+        ),
+      );
+    }
   }
 
   /// `CloseSession` : active → cloturee. Idempotent — consommé par
   /// l'automate de la tâche 3.1 à la date de fin, et invocable manuellement.
-  Future<Session?> cloturerSession(int id) async {
+  Future<Session?> cloturerSession(
+    int id, {
+    required int auteur,
+    required DateTime date,
+  }) async {
     final courante = await _parIdOuErreur(id);
     if (courante.statut == StatutSession.cloturee) {
       return courante; // idempotent
     }
     final cloturee = courante.cloturer();
     await _sessions.maj(cloturee);
+    await _tracer(
+      JournalAudit.tracer(
+        objet: 'Session',
+        objetId: id,
+        operation: OperationAudit.modification,
+        auteur: auteur,
+        date: dateOnly(date),
+        champ: 'statut',
+        valeurAvant: courante.statut.name,
+        valeurApres: cloturee.statut.name,
+        motif: 'Clôture manuelle (A22)',
+      ),
+    );
     return cloturee;
   }
 
@@ -221,6 +350,33 @@ class SessionService {
     final auteurs = _auteurs;
     if (auteurs != null) GardeRole.exigerGestionnaire(await auteurs.courant);
   }
+
+  Future<void> _tracer(JournalAudit audit) => _journal.journaliser(audit);
+
+  /// Une ligne par champ réellement changé (pattern renommage, règle 31).
+  Future<void> _tracerChamps({
+    required int objetId,
+    required int auteur,
+    required DateTime date,
+    required List<(String, String?, String?)> changements,
+  }) async {
+    for (final (champ, avant, apres) in changements) {
+      await _tracer(
+        JournalAudit.tracer(
+          objet: 'Session',
+          objetId: objetId,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: dateOnly(date),
+          champ: champ,
+          valeurAvant: avant,
+          valeurApres: apres,
+        ),
+      );
+    }
+  }
+
+  String _jour(DateTime d) => '${d.day}/${d.month}/${d.year}';
 
   /// Garde transverse réutilisable (ex : écran de création qui prévient tôt).
   Future<void> verifierChevauchement(DateTime debut, DateTime fin) async {

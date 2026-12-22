@@ -18,6 +18,26 @@ DateTime moisSuivant(DateTime date) => DateTime(date.year, date.month + 1);
 
 bool estPremierDuMois(DateTime date) => date.day == 1;
 
+const List<String> _moisFr = [
+  'janvier',
+  'février',
+  'mars',
+  'avril',
+  'mai',
+  'juin',
+  'juillet',
+  'août',
+  'septembre',
+  'octobre',
+  'novembre',
+  'décembre',
+];
+
+/// « mars 2026 » — résumé lisible des lignes d'audit (règle 31) ; le domaine
+/// ne dépend pas de la présentation (`AppFormats.mois` a le même rendu).
+String libelleMoisFr(DateTime date) =>
+    '${_moisFr[date.month - 1]} ${date.year}';
+
 /// Écart de mois entre deux dates, mois bornes inclus
 /// (01/01/2026 → 31/12/2026 = 12).
 int ecartMois(DateTime debut, DateTime fin) =>

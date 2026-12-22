@@ -44,6 +44,10 @@ class LigneAudit {
     if (champ != null && avant != null && apres != null) {
       return '$champ : $avant → $apres';
     }
+    // Ligne d'événement (règle 31, 6.4) : sans champ typé, le motif porte le
+    // résumé lisible (« mois de mars 2026 ouvert : 42 cotisations »).
+    final motif = this.motif;
+    if (champ == null && motif != null) return motif;
     return switch (operation) {
       OperationAudit.creation => 'Création',
       OperationAudit.modification => 'Modification',
@@ -52,15 +56,46 @@ class LigneAudit {
   }
 }
 
-/// Type d'entité tracée, pour le filtre du journal (6.3).
-enum ObjetAudit { famille, personne, autre }
+/// Type d'entité tracée, pour le filtre du journal (6.3) ; élargi en 6.4
+/// (règle 31) : stockage texte en base, aucune migration de la table.
+enum ObjetAudit {
+  famille,
+  personne,
+  session,
+  bareme,
+  mois,
+  versement,
+  decaissement,
+  adhesion,
+  autre,
+}
+
+extension ObjetAuditStockage on ObjetAudit {
+  /// Nom écrit en base par `journaliser()` ; null pour `autre`, qui désigne
+  /// tout nom porté par aucune autre valeur de l'enum.
+  String? get libelleStocke => switch (this) {
+    ObjetAudit.famille => 'Famille',
+    ObjetAudit.personne => 'Personne',
+    ObjetAudit.session => 'Session',
+    ObjetAudit.bareme => 'Bareme',
+    ObjetAudit.mois => 'Mois',
+    ObjetAudit.versement => 'Versement',
+    ObjetAudit.decaissement => 'Decaissement',
+    ObjetAudit.adhesion => 'Adhesion',
+    ObjetAudit.autre => null,
+  };
+
+  /// Tous les noms connus en base : la liste d'exclusion du filtre « autre ».
+  static List<String> get nomsConnues => [
+    for (final o in ObjetAudit.values) ?o.libelleStocke,
+  ];
+}
 
 /// Mapping depuis les valeurs écrites par `journaliser()` ; inconnu → autre.
-ObjetAudit objetAuditDepuis(String objet) => switch (objet) {
-  'Famille' => ObjetAudit.famille,
-  'Personne' => ObjetAudit.personne,
-  _ => ObjetAudit.autre,
-};
+ObjetAudit objetAuditDepuis(String objet) => ObjetAudit.values.firstWhere(
+  (o) => o.libelleStocke == objet,
+  orElse: () => ObjetAudit.autre,
+);
 
 /// Filtre de lecture du journal : champs null = non filtré ; les trois sont
 /// en ET.

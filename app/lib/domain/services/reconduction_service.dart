@@ -1,6 +1,7 @@
 import '../errors.dart';
 import '../models/adhesion_cotisation.dart';
 import '../models/famille.dart';
+import '../models/journal_audit.dart';
 import '../repositories/famille_repository.dart';
 import '../repositories/session_repository.dart';
 import '../values/date_effects.dart';
@@ -113,6 +114,19 @@ class ReconductionService {
         statutAdhesion: StatutAdhesionCotisation.active,
       ),
     );
+    // Règle 31 : l'activation vaut écriture, elle se trace avec l'adhésion.
+    await _familles.journaliser(
+      JournalAudit.tracer(
+        objet: 'Adhesion',
+        objetId: planifiee.id!,
+        operation: OperationAudit.modification,
+        auteur: auteur,
+        date: dateOnly(horloge()),
+        champ: 'statut',
+        valeurAvant: 'planifiee',
+        valeurApres: 'active',
+      ),
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -174,6 +188,20 @@ class ReconductionService {
       statut: StatutAdhesionCotisation.planifiee,
     );
     final id = await _familles.insererAdhesionCotisation(adhesion);
+    // Règle 31 : une ligne par famille reconduite, dans la transaction même
+    // (reconduireFamille comme reconduireEnBloc passent par ici).
+    await _familles.journaliser(
+      JournalAudit.tracer(
+        objet: 'Adhesion',
+        objetId: id,
+        operation: OperationAudit.creation,
+        auteur: auteur,
+        date: dateOnly(horloge()),
+        motif:
+            'Famille « ${famille.nom} » reconduite dans la session '
+            '« ${session.libelle} »',
+      ),
+    );
     return adhesion.copyWith(id: id);
   }
 }

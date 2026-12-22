@@ -1,9 +1,12 @@
 import '../../errors.dart';
 import '../../models/ajustement_obligation.dart';
 import '../../models/decaissement.dart';
+import '../../models/journal_audit.dart';
 import '../../repositories/ajustement_repository.dart';
 import '../../repositories/decaissement_repository.dart';
 import '../../repositories/encaissement_repository.dart';
+import '../../repositories/journal_audit_ecriture.dart';
+import '../../values/date_effects.dart';
 import '../../values/horloge.dart';
 import '../../values/motifs.dart';
 import '../../values/montant.dart';
@@ -106,6 +109,7 @@ class AdjustmentService {
     required EncaissementRepository caisse,
     required DecaissementRepository decaissements,
     required Horloge horloge,
+    required JournalAuditWriter journal,
     Authorisateur? auteurs,
     RemboursementAvecArriere avecArriere =
         RemboursementAvecArriere.autoriseArriereDu,
@@ -113,6 +117,7 @@ class AdjustmentService {
        _caisse = caisse,
        _decaissements = decaissements,
        _horloge = horloge,
+       _journal = journal,
        _auteurs = auteurs,
        _avecArriere = avecArriere;
 
@@ -120,6 +125,9 @@ class AdjustmentService {
   final EncaissementRepository _caisse;
   final DecaissementRepository _decaissements;
   final Horloge _horloge;
+
+  /// Trace de chaque écriture (règle 31, 6.4).
+  final JournalAuditWriter _journal;
 
   /// Garde de rôle (5.2) : absente = non gardé (tests du moteur pur).
   final Authorisateur? _auteurs;
@@ -144,6 +152,22 @@ class AdjustmentService {
     );
     return _ajustements.transaction(() async {
       final id = await _poserAjustement(obligation, ajustement);
+      // Règle 31 : la régularisation se trace dans la transaction même, en
+      // objet inconnu du filtre (« Ajustement » retombe sur « autre ») car
+      // elle touche l'obligation, pas une écriture de caisse.
+      await _journal.journaliser(
+        JournalAudit.tracer(
+          objet: 'Ajustement',
+          objetId: obligation.id,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: dateOnly(ajustement.date),
+          champ: 'du net',
+          valeurAvant: '${obligation.duNet} Ar',
+          valeurApres: '${obligation.duNet - montant.value} Ar',
+          motif: motif,
+        ),
+      );
       return AjustementObligation(
         id: id,
         obligationId: ajustement.obligationId,
@@ -223,6 +247,20 @@ class AdjustmentService {
       await _ajustements.lierDecaissement(
         ajustementId: ajustementId,
         decaissementId: decaissement.id!,
+      );
+      // Règle 31 : le remboursement (A12) est une sortie de caisse — tracé
+      // comme tel, auteur = celui qui traite (traite_par).
+      await _journal.journaliser(
+        JournalAudit.tracer(
+          objet: 'Decaissement',
+          objetId: decaissement.id!,
+          operation: OperationAudit.creation,
+          auteur: traitePar,
+          date: dateOnly(moment),
+          motif:
+              'Remboursement de cotisation : ${montant.value} Ar '
+              '(obligation ${obligation.id})',
+        ),
       );
       return decaissement;
     });

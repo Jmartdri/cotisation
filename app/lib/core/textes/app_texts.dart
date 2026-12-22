@@ -252,6 +252,12 @@ abstract final class AppTexts {
   static const String auditFiltreFamille = 'Famille';
   static const String auditObjetFamille = 'Famille';
   static const String auditObjetPersonne = 'Personne';
+  static const String auditObjetSession = 'Session';
+  static const String auditObjetBareme = 'Barème';
+  static const String auditObjetMois = 'Mois';
+  static const String auditObjetVersement = 'Versement';
+  static const String auditObjetDecaissement = 'Décaissement';
+  static const String auditObjetAdhesion = 'Adhésion';
   static const String auditObjetAutre = 'Autre';
   static const String auditDetailTitre = 'Détail de la ligne';
   static const String auditAvant = 'Avant';

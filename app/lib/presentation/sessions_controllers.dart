@@ -6,6 +6,7 @@ import '../domain/models/session.dart';
 import '../domain/models/session_mois.dart';
 import '../domain/values/montant.dart';
 import 'active_session_provider.dart';
+import 'auth_controller.dart' show auteurIdCourant;
 
 /// Liste réactive des mois d'une session (échéancier, stream Drift).
 final echeancierProvider = StreamProvider.family<List<SessionMois>, int>(
@@ -51,6 +52,8 @@ Future<Session> creerSessionCommand(
       montantBareme: montantBareme == null
           ? null
           : Montant.positif(montantBareme),
+      auteur: auteurIdCourant(ref),
+      date: ref.read(horlogeProvider)(),
     );
 
 /// Commande de correction d'un brouillon (mêmes règles que la création).
@@ -73,12 +76,19 @@ Future<Session> modifierBrouillonCommand(
       montantBareme: montantBareme == null
           ? null
           : Montant.positif(montantBareme),
+      auteur: auteurIdCourant(ref),
+      date: ref.read(horlogeProvider)(),
     );
 
 /// Clôture explicite d'une session (le déclencheur d'office par l'automate
 /// viendra en 3.1).
-Future<Session?> cloturerSessionCommand(WidgetRef ref, int id) =>
-    ref.read(sessionServiceProvider).cloturerSession(id);
+Future<Session?> cloturerSessionCommand(WidgetRef ref, int id) => ref
+    .read(sessionServiceProvider)
+    .cloturerSession(
+      id,
+      auteur: auteurIdCourant(ref),
+      date: ref.read(horlogeProvider)(),
+    );
 
 /// Commande barème : brouillon (session brouillon) ou correctif (session
 /// active — création d'un nouveau barème au 1ᵉʳ du mois choisi). Retourne le
@@ -100,11 +110,15 @@ Future<Bareme> definirBaremeCommand(
           sessionId,
           montant: valeur,
           dateDebut: dateDebut,
+          auteur: auteurIdCourant(ref),
+          date: ref.read(horlogeProvider)(),
         )
       : service.changerMontant(
           sessionId,
           montant: valeur,
           dateDebut: dateDebut,
+          auteur: auteurIdCourant(ref),
+          date: ref.read(horlogeProvider)(),
         );
 }
 
@@ -119,4 +133,6 @@ Future<Bareme> changerBaremeCommand(
       sessionId,
       montant: Montant.positif(montant),
       dateDebut: dateDebut,
+      auteur: auteurIdCourant(ref),
+      date: ref.read(horlogeProvider)(),
     );

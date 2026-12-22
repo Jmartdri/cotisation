@@ -1,4 +1,5 @@
 import '../models/adhesion_cotisation.dart';
+import '../models/journal_audit.dart';
 import '../models/obligation_mensuelle.dart';
 import '../models/session.dart';
 import '../models/session_mois.dart';
@@ -48,6 +49,12 @@ class OuvertureMoisService {
 
   /// Horloge injectée — le domaine ne lit jamais l'heure système lui-même.
   final Horloge horloge;
+
+  /// Auteur des lignes d'ouverture (règle 31). O1 provisoire : le rattrapage
+  /// tourne au démarrage, quand aucun utilisateur n'est encore connecté —
+  /// l'automate signe donc comme l'opérateur local unique (le système),
+  /// jamais comme un compte inventé.
+  int auteur = 1;
 
   /// Hook 4.1 : appelé par mois ouvert, dans la transaction de ce mois.
   /// Y brancher l'imputation FIFO du crédit (déclencheur b, règle 18).
@@ -194,6 +201,19 @@ class OuvertureMoisService {
         mois: mois,
         obligations: aEcrire,
         ouvertLe: maintenant,
+      );
+      // Règle 31 : une ligne par mois ouvert, dans la transaction même.
+      await _familles.journaliser(
+        JournalAudit.tracer(
+          objet: 'Mois',
+          objetId: mois.id!,
+          operation: OperationAudit.creation,
+          auteur: auteur,
+          date: maintenant,
+          motif:
+              'mois de ${libelleMoisFr(mois.debut)} ouvert : '
+              '${aEcrire.length} cotisation${aEcrire.length == 1 ? '' : 's'}',
+        ),
       );
       if (onMoisOuvert != null) {
         await onMoisOuvert!(sessionId, mois.debut);
