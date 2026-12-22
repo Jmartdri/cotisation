@@ -19,6 +19,7 @@ import 'pages/famille_detail_page.dart';
 import 'pages/famille_form_page.dart';
 import 'pages/familles_page.dart';
 import 'pages/plus_page.dart';
+import 'pages/personne_detail_page.dart';
 import 'pages/reconduction_page.dart';
 import 'reglages_page.dart';
 import 'pages/session_form_page.dart';
@@ -207,6 +208,16 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             _ecran(AppTexts.reglagesSauvegarde, const ReglagesPage()),
       ),
       GoRoute(path: '/plus/personnes', builder: (_, _) => const AnnuairePage()),
+      // Fiche personne (S24) : plein écran, poussée depuis l'annuaire.
+      GoRoute(
+        path: '/plus/personnes/:id',
+        builder: (context, state) => _ecran(
+          AppTexts.personnes,
+          PersonneDetailPage(
+            personneId: int.parse(state.pathParameters['id']!),
+          ),
+        ),
+      ),
       GoRoute(path: '/plus/audit', builder: (_, _) => const AuditPage()),
       // F1 — encaisser : plein écran, hors shell ; le reçu photographie
       // l'enregistrement (extra = RecuArgs, jamais une nouvelle lecture).

@@ -75,6 +75,15 @@ abstract interface class FamilleRepository {
   /// croissant — la succession des familles telles qu'elle a été vécue.
   Future<List<AdhesionFamille>> adhesionsSuccessivesDePersonne(int personneId);
 
+  /// Famille actuelle de la personne (fiche S24) : celle dont la période
+  /// d'effet couvre [maintenant] (début inclus, fin exclusive — règle 12).
+  /// `null` = sans famille. L'horodatage est injecté : la donnée ne lit
+  /// jamais l'heure seule.
+  Future<Famille?> familleActuelleDePersonne(
+    int personneId,
+    DateTime maintenant,
+  );
+
   /// Exécute [action] dans une transaction : tout ou rien.
   Future<T> transaction<T>(Future<T> Function() action);
 

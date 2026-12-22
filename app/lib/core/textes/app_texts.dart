@@ -196,6 +196,19 @@ abstract final class AppTexts {
   static const String confirmationRenommage =
       'Le renommage est tracé dans le journal. Continuer ?';
   static const String nomRenomme = 'Nom mis à jour (tracé au journal).';
+
+  // --- S24 — Fiche personne (6.4) --------------------------------------------
+
+  static const String familleActuelle = 'Famille actuelle';
+  static const String sansFamille = 'Sans famille';
+  static const String adhesionsSuccessives = 'Familles successives';
+  static const String adhesionsAucune = 'Aucune adhésion.';
+  static const String periodeEnCours = 'en cours';
+  static const String coordonnees = 'Coordonnées';
+  static const String coordonneesAucune = 'Non renseignées';
+  static const String coordonneesEnregistrees =
+      'Coordonnées mises à jour (tracées au journal).';
+  static const String personneIntrouvable = 'Personne introuvable.';
   static const String duesDeLaFamille = 'Dues de la famille';
   static const String choisirPersonne = 'Choisir une personne…';
   static String creerPersonnePour(String terme) =>

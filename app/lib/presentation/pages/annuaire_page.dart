@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../composition/providers.dart';
 import '../../core/textes/app_texts.dart';
@@ -80,6 +81,7 @@ class _AnnuairePageState extends ConsumerState<AnnuairePage> {
     return Card(
       margin: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: ListTile(
+        key: Key('fiche-personne-${p.id}'),
         leading: const Icon(Icons.person_outline),
         title: Text(p.nomComplet),
         trailing: IconButton(
@@ -88,6 +90,8 @@ class _AnnuairePageState extends ConsumerState<AnnuairePage> {
           icon: const Icon(Icons.drive_file_rename_outline),
           onPressed: () => _renommer(p),
         ),
+        // Tap la ligne → fiche S24 (poussée hors shell).
+        onTap: () => context.push('/plus/personnes/${p.id}'),
       ),
     );
   }

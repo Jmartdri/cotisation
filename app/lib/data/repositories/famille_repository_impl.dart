@@ -302,6 +302,35 @@ class FamilleRepositoryImpl implements FamilleRepository {
     return (await q.get()).map(_membred).toList(growable: false);
   }
 
+  @override
+  Future<Famille?> familleActuelleDePersonne(
+    int personneId,
+    DateTime maintenant,
+  ) async {
+    // La garde est la forme de la règle 12 : début inclus, fin exclusive.
+    final q =
+        _db.select(_db.adhesionFamilles).join([
+            innerJoin(
+              _db.familles,
+              _db.familles.id.equalsExp(_db.adhesionFamilles.familleId),
+            ),
+          ])
+          ..where(
+            _db.adhesionFamilles.personneId.equals(personneId) &
+                _db.adhesionFamilles.debutEffet.isSmallerOrEqualValue(
+                  maintenant,
+                ) &
+                (_db.adhesionFamilles.finEffet.isNull() |
+                    _db.adhesionFamilles.finEffet.isBiggerThanValue(
+                      maintenant,
+                    )),
+          )
+          ..limit(1);
+    final rows = await q.get();
+    if (rows.isEmpty) return null;
+    return _famille(rows.first.readTable(_db.familles));
+  }
+
   AdhesionFamillesCompanion _afamille(AdhesionFamille a) =>
       AdhesionFamillesCompanion(
         personneId: Value(a.personneId),

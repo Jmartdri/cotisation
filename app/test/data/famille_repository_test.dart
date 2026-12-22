@@ -361,5 +361,60 @@ void main() {
       expect(historique.first.motifFin, MotifFinAdhesion.retrait);
       expect(historique.last.estEnCours, isTrue);
     });
+
+    test('familleActuelleDePersonne : l’effet qui couvre maintenant, sinon '
+        'null (fiche S24)', () async {
+      final p = await personne(nom: 'Jean');
+      final closee = await service.creerFamille(
+        nom: 'Close',
+        membres: const [],
+      );
+      final actuelle = await service.creerFamille(
+        nom: 'Actuelle',
+        membres: const [],
+      );
+      await db
+          .into(db.adhesionFamilles)
+          .insert(
+            AdhesionFamillesCompanion.insert(
+              personneId: p,
+              familleId: closee.famille.id!,
+              debut: DateTime(2025, 1, 5),
+              debutEffet: DateTime(2025, 2, 1),
+              fin: Value(DateTime(2025, 12, 20)),
+              finEffet: Value(DateTime(2026, 1, 1)),
+              motifFin: const Value(MotifFinAdhesion.transfert),
+            ),
+          );
+      await db
+          .into(db.adhesionFamilles)
+          .insert(
+            AdhesionFamillesCompanion.insert(
+              personneId: p,
+              familleId: actuelle.famille.id!,
+              debut: DateTime(2026, 2, 2),
+              debutEffet: DateTime(2026, 3, 1),
+            ),
+          );
+
+      // Fin 2026 : seule l'adhésion sans fin couvre ce jour-là.
+      final famille = await repo.familleActuelleDePersonne(
+        p,
+        DateTime(2026, 12, 1),
+      );
+      expect(famille?.id, actuelle.famille.id);
+
+      // Avant la première adhésion : personne « sans famille ».
+      expect(
+        await repo.familleActuelleDePersonne(p, DateTime(2024, 6, 1)),
+        isNull,
+      );
+      // Entre les deux : la closeuse a fini le 01/01, la suivante commence
+      // le 01/03 → trou sans famille.
+      expect(
+        await repo.familleActuelleDePersonne(p, DateTime(2026, 2, 1)),
+        isNull,
+      );
+    });
   });
 }

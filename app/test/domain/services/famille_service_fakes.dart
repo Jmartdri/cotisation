@@ -333,6 +333,21 @@ class FakeFamilleRepository implements FamilleRepository {
   }
 
   @override
+  Future<Famille?> familleActuelleDePersonne(
+    int personneId,
+    DateTime maintenant,
+  ) async {
+    final enCours = membres.values.where(
+      (a) =>
+          a.personneId == personneId &&
+          !a.periode.debutEffet.isAfter(maintenant) &&
+          (a.periode.finEffet == null ||
+              a.periode.finEffet!.isAfter(maintenant)),
+    );
+    return enCours.isEmpty ? null : familles[enCours.first.familleId];
+  }
+
+  @override
   Future<T> transaction<T>(Future<T> Function() action) async {
     // Snapshot pour reproduire le rollback SQLite (tout ou rien).
     final sf = Map.of(familles);
