@@ -9,9 +9,12 @@ import 'package:cotisation/domain/values/mois_calendaire.dart';
 import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/statuts.dart';
 import 'package:cotisation/presentation/active_session_provider.dart';
+import 'package:cotisation/presentation/caisse_controllers.dart'
+    show repertoireExportProvider;
 import 'package:cotisation/presentation/pages/familles_page.dart';
 import 'package:cotisation/presentation/pages/reconduction_page.dart';
 import 'package:cotisation/presentation/preferences_store.dart';
+import 'package:cotisation/presentation/routes.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -28,16 +31,23 @@ void main() {
   late AppDatabase db;
   late ProviderContainer container;
   late _SavegardeFaute sauvegarde;
+  late Directory repertoireExport;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await PreferencesStore.initialiser();
     db = AppDatabase.forTesting(NativeDatabase.memory());
     sauvegarde = _SavegardeFaute();
+    repertoireExport = Directory.systemTemp.createTempSync('s01_export');
     container = ProviderContainer(
       overrides: overridesCoque(db, [
         horlogeProvider.overrideWithValue(() => DateTime(2026, 12, 20)),
         savegardeProvider.overrideWithValue(sauvegarde),
+        // L'export S26 écrit dans un dossier temporaire (même seam que le
+        // test S26) : le geste complet doit être pilotable depuis S01.
+        repertoireExportProvider.overrideWith(
+          (_) async => repertoireExport.path,
+        ),
       ]),
     );
   });
@@ -327,6 +337,138 @@ void main() {
     },
   );
 
+  testWidgets(
+    'en retard : en-tête = total des retards, 5 lignes affichées maximum',
+    (tester) async {
+      final s = await sessionActive();
+      final mois = await moisOuvert(s, DateTime(2026, 12, 1));
+      final bar = await bareme(s, 10000);
+      // 7 familles en retard, manques décroissants (F1 = plus gros manque).
+      for (var i = 1; i <= 7; i++) {
+        await familleAvecDue('F$i', s, mois, bar, du: (8 - i) * 10000);
+      }
+
+      await boot(tester);
+
+      final bloc = find.byKey(const Key('bloc-en-retard'));
+      expect(bloc, findsOneWidget);
+      // L'en-tête peint le TOTAL (7), pas le nombre de lignes affichées.
+      expect(
+        find.descendant(
+          of: bloc,
+          matching: find.text(AppTexts.enRetardCompteur(7)),
+        ),
+        findsOneWidget,
+      );
+      // Le plafonnement est un choix d'affichage : seules les 5 premières
+      // lignes (manque décroissant) sont peintes.
+      expect(
+        find.descendant(
+          of: bloc,
+          matching: find.textContaining(AppTexts.manqueLabel),
+        ),
+        findsNWidgets(5),
+      );
+      for (final nom in ['F1', 'F2', 'F3', 'F4', 'F5']) {
+        expect(
+          find.descendant(of: bloc, matching: find.text(nom)),
+          findsOneWidget,
+          reason: nom,
+        );
+      }
+      expect(
+        find.descendant(of: bloc, matching: find.text('F6')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: bloc, matching: find.text('F7')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+      await coquePropre(tester, container, db);
+    },
+  );
+
+  testWidgets(
+    'détour par les onglets : le filtre ?etat= reste actif mais visible et '
+    'réglable',
+    (tester) async {
+      final s = await sessionActive();
+      final mois = await moisOuvert(s, DateTime(2026, 12, 1));
+      final bar = await bareme(s, 10000);
+      await familleAvecDue('RetardA', s, mois, bar, du: 30000);
+      await familleAvecDue('APoint', s, mois, bar, du: 10000, paye: 10000);
+
+      await boot(tester);
+
+      // Accueil → « Tout voir » → Familles filtrée sur les retards.
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('bloc-en-retard')),
+          matching: find.text(AppTexts.toutVoir),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Détour : onglet Accueil puis retour par onglet Familles (goBranch —
+      // le pageBuilder n'est pas rejoué, l'état filtré survit).
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text(AppTexts.accueil),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text(AppTexts.familles),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Comportement voulu : la liste reste filtrée, mais le filtre est
+      // VISIBLE (puce) et réglable (tap = sortie du filtre).
+      final page = find.byType(FamillesPage);
+      final puce = find.descendant(
+        of: page,
+        matching: find.byKey(const Key('puce-filtre-actif')),
+      );
+      expect(puce, findsOneWidget);
+      expect(
+        find.descendant(
+          of: page,
+          matching: find.text(AppTexts.filtreActifRetard),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: page, matching: find.text('RetardA')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: page, matching: find.text('APoint')),
+        findsNothing,
+      );
+
+      // Échappatoire : tap sur la puce → toutes les familles, plus de puce.
+      await tester.tap(puce);
+      await tester.pumpAndSettle();
+
+      expect(puce, findsNothing);
+      expect(
+        find.descendant(of: page, matching: find.text('RetardA')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: page, matching: find.text('APoint')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await coquePropre(tester, container, db);
+    },
+  );
+
   // --- 4. Tout à jour ----------------------------------------------------------
 
   testWidgets(
@@ -429,6 +571,43 @@ void main() {
     await coquePropre(tester, container, db);
   });
 
+  testWidgets('export réussi depuis S26 éteint le rappel de l’accueil', (
+    tester,
+  ) async {
+    await sessionActive();
+    sauvegarde.ms = DateTime(2026, 12, 8).millisecondsSinceEpoch;
+
+    await boot(tester);
+
+    // Rappel visible (sauvegarde vieille de 12 j) → « Faire » mène à S26.
+    expect(find.byKey(const Key('bloc-rappel-sauvegarde')), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('bloc-rappel-sauvegarde')),
+        matching: find.text(AppTexts.faire),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Geste complet de l'export, comme l'usager : tap « Exporter maintenant ».
+    expect(find.text(AppTexts.exporterMaintenant), findsOneWidget);
+    await tester.tap(find.text(AppTexts.exporterMaintenant));
+    await tester.pumpAndSettle();
+    expect(
+      sauvegarde.ms,
+      DateTime(2026, 12, 20).millisecondsSinceEpoch,
+      reason: 'l’export doit avoir marqué l’horodatage (horloge figée)',
+    );
+
+    // Retour à l’accueil : le rappel doit s’être éteint sans redémarrage.
+    container.read(navigateurProvider).aller('/accueil');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('bloc-rappel-sauvegarde')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await coquePropre(tester, container, db);
+  });
+
   // --- 7. Changements au 1ᵉʳ prochain ---------------------------------------------
 
   testWidgets('changements au 1ᵉʳ prochain : mouvements + projection du dû', (
@@ -522,7 +701,22 @@ void main() {
   testWidgets(
     'session brouillon : carte reconduction, aucun bloc métier, tap → S21',
     (tester) async {
-      final s = await db
+      // Semis de DE QUOI : si le masquage brouillon sautait, les blocs
+      // seraient peints (chacune des lectures ci-dessous rend des données).
+      final active = await sessionActive();
+      final mois = await moisOuvert(active, DateTime(2026, 12, 1));
+      final bar = await bareme(active, 10000);
+      await familleAvecDue('RetardA', active, mois, bar, du: 30000);
+      final sortie = await famille('Sitraka', statut: StatutFamille.sortie);
+      await cotiser(sortie, active);
+      await verser(sortie, await personne('Payeur'), 12000);
+      // Adhésion prenant effet au 1ᵉʳ du mois suivant → bloc changements populated.
+      await adherer(
+        await personne('Entrant'),
+        sortie,
+        debutEffet: DateTime(2027, 1, 1),
+      );
+      final brouillon = await db
           .into(db.sessions)
           .insert(
             SessionsCompanion.insert(
@@ -535,7 +729,7 @@ void main() {
           );
 
       await boot(tester);
-      container.read(activeSessionProvider.notifier).selectionner(s);
+      container.read(activeSessionProvider.notifier).selectionner(brouillon);
       await tester.pumpAndSettle();
 
       final carte = find.byKey(const Key('carte-reconduction'));
@@ -548,7 +742,8 @@ void main() {
         findsOneWidget,
       );
       // Un brouillon n'a pas de mois ouvert : les blocs mois/retards/crédits
-      // ne sont pas peints (verdict « à jour » compris).
+      // ne sont pas peints même si les lectures correspondantes ont des
+      // données (verdict « à jour » compris).
       expect(find.byKey(const Key('bloc-mois-en-cours')), findsNothing);
       expect(find.byKey(const Key('bloc-changements')), findsNothing);
       expect(find.byKey(const Key('bloc-en-retard')), findsNothing);
@@ -640,7 +835,10 @@ class _SavegardeFaute implements Savegarde {
   Future<File> exporter({
     required Directory repertoire,
     required DateTime date,
-  }) => throw UnimplementedError();
+  }) async =>
+      // Écrit un vrai fichier là où la page lui dit d'écrire : le geste
+      // complet d'export (S26) doit être testable sans plugin.
+      File('${repertoire.path}\\cotisation-export.db')..writeAsStringSync('x');
 
   @override
   Future<void> restaurer(String cheminSource, String cheminCible) async {}

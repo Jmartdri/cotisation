@@ -452,6 +452,11 @@ abstract final class AppTexts {
   static const String faire = 'Faire';
   static const String continuerReconduction = 'Continuer la reconduction';
 
+  /// Bandeau d'échappatoire du filtre `?etat=` (S04) : le filtre survit au
+  /// détour par les onglets, il doit rester visible et réglable.
+  static const String filtreActifRetard = 'Filtré : En retard';
+  static const String filtreActifCredit = 'Filtré : Avec crédit';
+
   // --- S27 — Verrouillage (6.3) ----------------------------------------------
 
   static const String verrouTitre = 'Verrouillage';

@@ -203,9 +203,11 @@ class _ChangementsProchains extends ConsumerWidget {
       );
 }
 
-/// Bloc S01.4 : top 5 des familles en retard, en-tête compteur et « Tout
-/// voir ». Liste vide = verdict « tout à jour » seulement si un mois est
-/// ouvert ; sinon rien (pas de verdict sans mois ouvert).
+/// Bloc S01.4 : familles en retard, en-tête compteur TOTAL et « Tout voir ».
+/// Seules les 5 premières lignes sont peintes — plafonnement d'affichage,
+/// pas métier (la lecture rend tous les retards). Liste vide = verdict
+/// « tout à jour » seulement si un mois est ouvert ; sinon rien (pas de
+/// verdict sans mois ouvert).
 class _EnRetard extends ConsumerWidget {
   const _EnRetard({required this.sessionId});
 
@@ -216,7 +218,7 @@ class _EnRetard extends ConsumerWidget {
       .watch(retardsTopProvider)
       .when(
         loading: () => const SizedBox.shrink(),
-        error: (e, _) => Text(messageErreur(e)),
+        error: (_, _) => const SizedBox.shrink(),
         data: (liste) {
           if (liste.isEmpty) {
             final totaux = ref.watch(totauxMoisEnCoursProvider(sessionId));
@@ -235,7 +237,7 @@ class _EnRetard extends ConsumerWidget {
             enfant: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final r in liste)
+                for (final r in liste.take(5))
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       vertical: AppSpacing.xs,

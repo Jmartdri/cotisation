@@ -1008,8 +1008,9 @@ class AppDatabase extends _$AppDatabase {
       );
 
   /// Carte S01.4 : mêmes lignes que [watchRetardsFamilles] avec le nom joint,
-  /// plafonnées aux [limite] plus gros manques.
-  Stream<List<RetardAvecNom>> watchRetardsAvecNom({int limite = 5}) =>
+  /// manque décroissant. La lecture rend TOUS les retards (volume borné par
+  /// le nombre de familles) ; le plafond d'affichage est présentation.
+  Stream<List<RetardAvecNom>> watchRetardsAvecNom() =>
       customSelect(
         '''
         SELECT od.famille_id AS famille_id, f.nom AS nom,
@@ -1021,9 +1022,7 @@ class AppDatabase extends _$AppDatabase {
         GROUP BY od.famille_id, f.nom
         HAVING manque > 0
         ORDER BY manque DESC
-        LIMIT ?
         ''',
-        variables: [Variable<int>(limite)],
         readsFrom: {
           obligationMensuelles,
           ajustementsObligations,

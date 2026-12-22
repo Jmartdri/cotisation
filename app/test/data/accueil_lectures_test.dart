@@ -310,7 +310,7 @@ void main() {
   );
 
   test(
-    'watchRetardsAvecNom : top N par manque décroissant, nom joint',
+    'watchRetardsAvecNom : tous les retards, manque décroissant, nom joint',
     () async {
       final s = await insertionSession();
       final mois = await insertionMois(s, 1, DateTime(2026, 1, 1));
@@ -340,8 +340,8 @@ void main() {
         paye: 10000,
       );
 
-      final retards = await db.watchRetardsAvecNom(limite: 2).first;
-      expect(retards.map((r) => r.nom), ['Ana', 'Beti']);
+      final retards = await db.watchRetardsAvecNom().first;
+      expect(retards.map((r) => r.nom), ['Ana', 'Beti', 'Celo']);
       expect(retards.first.manque.value, 30000);
     },
   );

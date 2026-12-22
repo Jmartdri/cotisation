@@ -80,6 +80,27 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
               ],
             ),
           ),
+          if (_filtre != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.m,
+                vertical: AppSpacing.xs,
+              ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ActionChip(
+                  key: const Key('puce-filtre-actif'),
+                  avatar: const Icon(Icons.close, size: 18),
+                  label: Text(_libelleFiltre),
+                  onPressed: () {
+                    setState(() => _filtre = null);
+                    // Purger la query : sinon le retour par onglet rejoue
+                    // « ?etat= » et remet le filtre.
+                    context.go('/familles');
+                  },
+                ),
+              ),
+            ),
           Expanded(
             child: familles.when(
               loading: () => const Center(child: CircularProgressIndicator()),
@@ -127,6 +148,13 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
       ),
     );
   }
+
+  /// Libellé de la puce d'échappatoire (français, AppTexts) : nomme la cible
+  /// du filtre `?etat=` en cours.
+  String get _libelleFiltre => switch (_filtre) {
+    'credit' => AppTexts.filtreActifCredit,
+    _ => AppTexts.filtreActifRetard,
+  };
 
   /// Cible venue de l'accueil (`?etat=`) : sans paramètre, liste inchangée.
   /// Le flux des retards n'est pas encore résolu → rien à lister plutôt
