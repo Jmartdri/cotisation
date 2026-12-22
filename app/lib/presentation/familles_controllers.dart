@@ -2,7 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../composition/providers.dart';
 import '../data/datasources/database.dart'
-    show ChangementsFamille, MoisFamille, TransactionEntry;
+    show
+        AjustementMois,
+        ChangementsFamille,
+        MoisFamille,
+        PayeurDuMois,
+        TransactionEntry;
 import '../domain/models/adhesion_famille.dart';
 import '../domain/models/famille.dart';
 import '../domain/models/personne.dart';
@@ -118,6 +123,21 @@ final moisFamilleProvider = StreamProvider.family<List<MoisFamille>, int>((
   if (session?.id == null) return Stream.value(const <MoisFamille>[]);
   return ref.watch(databaseProvider).watchMoisFamille(familleId, session!.id!);
 });
+
+/// S06 (6.5) — versements qui ont payé un mois (date, payeur, part imputée),
+/// clé = id de l'obligation ; tap sur une ligne → feuille S15 (existante).
+final payeursDuMoisProvider = StreamProvider.family<List<PayeurDuMois>, int>(
+  (ref, obligationId) =>
+      ref.watch(databaseProvider).watchPayeursDuMois(obligationId),
+);
+
+/// S06 (6.5) — ajustements d'un mois (montant, motif, date, auteur, remboursement
+/// lié), clé = id de l'obligation.
+final ajustementsMoisProvider =
+    StreamProvider.family<List<AjustementMois>, int>(
+      (ref, obligationId) =>
+          ref.watch(databaseProvider).watchAjustementsDuMois(obligationId),
+    );
 
 /// Effectif actuel de la famille (règle 12 — têtes comptant au 1ᵉʳ du mois
 /// courant, lecture D2) ; alimente le sous-titre « {n} × {tarif} ».

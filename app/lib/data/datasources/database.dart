@@ -840,6 +840,10 @@ class AppDatabase extends _$AppDatabase {
   /// dû net / payé lus de la vue `obligation_detail` (le dû net n'est jamais
   /// stocké, D34). Si un mois porte une obligation annulée ET une valide, la
   /// valide est retenue (annulées ensuite, plus ancienne id écrasée).
+  /// Prolongée en T3 (S05/S06) : effectif **figé** de l'obligation, dû
+  /// d'origine et tarif **figé** — la FK `bareme_id` (colonne rendue immuable
+  /// par trigger, D31) désigne le barème appliqué à l'ouverture, jamais le
+  /// barème du jour.
   Stream<List<MoisFamille>> watchMoisFamille(int familleId, int sessionId) =>
       customSelect(
         '''
@@ -848,7 +852,11 @@ class AppDatabase extends _$AppDatabase {
                od.id AS obligation_id,
                od.statut AS statut_obligation,
                COALESCE(od.montant_due - od.total_ajustements, 0) AS du_net,
-               COALESCE(od.montant_paye, 0) AS paye
+               COALESCE(od.montant_paye, 0) AS paye,
+               od.effectif AS effectif,
+               od.montant_due AS du_origine,
+               (SELECT b.montant FROM baremes b
+                 WHERE b.id = od.bareme_id) AS tarif
         FROM session_mois sm
         LEFT JOIN obligation_detail od
           ON od.session_mois_id = sm.id AND od.famille_id = ?
@@ -870,9 +878,53 @@ class AppDatabase extends _$AppDatabase {
           obligationMensuelles,
           adhesionCotisations,
           ajustementsObligations,
+          baremes,
         },
       ).watch().map(
         (rows) => rows.map(MoisFamille.fromRow).toList(growable: false),
+      );
+
+  /// S06 (6.5) — « Payé par » d'un mois : les versements valides imputés à
+  /// cette obligation (date, payeur, part imputée), chronologiques. Une
+  /// imputation annulée (contre-passation) ou un versement annulé ne paient
+  /// plus rien — exclus.
+  Stream<List<PayeurDuMois>> watchPayeursDuMois(int obligationId) =>
+      customSelect(
+        '''SELECT im.montant AS part, ve.id AS versement_id,
+                  ve.famille_id AS famille_id, ve.date AS date,
+                  $_nomPersonneSelect AS payeur
+         FROM imputations im
+         JOIN versements ve ON ve.id = im.versement_id
+         JOIN personnes pr ON pr.id = ve.payeur_personne_id
+         WHERE im.obligation_id = ? AND im.statut = 'valide'
+           AND ve.statut = 'valide'
+         ORDER BY ve.date ASC, ve.id ASC''',
+        variables: [Variable<int>(obligationId)],
+        readsFrom: {imputations, versements, personnes},
+      ).watch().map(
+        (rows) => rows.map(PayeurDuMois.fromRow).toList(growable: false),
+      );
+
+  /// S06 (6.5) — ajustements d'une obligation (toujours à la baisse, D34) :
+  /// montant, motif, date, auteur nommé, et remboursement éventuellement lié
+  /// (lien vers la feuille S15 du décaissement). Annulés exclus.
+  Stream<List<AjustementMois>> watchAjustementsDuMois(int obligationId) =>
+      customSelect(
+        '''SELECT a.id AS ajustement_id, a.montant, a.motif, a.date,
+                  COALESCE(u.nom, '—') AS auteur, a.decaissement_id,
+                  dc.montant AS decaissement_montant,
+                  dc.date AS decaissement_date,
+                  dc.statut AS decaissement_statut,
+                  dc.famille_id AS decaissement_famille
+           FROM ajustements_obligations a
+           LEFT JOIN utilisateurs u ON u.id = a.auteur
+           LEFT JOIN decaissements dc ON dc.id = a.decaissement_id
+           WHERE a.obligation_id = ? AND a.statut = 'valide'
+           ORDER BY a.date ASC, a.id ASC''',
+        variables: [Variable<int>(obligationId)],
+        readsFrom: {ajustementsObligations, utilisateurs, decaissements},
+      ).watch().map(
+        (rows) => rows.map(AjustementMois.fromRow).toList(growable: false),
       );
 
   /// S04 (6.5) — changements à venir d'UNE famille au `premierProchain`
@@ -1410,7 +1462,9 @@ class ObligationDetail {
 
 /// Ligne de la frise S04 : un mois de la session vu par une famille
 /// (`watchMoisFamille`). Dû net et payé viennent de `obligation_detail` ;
-/// `obligationId` null = mois non encore facturé à cette famille.
+/// `obligationId` null = mois non encore facturé à cette famille. Effectif,
+/// dû d'origine et tarif sont **figés sur l'obligation** (T3 — S05/S06) :
+/// le tarif lu est celui de la FK `bareme_id` du mois, pas le barème actif.
 class MoisFamille {
   const MoisFamille({
     required this.sessionMoisId,
@@ -1421,6 +1475,9 @@ class MoisFamille {
     required this.paye,
     this.obligationId,
     this.statutObligation,
+    this.effectif,
+    this.duOrigine,
+    this.tarifApplique,
   });
 
   final int sessionMoisId;
@@ -1431,6 +1488,9 @@ class MoisFamille {
   final int paye;
   final int? obligationId;
   final StatutObligation? statutObligation;
+  final int? effectif;
+  final int? duOrigine;
+  final int? tarifApplique;
 
   bool get annulee => statutObligation == StatutObligation.annulee;
   bool get facturee => obligationId != null;
@@ -1454,6 +1514,80 @@ class MoisFamille {
         : const StatutObligationConverter().fromSql(
             row.read<String>('statut_obligation'),
           ),
+    effectif: row.read<int?>('effectif'),
+    duOrigine: row.read<int?>('du_origine'),
+    tarifApplique: row.read<int?>('tarif'),
+  );
+}
+
+/// Ligne « Payé par » de S06 (`watchPayeursDuMois`) : un versement qui a
+/// payé ce mois, à hauteur de sa part imputée.
+class PayeurDuMois {
+  const PayeurDuMois({
+    required this.versementId,
+    required this.familleId,
+    required this.date,
+    required this.payeurNom,
+    required this.part,
+  });
+
+  final int versementId;
+  final int familleId;
+  final DateTime date;
+  final String payeurNom;
+  final int part;
+
+  factory PayeurDuMois.fromRow(QueryRow row) => PayeurDuMois(
+    versementId: row.read<int>('versement_id'),
+    familleId: row.read<int>('famille_id'),
+    date: row.read<DateTime>('date'),
+    payeurNom: row.read<String>('payeur'),
+    part: row.read<int>('part'),
+  );
+}
+
+/// Ligne « Ajustements » de S06 (`watchAjustementsDuMois`) : baisse lue sur
+/// l'obligation, auteur nommé, et remboursement lié s'il existe (S15).
+class AjustementMois {
+  const AjustementMois({
+    required this.id,
+    required this.montant,
+    required this.motif,
+    required this.date,
+    required this.auteurNom,
+    this.decaissementId,
+    this.decaissementMontant,
+    this.decaissementDate,
+    this.decaissementStatut,
+    this.decaissementFamilleId,
+  });
+
+  final int id;
+  final int montant;
+  final String motif;
+  final DateTime date;
+  final String auteurNom;
+  final int? decaissementId;
+  final int? decaissementMontant;
+  final DateTime? decaissementDate;
+  final StatutEcriture? decaissementStatut;
+  final int? decaissementFamilleId;
+
+  factory AjustementMois.fromRow(QueryRow row) => AjustementMois(
+    id: row.read<int>('ajustement_id'),
+    montant: row.read<int>('montant'),
+    motif: row.read<String>('motif'),
+    date: row.read<DateTime>('date'),
+    auteurNom: row.read<String>('auteur'),
+    decaissementId: row.read<int?>('decaissement_id'),
+    decaissementMontant: row.read<int?>('decaissement_montant'),
+    decaissementDate: row.read<DateTime?>('decaissement_date'),
+    decaissementStatut: row.read<String?>('decaissement_statut') == null
+        ? null
+        : const StatutEcritureConverter().fromSql(
+            row.read<String>('decaissement_statut'),
+          ),
+    decaissementFamilleId: row.read<int?>('decaissement_famille'),
   );
 }
 

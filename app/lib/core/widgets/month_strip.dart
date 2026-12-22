@@ -164,7 +164,7 @@ class PuceMois {
   /// Manque formaté pour l'état « partiel ».
   final String? complement;
 
-  /// Tap → S06 du mois (branché en T3 ; no-op documenté en attendant).
+  /// Tap → S06 du mois (branché en T3) ; null = pastille inerte (mois à venir).
   final VoidCallback? onTap;
 
   /// Texte de la pastille : l'état est lisible SANS la couleur.

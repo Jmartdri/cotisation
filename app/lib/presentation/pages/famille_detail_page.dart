@@ -21,6 +21,7 @@ import '../../domain/values/statuts.dart';
 import '../active_session_provider.dart' show sessionCouranteProvider;
 import '../ecriture_detail_sheet.dart';
 import '../familles_controllers.dart';
+import '../mois_detail_feuille.dart';
 import '../ouverture_mois_controllers.dart' show StatutObligationUi;
 import '../sessions_controllers.dart'
     show baremeCourantProvider, echeancierProvider;
@@ -222,8 +223,7 @@ class FamilleDetailPage extends ConsumerWidget {
   // -------------------------------------------------- frise des mois famille
 
   /// Une pastille par mois de la session (états lus — voir `watchMoisFamille`) ;
-  /// le tap pousse S06 (branché en T3) : no-op documenté en attendant, jamais
-  /// un crash.
+  /// le tap pousse S06 (branché T3), les mois non facturés restent inertes.
   Widget _friseFamille(BuildContext context, WidgetRef ref) {
     final lignes = ref.watch(moisFamilleProvider(familleId));
     return lignes.when(
@@ -235,14 +235,14 @@ class FamilleDetailPage extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
           child: MonthStrip.etats(
             key: const Key('month-strip-famille'),
-            puces: [for (final m in mois) _puce(m)],
+            puces: [for (final m in mois) _puce(context, ref, m)],
           ),
         );
       },
     );
   }
 
-  PuceMois _puce(MoisFamille l) {
+  PuceMois _puce(BuildContext context, WidgetRef ref, MoisFamille l) {
     final etat = !l.facturee
         ? (l.statutMois == StatutSessionMois.aVenir
               ? EtatPuceMois.aVenir
@@ -261,8 +261,9 @@ class FamilleDetailPage extends ConsumerWidget {
       complement: etat == EtatPuceMois.partiel
           ? AppFormats.montant(l.manque)
           : null,
-      // TODO (T3 — S06) : pousser la feuille détail du mois (mois_s05_s06).
-      onTap: () {},
+      // Tap → S06 (feuille détail du mois, T3) ; un mois non facturé (à
+      // venir) n'a rien à détailler — pastille inerte, jamais un crash.
+      onTap: l.facturee ? () => showMoisDetailSheet(context, ref, l) : null,
     );
   }
 
@@ -372,9 +373,10 @@ class FamilleDetailPage extends ConsumerWidget {
 
   // -------------------------------------------------------------- les onglets
 
-  /// Onglet Mois (S05 complet en T3) : la liste honnête des mois de la
-  /// session pour cette famille, du plus récent à l'ancien — dû net et payé
-  /// lus, à venir non cliquable.
+  /// Onglet Mois (S05) : les mois de la session pour cette famille, **du plus
+  /// récent à l'ancien** — sous-titre « {dû net} · {effectif figé} membres »,
+  /// payé avec mini-barre proportionnelle, `StatusPill` ; à venir = ligne
+  /// pointillée non cliquable ; annulé = libellé barré. Tap → S06.
   Widget _ongletMois(BuildContext context, WidgetRef ref) {
     final lignes = ref.watch(moisFamilleProvider(familleId));
     return lignes.when(
@@ -384,37 +386,106 @@ class FamilleDetailPage extends ConsumerWidget {
         padding: const EdgeInsets.all(AppSpacing.m),
         children: [
           for (final l in mois.reversed)
-            ListTile(
-              key: Key('ligne-mois-${l.sessionMoisId}'),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: Text(AppFormats.mois(l.debut)),
-              subtitle: Text(_sousTitreMois(l)),
-              trailing: l.facturee
-                  ? ObligationStatusChip(_statutObligationUi(l))
-                  : const Text('┄'),
-              // Tap → S06 (feuille détail du mois) : branché en T3 ; ici
-              // aucun geste = aucun crash (mois à venir jamais cliquable).
-              onTap: null,
-            ),
+            if (l.facturee)
+              _ligneMois(context, ref, l)
+            else if (l.statutMois == StatutSessionMois.aVenir)
+              _ligneAVenir(context, l)
+            else
+              ListTile(
+                key: Key('ligne-mois-${l.sessionMoisId}'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(AppFormats.mois(l.debut)),
+                subtitle: Text(AppTexts.obligationEnAttente),
+                trailing: const ObligationStatusChip(
+                  StatutObligationUi.enAttente,
+                ),
+                // Mois ouvert non encore facturé : rien à détailler.
+                onTap: null,
+              ),
         ],
       ),
     );
   }
 
-  String _sousTitreMois(MoisFamille l) {
-    if (!l.facturee) {
-      return l.statutMois == StatutSessionMois.aVenir
-          ? AppTexts.moisOuvreLe(AppFormats.mois(l.debut))
-          : AppTexts.obligationEnAttente;
-    }
-    final base = AppTexts.moisDuEtPaye(
-      AppFormats.montant(l.duNet),
-      AppFormats.montant(l.paye),
+  /// Ligne d'un mois facturé : valeurs lues (`watchMoisFamille`), annulée
+  /// barrée, tap → feuille S06.
+  Widget _ligneMois(BuildContext context, WidgetRef ref, MoisFamille l) {
+    return ListTile(
+      key: Key('ligne-mois-${l.sessionMoisId}'),
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: Text(
+        AppFormats.mois(l.debut),
+        style: l.annulee
+            ? const TextStyle(decoration: TextDecoration.lineThrough)
+            : null,
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            AppTexts.moisEffectif(AppFormats.montant(l.duNet), l.effectif ?? 0),
+          ),
+          if (!l.annulee)
+            Row(
+              children: [
+                Text(AppTexts.moisPaye(AppFormats.montant(l.paye))),
+                const SizedBox(width: AppSpacing.s),
+                Expanded(
+                  child: SizedBox(
+                    height: 6,
+                    child: LinearProgressIndicator(
+                      key: Key('mini-barre-${l.sessionMoisId}'),
+                      value: l.duNet > 0
+                          ? (l.paye / l.duNet).clamp(0.0, 1.0)
+                          : 1.0,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+      trailing: ObligationStatusChip(_statutObligationUi(l)),
+      onTap: () => showMoisDetailSheet(context, ref, l),
     );
-    return l.manque > 0
-        ? '$base · ${AppTexts.moisManque(AppFormats.montant(l.manque))}'
-        : base;
+  }
+
+  /// Ligne d'un mois **à venir** (marbre S05) : pointillée, texte « Ouvre le
+  /// 1ᵉʳ {mois} », **non cliquable** — il n'existe encore rien à détailler.
+  Widget _ligneAVenir(BuildContext context, MoisFamille l) {
+    return Padding(
+      key: Key('ligne-mois-${l.sessionMoisId}'),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  AppFormats.mois(l.debut),
+                  style: const TextStyle(color: Colors.grey),
+                ),
+              ),
+              const Text('┄', style: TextStyle(color: Colors.grey)),
+            ],
+          ),
+          Text(AppTexts.moisOuvreLe(AppFormats.mois(l.debut))),
+          const SizedBox(height: AppSpacing.xs),
+          SizedBox(
+            height: 3,
+            child: CustomPaint(
+              key: Key('pointille-mois-${l.sessionMoisId}'),
+              painter: _TraceurPointilles(
+                AppSemantiques.de(context).info.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   StatutObligationUi _statutObligationUi(MoisFamille l) {
@@ -1159,6 +1230,31 @@ int _effectifCourant(List<MembreAvecNom> lignes, DateTime premier) =>
 /// « 16 000 » sans le suffixe Ar (une ligne d'aperçu ne porte l'unité
 /// qu'une fois).
 String _sansUnite(String montant) => montant.replaceFirst(' Ar', '');
+
+/// Tirets horizontaux (marbre S05) : le mois à venir se reconnaît à sa forme,
+/// pas seulement à son texte.
+class _TraceurPointilles extends CustomPainter {
+  const _TraceurPointilles(this.couleur);
+
+  final Color couleur;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final trait = Paint()
+      ..color = couleur
+      ..strokeWidth = 1.5;
+    const tiret = 6.0;
+    const espace = 4.0;
+    final y = size.height / 2;
+    for (var x = 0.0; x < size.width; x += tiret + espace) {
+      final fin = x + tiret < size.width ? x + tiret : size.width;
+      canvas.drawLine(Offset(x, y), Offset(fin, y), trait);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TraceurPointilles ancien) => ancien.couleur != couleur;
+}
 
 Future<String?> _saisieNom(
   BuildContext context, {

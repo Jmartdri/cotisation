@@ -605,6 +605,27 @@ abstract final class AppTexts {
   static String moisDuEtPaye(String du, String paye) => '$du · payé $paye';
   static String moisManque(String manque) => 'manque $manque';
 
+  // --- S05/S06 fiche des mois d'une famille (6.5) -----------------------------
+
+  // Ligne S05 : sous-titre « {dû net} · {effectif figé} membres » et montant
+  // payé (mini-barre proportionnelle à côté).
+  static String moisEffectif(String du, int effectif) =>
+      '$du · $effectif ${effectif == 1 ? 'membre' : 'membres'}';
+  static String moisPaye(String montant) => 'payé $montant';
+
+  // Feuille S06 : trois chiffres, calcul (effectif et tarif figés),
+  // ajustements, payé par, bouton correction (branché en S07).
+  static const String s06DuNet = 'Dû net';
+  static const String s06Paye = 'Payé';
+  static const String s06Manque = 'Manque';
+  static const String s06Calcul = 'Calcul';
+  static const String s06Ajustements = 'Ajustements';
+  static const String s06PayePar = 'Payé par';
+  static String calculMois(int effectif, String tarif, String du) =>
+      '$effectif × $tarif = $du';
+  static const String voirRemboursement = 'voir le remboursement';
+  static const String corrigerCeMois = 'Corriger ce mois';
+
   static String reconduitesResume(String libelle, int reconduites, int total) =>
       '$libelle · $reconduites / $total familles reconduites';
   static const String continuer = 'Continuer';
