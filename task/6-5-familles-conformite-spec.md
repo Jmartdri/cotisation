@@ -45,5 +45,7 @@
 - [x] `MonthStrip` : un mois soldé, un partiel, un en attente, un à venir — rendus distincts (widget test).
 - [x] Retirer le dernier membre ouvre S12, pas S09 (test widget).
 - [x] D36 (tranchée 20/12) : interrupteur d'inscription de S03 présent mais **désactivé** pour une famille hors session, avec explication ; la réintégration passe par la reconduction.
-- [x] Analyze 0 issue ; tests verts ; APK arm64 livré.
-  - **Honnête 22/12** : analyze 0 issue et tests verts vérifiés en branche ; l'APK arm64 reste à la main du contrôleur (merge + build + installation) — la case ne se ferme qu'à la livraison sur l'appareil.
+- [x] Analyze 0 issue ; tests verts (revue de branche 22/12 incluse : clôture qui solde les adhésions B1, date S12 expliquée I1, aperçus au tarif du mois d'effet I3).
+- [ ] APK arm64 livré.
+  - **Honnête 22/12** : analyze 0 issue et tests verts vérifiés en branche ; l'APK arm64 reste à la main du contrôleur (merge + build + installation) — la case ne se ferme qu'à la livraison sur l'appareil, comme pour 6.4.
+  - **Périmètre honnête** : la résiliation **rétro-active** n'est pas implémentée — la clôture prend effet à aujourd'hui, la date choisie n'estime que les conséquences (explicité à l'écran, I1).
