@@ -32,7 +32,7 @@
 
 - [ ] `ImpactPreview` systématique sur date : « Effet le 1ᵉʳ avril : 30 → 40 Ar par mois » (les calculs existent au moteur 2.2, les feuilles 2.4 les affichent partiellement — harmoniser).
 - [ ] Transfert : double aperçu F et G + mention « aucun mouvement d'argent ».
-- [ ] Retirer le **dernier** membre → bascule vers S12 résiliation prérempli (règle du doc, comportement A9).
+- [ ] Retirer le **dernier** membre → bascule vers S12 résiliation prérempli (règle du doc, comportement A9). **Note 6.4** : la refonte T7 a posé le message « la famille sera résiliée » SANS redirection — la présente bascule reste à livrer ici (la spec fait foi).
 
 ### S11–S12 — Argent + résilier
 
