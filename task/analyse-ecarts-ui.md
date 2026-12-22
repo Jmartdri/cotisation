@@ -83,7 +83,8 @@ Suit README_UI §6 en l'adaptant à l'avancement (moteurs 1–3 + 4.1 faits) :
    → fiches [6.2 Sauvegarde & partage](6-2-sauvegarde-partage.md) (inclut **A24**
    partage du reçu, oublié ici à la rédaction) et [6.3 Audit & verrou](6-3-audit-verrou.md).
 8. **N8 — polissage** : ImpactPreview partout, libellés de boutons-résultat,
-   ARB malgache, transitions partagées, animations.
+   ARB malgache *(retiré 22/12 — priorité version stable, cf. fiche 6.4)*,
+   transitions partagées, animations.
    → absorbé par [6.4 Sessions & personnes](6-4-sessions-personnes.md) (polissage
    en dernière section) ; **N3** → [6.5 Familles spec](6-5-familles-conformite-spec.md) ;
    **N6** → [6.1 Accueil complet](6-1-accueil-complet.md) ; S20–S24 → 6.4.

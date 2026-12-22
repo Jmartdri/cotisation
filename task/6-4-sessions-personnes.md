@@ -37,7 +37,7 @@
 - [ ] `ImpactPreview` systématique dans tout formulaire d'écriture restant (S03 création, S09 ajouter/retirer membre, S12 résiliation, S22) — le moteur rend l'impact déjà calculé, l'écran doit l'afficher **au-dessus du bouton**.
 - [ ] Boutons qui reprennent le résultat (« Enregistrer 60 000 Ar » — généraliser le patron livré en N2).
 - [ ] Chiffres tabulaires partout sur les montants (défaut Material 3 les casse).
-- [ ] ARB malgache (MG) : extrait des chaînes `AppTexts`, traductions, sélecteur de langue dans S26. Hors périmètre fonctionnel, dernier commit.
+- ~~ARB malgache (MG)~~ : **RETIRÉ** (décision partenaire 22/12 — la priorité est la version stable ; les écrans restent en français, aucune ligne de langue dans S26).
 
 ## Critères d'acceptation (DoD)
 
