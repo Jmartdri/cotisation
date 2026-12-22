@@ -59,6 +59,10 @@ class SessionMois extends Table with _AutoInc {
 class Personnes extends Table with _AutoInc {
   TextColumn get nom => text()();
   TextColumn get prenom => text().nullable()();
+
+  /// 6.4 (S24) : coordonnées libres (téléphone, adresse…) ; `NULL` = non
+  /// renseignées — les lignes d'avant la v5 le sont toutes.
+  TextColumn get coordonnees => text().nullable()();
 }
 
 @DataClassName('FamilleRow')
@@ -250,7 +254,21 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
+
+  /// Garde D19 sur les adhésions, conditionnelle depuis la decoche S23 : une
+  /// adhésion `planifiee` (choix en brouillon) est effaçable, le reste non.
+  /// Définition UNIQUE, partagée onCreate/onUpgrade : la divergence des deux
+  /// définitions est précisément le bug corrigé en v5.
+  static const _sqlTriggerAdhesionPasDeDelete = '''
+    CREATE TRIGGER trg_adhesion_cotisations_pas_de_delete
+    BEFORE DELETE ON adhesion_cotisations
+    FOR EACH ROW
+    WHEN OLD.statut <> 'planifiee'
+    BEGIN
+      SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
+    END
+  ''';
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -335,6 +353,22 @@ class AppDatabase extends _$AppDatabase {
         );
         // Les gardes D28/D19 de ces deux tables sont mortes avec elles.
         await _recreeGardesEcrituresCaisse();
+      }
+      if (from < 5) {
+        // v5 (6.4, S24) : coordonnées des personnes. SQLite sait ajouter une
+        // colonne nullable sans recopier la table — les lignes existantes la
+        // reçoivent à NULL, aucune vue/index/trigger ne nomme `personnes`.
+        await customStatement(
+          'ALTER TABLE personnes ADD COLUMN coordonnees TEXT',
+        );
+        // Un appareil v4 porte l'ANCIEN trigger d'adhesion inconditionnel :
+        // sans cette recréation, la decoche S23 (delete « planifiee »)
+        // échouerait sur l'appareil malgré le code v5. Même définition qu'en
+        // onCreate — d'où la constante partagée.
+        await customStatement(
+          'DROP TRIGGER IF EXISTS trg_adhesion_cotisations_pas_de_delete',
+        );
+        await customStatement(_sqlTriggerAdhesionPasDeDelete);
       }
     },
   );
@@ -521,6 +555,9 @@ class AppDatabase extends _$AppDatabase {
           table == 'baremes') {
         continue; // exceptions conditionnelles, créées ci-dessous
       }
+      if (table == 'adhesion_cotisations') {
+        continue; // exception conditionnelle, créée ci-dessous
+      }
       await customStatement('''
         CREATE TRIGGER trg_${table}_pas_de_delete
         BEFORE DELETE ON $table
@@ -529,6 +566,10 @@ class AppDatabase extends _$AppDatabase {
         END
       ''');
     }
+    // Décoche S23 : une adhésion `planifiee` est un CHOIX en brouillon, pas
+    // une histoire vécue — elle seule peut être effacée (annuler une coche ne
+    // doit laisser aucune orpheline). Active ou passée : D19 reste absolu.
+    await customStatement(_sqlTriggerAdhesionPasDeDelete);
     // session_mois : régime spécial — les mois d'un **brouillon** sont
     // régénérables (tâche 1.1, correction avant validation). Dès que la
     // session quitte le brouillon, plus aucun DELETE (D19).
@@ -644,6 +685,108 @@ class AppDatabase extends _$AppDatabase {
         ],
         readsFrom: {adhesionFamilles},
       ).watchSingle().map((row) => row.read<int>('n'));
+
+  /// Effectif inscrit d'une session S20 : **définition du moteur** (règle 12,
+  /// D2 — `OuvertureMoisService.effectifAu`) restreinte à la session : têtes
+  /// `adhesion_familles` couvrant le 1ᵉʳ du mois ouvert le plus récent, dans
+  /// les familles dont l'adhésion de cotisation `active` de cette session
+  /// couvre ce même 1ᵉʳ. Aucun mois ouvert → 0 (les comparaisons à NULL ne
+  /// renvoient aucune ligne).
+  Stream<int> watchEffectifInscrit(int sessionId) => customSelect(
+    '''
+    SELECT COUNT(*) AS n
+    FROM adhesion_familles af
+    JOIN adhesion_cotisations ac ON ac.famille_id = af.famille_id
+    WHERE ac.session_id = ? AND ac.statut = 'active'
+      AND ac.debut_effet <= (SELECT MAX(debut) FROM session_mois
+                             WHERE session_id = ? AND statut = 'ouvert')
+      AND (ac.fin_effet IS NULL OR ac.fin_effet > (SELECT MAX(debut) FROM session_mois
+                             WHERE session_id = ? AND statut = 'ouvert'))
+      AND af.debut_effet <= (SELECT MAX(debut) FROM session_mois
+                             WHERE session_id = ? AND statut = 'ouvert')
+      AND (af.fin_effet IS NULL OR af.fin_effet > (SELECT MAX(debut) FROM session_mois
+                             WHERE session_id = ? AND statut = 'ouvert'))
+    ''',
+    variables: [for (var i = 0; i < 5; i++) Variable<int>(sessionId)],
+    readsFrom: {adhesionFamilles, adhesionCotisations, sessionMois},
+  ).watchSingle().map((row) => row.read<int>('n'));
+
+  /// Dû mensuel S20 : effectif ci-dessus × barème en vigueur **au** mois ouvert
+  /// le plus récent (période, pas seulement `actif` : un tarif changé en cours
+  /// de session ne réécrit pas le passé, D9). Une seule requête, même forme
+  /// SQL que `du_apres` de [watchChangementsAu1erProchain] ; sans barème → 0.
+  Stream<int> watchDuMensuel(int sessionId) => customSelect(
+    '''
+    SELECT
+      (SELECT COUNT(*)
+         FROM adhesion_familles af
+         JOIN adhesion_cotisations ac ON ac.famille_id = af.famille_id
+         WHERE ac.session_id = ? AND ac.statut = 'active'
+           AND ac.debut_effet <= (SELECT MAX(debut) FROM session_mois
+                                  WHERE session_id = ? AND statut = 'ouvert')
+           AND (ac.fin_effet IS NULL OR ac.fin_effet > (SELECT MAX(debut) FROM session_mois
+                                  WHERE session_id = ? AND statut = 'ouvert'))
+           AND af.debut_effet <= (SELECT MAX(debut) FROM session_mois
+                                  WHERE session_id = ? AND statut = 'ouvert')
+           AND (af.fin_effet IS NULL OR af.fin_effet > (SELECT MAX(debut) FROM session_mois
+                                  WHERE session_id = ? AND statut = 'ouvert')))
+      * COALESCE((SELECT montant FROM baremes
+                  WHERE session_id = ?
+                    AND date_debut <= (SELECT MAX(debut) FROM session_mois
+                                       WHERE session_id = ? AND statut = 'ouvert')
+                    AND (date_fin IS NULL OR date_fin >= (SELECT MAX(debut) FROM session_mois
+                                       WHERE session_id = ? AND statut = 'ouvert'))
+                  ORDER BY date_debut DESC LIMIT 1), 0) AS du
+    ''',
+    variables: [for (var i = 0; i < 8; i++) Variable<int>(sessionId)],
+    readsFrom: {adhesionFamilles, adhesionCotisations, sessionMois, baremes},
+  ).watchSingle().map((row) => row.read<int>('du'));
+
+  /// Carte brouillon S20 : familles reconduites (adhésions `planifiee` du
+  /// brouillon) sur familles actives de la session précédente — même
+  /// population que `watchFamillesActives` du service de reconduction
+  /// (adhésion active ET famille non sortie).
+  Stream<({int reconduites, int total})> watchReconduitesBrouillon(
+    int sessionIdBrouillon,
+    int sessionPrecedenteId,
+  ) =>
+      customSelect(
+        '''
+    SELECT
+      (SELECT COUNT(*) FROM adhesion_cotisations
+        WHERE session_id = ? AND statut = 'planifiee') AS reconduites,
+      (SELECT COUNT(*) FROM adhesion_cotisations ac
+        JOIN familles f ON f.id = ac.famille_id
+        WHERE ac.session_id = ? AND ac.statut = 'active'
+          AND f.statut = 'active') AS total
+    ''',
+        variables: [
+          Variable<int>(sessionIdBrouillon),
+          Variable<int>(sessionPrecedenteId),
+        ],
+        readsFrom: {adhesionCotisations, familles},
+      ).watchSingle().map(
+        (row) => (
+          reconduites: row.read<int>('reconduites'),
+          total: row.read<int>('total'),
+        ),
+      );
+
+  /// Coches S23 = **état en base** : ids des familles ayant une adhésion
+  /// `planifiee` dans ce brouillon. La coche est persistée sitôt posée,
+  /// l'écran ne garde aucun état local de sélection.
+  Stream<List<int>> watchReconduitesBrouillonIds(int sessionIdBrouillon) =>
+      customSelect(
+        '''
+        SELECT famille_id FROM adhesion_cotisations
+        WHERE session_id = ? AND statut = 'planifiee'
+        ORDER BY famille_id
+        ''',
+        variables: [Variable<int>(sessionIdBrouillon)],
+        readsFrom: {adhesionCotisations},
+      ).watch().map(
+        (rows) => [for (final row in rows) row.read<int>('famille_id')],
+      );
 
   /// Obligations d'une famille, ordre FIFO global (mois croissant, inter-sessions).
   Stream<List<ObligationDetail>> watchObligationsByFamille(int familleId) =>

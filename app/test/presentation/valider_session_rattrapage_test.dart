@@ -51,15 +51,24 @@ void main() {
         dateFin: DateTime(2026, 12, 31),
         nbMois: 12,
         montantBareme: Montant.positif(10000),
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
       await boot(tester);
 
-      // Sous-écran Sessions (via Plus), puis appui long → Valider → confirmation.
+      // Sous-écran Sessions (via Plus), puis menu de la carte brouillon
+      // (refonte S20 6.4 : l'appui long a laissé place à une carte) →
+      // Valider → confirmation.
       container.read(goRouterProvider).push('/plus/sessions');
       await tester.pumpAndSettle();
-      await tester.longPress(find.text('Session 2026'));
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('carte-brouillon-reconduction')),
+          matching: find.byIcon(Icons.more_vert),
+        ),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, AppTexts.valider));
+      await tester.tap(find.text(AppTexts.valider));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, AppTexts.valider));
       await tester.pumpAndSettle();

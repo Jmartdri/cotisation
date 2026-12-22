@@ -26,6 +26,13 @@ StatutFamilleUi statutFamilleUi(StatutFamille statut) => switch (statut) {
   StatutFamille.sortie => StatutFamilleUi.sortie,
 };
 
+/// Libellé FR du motif de fin d'une adhésion famille (fiche S24).
+String libelleMotifFinAdhesion(MotifFinAdhesion motif) => switch (motif) {
+  MotifFinAdhesion.transfert => AppTexts.motifTransfert,
+  MotifFinAdhesion.retrait => AppTexts.motifRetrait,
+  MotifFinAdhesion.autre => AppTexts.motifAutre,
+};
+
 /// Libellé court d'un mois de l'échéancier : « janv. 2026 · 1/12 ».
 String libelleMois(SessionMois mois, int total) {
   final nom = AppTexts.moisCourt[mois.mois.numero - 1];

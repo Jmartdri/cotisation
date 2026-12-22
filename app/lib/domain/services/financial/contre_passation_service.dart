@@ -1,7 +1,10 @@
 import '../../errors.dart';
+import '../../models/journal_audit.dart';
 import '../../models/versement.dart';
 import '../../repositories/decaissement_repository.dart';
 import '../../repositories/encaissement_repository.dart';
+import '../../repositories/journal_audit_ecriture.dart';
+import '../../values/date_effects.dart';
 import '../../values/motifs.dart';
 import '../../values/montant.dart';
 import 'versement_service.dart';
@@ -19,27 +22,37 @@ class ContrePassationService {
     required EncaissementRepository caisse,
     required DecaissementRepository decaissements,
     required VersementService versements,
+    required JournalAuditWriter journal,
   }) : _caisse = caisse,
        _decaissements = decaissements,
-       _versements = versements;
+       _versements = versements,
+       _journal = journal;
 
   final EncaissementRepository _caisse;
   final DecaissementRepository _decaissements;
   final VersementService _versements;
 
+  /// Trace de chaque écriture (règle 31, 6.4).
+  final JournalAuditWriter _journal;
+
   /// Annulation simple : l'écriture reste (`annule`), ses lettres sont
   /// défaites et le FIFO canonique est rejoué sur les versements valides.
-  Future<void> annulerVersement({required int versementId, String? motif}) =>
-      _caisse.transaction(() async {
-        final versement = await _requireVersement(versementId);
-        await _controleD29(
-          familleId: versement.familleId,
-          annule: versement,
-          remplacePar: null,
-        );
-        await _caisse.annulerVersementEcriture(versementId);
-        await _versements.replayFifo(versement.familleId);
-      });
+  Future<void> annulerVersement({
+    required int versementId,
+    required int auteur,
+    required DateTime date,
+    String? motif,
+  }) => _caisse.transaction(() async {
+    final versement = await _requireVersement(versementId);
+    await _controleD29(
+      familleId: versement.familleId,
+      annule: versement,
+      remplacePar: null,
+    );
+    await _caisse.annulerVersementEcriture(versementId);
+    await _tracerAnnulationVersement(versementId, auteur, date, motif);
+    await _versements.replayFifo(versement.familleId);
+  });
 
   /// Annulation + ressaisie liée (`remplaceId`, C1) dans la même transaction :
   /// c'est la correction du §4.9. Retourne la nouvelle écriture.
@@ -49,6 +62,7 @@ class ContrePassationService {
     required int payeurPersonneId,
     required DateTime date,
     required int encaissePar,
+    required int auteur,
     String? transactionRef,
     String? motif,
   }) => _caisse.transaction(() async {
@@ -65,6 +79,14 @@ class ContrePassationService {
       remplacePar: montant.value,
     );
     await _caisse.annulerVersementEcriture(versementId);
+    await _tracerAnnulationVersement(
+      versementId,
+      auteur,
+      date,
+      motif == null
+          ? 'annulé et remplacé par une nouvelle saisie'
+          : '$motif (remplacé par une nouvelle saisie)',
+    );
     final nouveau = await _caisse.insererVersementSansLettrage(
       Versement.encaisser(
         familleId: ancien.familleId,
@@ -76,6 +98,20 @@ class ContrePassationService {
         remplaceId: versementId,
       ),
     );
+    // Règle 31 : la correction écrit deux lignes — l'annulation de l'ancien
+    // (ci-dessus) et la création du nouveau, chacune sur son écriture.
+    await _journal.journaliser(
+      JournalAudit.tracer(
+        objet: 'Versement',
+        objetId: nouveau.id!,
+        operation: OperationAudit.creation,
+        auteur: auteur,
+        date: dateOnly(date),
+        motif:
+            'Nouvelle saisie en remplacement du versement $versementId : '
+            '${montant.value} Ar',
+      ),
+    );
     await _versements.replayFifo(ancien.familleId);
     return nouveau;
   });
@@ -85,6 +121,8 @@ class ContrePassationService {
   /// ajustement lié (règle 31).
   Future<void> annulerDecaissement({
     required int decaissementId,
+    required int auteur,
+    required DateTime date,
     String? motif,
   }) => _decaissements.transaction(() async {
     final decaissement = await _decaissements.parId(decaissementId);
@@ -96,7 +134,39 @@ class ContrePassationService {
     if (decaissement.motif == MotifDecaissement.rembourseCotisation) {
       await _decaissements.annulerAjustementsLiees(decaissementId);
     }
+    await _journal.journaliser(
+      JournalAudit.tracer(
+        objet: 'Decaissement',
+        objetId: decaissementId,
+        operation: OperationAudit.annulation,
+        auteur: auteur,
+        date: dateOnly(date),
+        champ: 'statut',
+        valeurAvant: 'valide',
+        valeurApres: 'annule',
+        motif: motif,
+      ),
+    );
   });
+
+  Future<void> _tracerAnnulationVersement(
+    int versementId,
+    int auteur,
+    DateTime date,
+    String? motif,
+  ) => _journal.journaliser(
+    JournalAudit.tracer(
+      objet: 'Versement',
+      objetId: versementId,
+      operation: OperationAudit.annulation,
+      auteur: auteur,
+      date: dateOnly(date),
+      champ: 'statut',
+      valeurAvant: 'valide',
+      valeurApres: 'annule',
+      motif: motif,
+    ),
+  );
 
   Future<Versement> _requireVersement(int id) async {
     final versement = await _caisse.versementParId(id);

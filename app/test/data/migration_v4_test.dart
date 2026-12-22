@@ -70,6 +70,18 @@ void main() {
         remplace_id INTEGER
       )
     ''');
+    base.execute('''
+      CREATE TABLE adhesion_cotisations (
+        id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+        famille_id INTEGER NOT NULL,
+        session_id INTEGER NOT NULL,
+        date_debut INTEGER NOT NULL,
+        debut_effet INTEGER NOT NULL,
+        date_fin INTEGER,
+        fin_effet INTEGER,
+        statut TEXT NOT NULL
+      )
+    ''');
     // Gardes v1 : recréées par la migration, elles doivent survivre.
     for (final table in ['versements', 'decaissements']) {
       base.execute('''

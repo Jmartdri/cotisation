@@ -1,6 +1,7 @@
 import 'package:cotisation/domain/errors.dart';
 import 'package:cotisation/domain/models/adhesion_cotisation.dart';
 import 'package:cotisation/domain/models/famille.dart';
+import 'package:cotisation/domain/models/journal_audit.dart';
 import 'package:cotisation/domain/models/session.dart';
 import 'package:cotisation/domain/services/reconduction_service.dart';
 import 'package:cotisation/domain/values/statuts.dart';
@@ -223,5 +224,128 @@ void main() {
       final listees = await service.watchFamillesActives(1).first;
       expect(listees.map((f) => f.id), [10, 12]);
     });
+  });
+
+  group('AnnulerReconduction (décoche S23, 6.4)', () {
+    Future<void> annuler(int familleId, int sessionId) =>
+        service.annulerReconduction(
+          familleId: familleId,
+          sessionId: sessionId,
+          auteur: service.auteur,
+          date: horloge(),
+        );
+
+    test(
+      'cocher → annuler : plus aucune planifiée, ancienne adhésion intacte',
+      () async {
+        await service.reconduireFamille(familleId: 10, nouvelleSessionId: 2);
+        expect(planifieeDe(10), isNotNull);
+        await annuler(10, 2);
+        expect(planifieeDe(10), isNull);
+        expect(
+          familles.adhesions.values.where((a) => a.sessionId == 2),
+          isEmpty,
+          reason: 'aucune adhésion orpheline ne survit à la décoche (S23)',
+        );
+        // La coche n'avait rien touché dans l'ancienne session : elle y reste.
+        expect(familles.adhesions[10]!.estActive, isTrue);
+      },
+    );
+
+    test(
+      'annuler deux fois → erreur typée « aucune reconduction en attente »',
+      () async {
+        await service.reconduireFamille(familleId: 10, nouvelleSessionId: 2);
+        await annuler(10, 2);
+        await expectLater(
+          annuler(10, 2),
+          throwsA(
+            isA<ValidationError>().having(
+              (e) => e.message,
+              'message',
+              contains('reconduction en attente'),
+            ),
+          ),
+        );
+      },
+    );
+
+    test('annuler sur adhésion active → refus et rien de supprimé', () async {
+      // La session 1 porte l'adhésion ACTIVE de la famille : jamais
+      // annulable, même par erreur — l'annulation ne vise que le brouillon.
+      await expectLater(annuler(10, 1), throwsA(isA<IllegalTransitionError>()));
+      expect(familles.adhesions[10], isNotNull);
+      expect(familles.journal, isEmpty);
+    });
+
+    test('annuler sur adhésion passée (venue à terme) → refus', () async {
+      await service.reconduireFamille(familleId: 10, nouvelleSessionId: 2);
+      sessions.premierMoisDe = {2: DateTime(2027, 1, 1)};
+      final serviceJanvier = ReconductionService(
+        familles,
+        sessions,
+        horloge: () => DateTime(2027, 1, 1),
+      );
+      await serviceJanvier.activerAdhesionsPlanifiees(2);
+      final ancienne = familles.adhesions[10]!;
+      expect(ancienne.statutAdhesion, StatutAdhesionCotisation.venueATerme);
+      await expectLater(annuler(10, 1), throwsA(isA<IllegalTransitionError>()));
+      expect(familles.adhesions[10], isNotNull);
+    });
+
+    test('les deux gestes tracent leur ligne (règle 31)', () async {
+      await service.reconduireFamille(familleId: 10, nouvelleSessionId: 2);
+      await annuler(10, 2);
+      final traces = familles.journal.where((j) => j.objet == 'Adhesion');
+      expect(traces, hasLength(2));
+      expect(traces.map((j) => j.operation), [
+        OperationAudit.creation,
+        OperationAudit.annulation,
+      ]);
+      final annulation = traces.last;
+      expect(annulation.motif, contains('F10'));
+      expect(annulation.motif, contains('S2 2027'));
+      expect(annulation.auteur, service.auteur);
+    });
+  });
+
+  group('Trace journal (règle 31, 6.4)', () {
+    test('reconduireFamille : une ligne Adhesion creation nommant famille '
+        'et session', () async {
+      await service.reconduireFamille(familleId: 10, nouvelleSessionId: 2);
+      final ligne = familles.journal.singleWhere((j) => j.objet == 'Adhesion');
+      expect(ligne.operation, OperationAudit.creation);
+      expect(ligne.auteur, service.auteur);
+      expect(ligne.motif, contains('F10'));
+      expect(ligne.motif, contains('S2 2027'));
+    });
+
+    test('reconduireEnBloc : une ligne par famille reconduite', () async {
+      await service.reconduireEnBloc(
+        nouvelleSessionId: 2,
+        familleIds: [10, 11, 12],
+      );
+      final lignes = familles.journal.where((j) => j.objet == 'Adhesion');
+      expect(lignes, hasLength(3));
+    });
+
+    test(
+      'activerAdhesionsPlanifiees : ligne statut planifiee → active',
+      () async {
+        await service.reconduireFamille(familleId: 10, nouvelleSessionId: 2);
+        sessions.premierMoisDe = {2: DateTime(2027, 1, 1)};
+        final service2 = ReconductionService(
+          familles,
+          sessions,
+          horloge: () => DateTime(2027, 1, 1),
+        );
+        await service2.activerAdhesionsPlanifiees(2);
+        final ligne = familles.journal.singleWhere(
+          (j) => j.champ == 'statut' && j.valeurApres == 'active',
+        );
+        expect(ligne.objet, 'Adhesion');
+        expect(ligne.valeurAvant, 'planifiee');
+      },
+    );
   });
 }

@@ -6,15 +6,26 @@ import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:cotisation/core/widgets/app_button.dart';
 import 'package:cotisation/core/widgets/amount_text.dart';
 import 'package:cotisation/core/widgets/empty_state.dart';
+import 'package:cotisation/core/widgets/impact_preview.dart';
 import 'package:cotisation/core/widgets/section_card.dart';
 import 'package:cotisation/core/widgets/status_chip.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _hache(Widget enfant, {Brightness b = Brightness.light}) => MaterialApp(
   theme: AppTheme.de(b),
   home: Scaffold(body: enfant),
 );
+
+/// Les chiffres tabulaires sont-ils actifs sur le texte rendu (style effectif
+/// du RichText, celui que le moteur de peinture utilise réellement) ?
+bool _chiffresTabulaires(WidgetTester tester, Finder texte) {
+  final style = tester.renderObject<RenderParagraph>(texte).text.style;
+  return (style?.fontFeatures ?? const []).contains(
+    const FontFeature.tabularFigures(),
+  );
+}
 
 void main() {
   testWidgets('AmountText affiche le montant formaté + Ar (widget test DoD)', (
@@ -34,6 +45,39 @@ void main() {
     final s = AppSemantiques.of(Brightness.light);
     expect(positif.style!.color, s.entree);
     expect(negatif.style!.color, s.sortie);
+  });
+
+  // Verrou 6.4 : les montants des écrans 6.4 (cartes S20, feuille tarif,
+  // récap S23, ImpactPreview) passent par ces deux chemins de rendu — le
+  // style effectif doit porter les chiffres tabulaires (Material 3 par
+  // défaut aligne mal les colonnes de chiffres).
+  testWidgets('AmountText : chiffres tabulaires, solde ou non (verrou 6.4)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_hache(const AmountText(1250)));
+    expect(
+      _chiffresTabulaires(tester, find.text(AppFormats.montant(1250))),
+      isTrue,
+      reason: 'AmountText sans solde hérite du thème',
+    );
+    await tester.pumpWidget(_hache(const AmountText(1250, solde: true)));
+    expect(
+      _chiffresTabulaires(tester, find.text(AppFormats.montant(1250))),
+      isTrue,
+      reason: 'AmountText solde porte le style lui-même',
+    );
+  });
+
+  testWidgets('ImpactPreview : lignes en chiffres tabulaires (verrou 6.4)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _hache(const ImpactPreview(lignes: ['Tarif 16 000 → 20 000 Ar'])),
+    );
+    expect(
+      _chiffresTabulaires(tester, find.text('Tarif 16 000 → 20 000 Ar')),
+      isTrue,
+    );
   });
 
   testWidgets('StatusChip : libellé AppTexts + couleur sémantique', (

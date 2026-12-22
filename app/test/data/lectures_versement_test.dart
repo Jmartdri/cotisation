@@ -1,4 +1,5 @@
 import 'package:cotisation/data/datasources/database.dart';
+import '../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/encaissement_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
@@ -19,6 +20,9 @@ DateTime _horloge() => DateTime(2026, 1, 10);
 /// Lectures ajoutées pour S13 (README_UI : raccourcis Récentes/En retard,
 /// payeur par défaut, alerte doublon non bloquante).
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal = FakeJournalAuditWriter();
+
   late AppDatabase db;
   late FamilleService annuaire;
   late EncaissementRepositoryImpl cash;
@@ -36,16 +40,27 @@ void main() {
     final familles = FamilleRepositoryImpl(db);
     baremes = BaremeRepositoryImpl(db);
     cash = EncaissementRepositoryImpl(db);
-    sessions = SessionService(sessionRepo, baremes: baremes);
+    sessions = SessionService(sessionRepo, baremes: baremes, journal: journal);
     annuaire = FamilleService(sessionRepo, familles, horloge: _horloge);
-    caisse = VersementService(encaissements: cash, horloge: _horloge);
+    caisse = VersementService(
+      encaissements: cash,
+      horloge: _horloge,
+      journal: journal,
+    );
     final s = await sessions.creerSession(
       libelle: 'S1',
       dateDebut: DateTime(2025, 10, 1),
       dateFin: DateTime(2026, 3, 31),
       nbMois: 6,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10));
+    await sessions.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
     sessionId = s.id!;
     personne1 = await annuaire.creerPersonne(nom: 'Awa');
     final creee = await annuaire.creerFamille(

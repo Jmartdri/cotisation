@@ -185,8 +185,10 @@ void main() {
       auteur: u,
       date: DateTime(2026, 3, 1),
     );
+    // 6.4 : « Ajustement » (régularisation) n'a pas de valeur dédiée dans
+    // l'enum — il doit retomber sur « autre », comme tout nom inconnu.
     await tracer(
-      objet: 'Session',
+      objet: 'Ajustement',
       objetId: 2,
       auteur: u,
       date: DateTime(2026, 3, 2),
@@ -196,7 +198,7 @@ void main() {
         .watch(const JournalFiltre(objet: ObjetAudit.autre))
         .first;
     expect(lignes, hasLength(1));
-    expect(lignes.single.objet, 'Session');
+    expect(lignes.single.objet, 'Ajustement');
   });
 
   test('filtre période : bornes incluses, hors bornes exclu', () async {

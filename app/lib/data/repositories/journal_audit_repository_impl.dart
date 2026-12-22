@@ -28,14 +28,10 @@ class JournalAuditRepositoryImpl implements JournalAuditRepository {
 
     final objet = filtre.objet;
     if (objet != null) {
-      final connue = switch (objet) {
-        ObjetAudit.famille => 'Famille',
-        ObjetAudit.personne => 'Personne',
-        ObjetAudit.autre => null,
-      };
+      final connue = objet.libelleStocke;
       q.where(
         connue == null
-            ? _db.journalAudits.objet.isNotIn(const ['Famille', 'Personne'])
+            ? _db.journalAudits.objet.isNotIn(ObjetAuditStockage.nomsConnues)
             : _db.journalAudits.objet.equals(connue),
       );
     }

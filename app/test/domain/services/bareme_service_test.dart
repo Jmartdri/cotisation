@@ -1,5 +1,7 @@
 import 'package:cotisation/domain/errors.dart';
+import '../../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/domain/models/bareme.dart';
+import 'package:cotisation/domain/models/journal_audit.dart';
 import 'package:cotisation/domain/models/session.dart';
 import 'package:cotisation/domain/models/session_mois.dart';
 import 'package:cotisation/domain/repositories/bareme_repository.dart';
@@ -137,14 +139,19 @@ Bareme? _premier(Iterable<Bareme> lignes) =>
     lignes.isEmpty ? null : lignes.first;
 
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal;
+
   late FakeSessionRepository sessions;
   late FakeBaremeRepository baremes;
   late BaremeService service;
 
   setUp(() {
+    journal = FakeJournalAuditWriter();
+
     sessions = FakeSessionRepository();
     baremes = FakeBaremeRepository();
-    service = BaremeService(sessions, baremes);
+    service = BaremeService(sessions, baremes, journal: journal);
   });
 
   final dix = Montant.positif(10);
@@ -156,6 +163,8 @@ void main() {
       id,
       montant: dix,
       dateDebut: DateTime(2026, 1, 1),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
     // Validation de la session : le barème, lui, ne bouge plus (D9).
     sessions.sessions[id] = sessions.sessions[id]!.valider();
@@ -169,6 +178,8 @@ void main() {
           999,
           montant: dix,
           dateDebut: DateTime(2026, 1, 1),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         ),
         throwsA(isA<ValidationError>()),
       );
@@ -181,6 +192,8 @@ void main() {
           id,
           montant: dix,
           dateDebut: DateTime(2026, 1, 1),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         ),
         throwsA(isA<IllegalTransitionError>()),
       );
@@ -193,6 +206,8 @@ void main() {
           id,
           montant: dix,
           dateDebut: DateTime(2027, 3, 1),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         ),
         throwsA(isA<ValidationError>()),
       );
@@ -205,6 +220,8 @@ void main() {
           id,
           montant: dix,
           dateDebut: DateTime(2026, 1, 15),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         ),
         throwsA(isA<ValidationError>()),
       );
@@ -218,6 +235,8 @@ void main() {
           id,
           montant: dix,
           dateDebut: DateTime(2026, 1, 1),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         );
         expect(premier.id, isNotNull);
         expect(premier.montant, dix);
@@ -226,6 +245,8 @@ void main() {
           id,
           montant: douze,
           dateDebut: DateTime(2026, 1, 1),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         );
         expect(
           baremes.lignes,
@@ -246,6 +267,8 @@ void main() {
           id,
           montant: dix,
           dateDebut: DateTime(2026, 2, 1),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         ),
         throwsA(isA<IllegalTransitionError>()),
       );
@@ -259,6 +282,8 @@ void main() {
           id,
           montant: douze,
           dateDebut: DateTime(2026, 3, 1),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         ),
         throwsA(isA<IllegalTransitionError>()),
       );
@@ -271,6 +296,8 @@ void main() {
           id,
           montant: douze,
           dateDebut: DateTime(2026, 3, 1),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         ),
         throwsA(isA<ValidationError>()),
       );
@@ -284,6 +311,8 @@ void main() {
         id,
         montant: dix,
         dateDebut: DateTime(2026, 3, 1),
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
       expect(resultat.id, avant!.id);
       expect(await baremes.historique(id), hasLength(1));
@@ -300,6 +329,8 @@ void main() {
             id,
             montant: douze,
             dateDebut: DateTime(2026, 1, 1),
+            auteur: 1,
+            date: DateTime(2026, 1, 1),
           ),
           throwsA(isA<OverlapError>()),
         );
@@ -308,6 +339,8 @@ void main() {
             id,
             montant: douze,
             dateDebut: DateTime(2025, 6, 1),
+            auteur: 1,
+            date: DateTime(2026, 1, 1),
           ),
           throwsA(isA<ValidationError>()),
         );
@@ -323,6 +356,8 @@ void main() {
           id,
           montant: douze,
           dateDebut: DateTime(2026, 3, 1),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         );
 
         final historique = await service.historique(id);
@@ -347,6 +382,8 @@ void main() {
         id,
         montant: douze,
         dateDebut: DateTime(2026, 3, 1),
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
 
       expect(
@@ -373,11 +410,15 @@ void main() {
           id,
           montant: douze,
           dateDebut: DateTime(2026, 3, 1),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         );
         await service.changerMontant(
           id,
           montant: Montant.positif(15),
           dateDebut: DateTime(2026, 7, 1),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         );
 
         final historique = await service.historique(id);
@@ -400,6 +441,69 @@ void main() {
     test('baremeActif null avant toute définition', () async {
       final id = sessions.session(StatutSession.active);
       expect(await service.baremeActif(id), isNull);
+    });
+  });
+
+  group('Trace journal (règle 31, 6.4)', () {
+    test('première définition : création tracée, tarif lisible', () async {
+      final id = sessions.session(StatutSession.brouillon);
+      await service.definirBaremeBrouillon(
+        id,
+        montant: dix,
+        dateDebut: DateTime(2026, 1, 1),
+        auteur: 3,
+        date: DateTime(2026, 1, 2),
+      );
+      final ligne = journal.journal.single;
+      expect(ligne.objet, 'Bareme');
+      expect(ligne.operation, OperationAudit.creation);
+      expect(ligne.auteur, 3);
+      expect(ligne.motif, contains('10 Ar'));
+    });
+
+    test('correction du brouillon : ligne montant avant → après', () async {
+      final id = sessions.session(StatutSession.brouillon);
+      await service.definirBaremeBrouillon(
+        id,
+        montant: dix,
+        dateDebut: DateTime(2026, 1, 1),
+        auteur: 1,
+        date: DateTime(2026, 1, 2),
+      );
+      journal.journal.clear();
+      await service.definirBaremeBrouillon(
+        id,
+        montant: douze,
+        dateDebut: DateTime(2026, 1, 1),
+        auteur: 1,
+        date: DateTime(2026, 1, 3),
+      );
+      final ligne = journal.journal.single;
+      expect(ligne.operation, OperationAudit.modification);
+      expect(ligne.champ, 'montant');
+      expect(ligne.valeurAvant, '10 Ar');
+      expect(ligne.valeurApres, '12 Ar');
+    });
+
+    test('passage de témoin en session active : montant tracé, date d’effet '
+        'au motif', () async {
+      final id = await sessionActiveAvecBareme();
+      journal.journal.clear();
+      await service.changerMontant(
+        id,
+        montant: douze,
+        dateDebut: DateTime(2026, 7, 1),
+        auteur: 4,
+        date: DateTime(2026, 6, 20),
+      );
+      final ligne = journal.journal.single;
+      expect(ligne.objet, 'Bareme');
+      expect(ligne.operation, OperationAudit.modification);
+      expect(ligne.champ, 'montant');
+      expect(ligne.valeurAvant, '10 Ar');
+      expect(ligne.valeurApres, '12 Ar');
+      expect(ligne.motif, contains('juillet 2026'));
+      expect(ligne.auteur, 4);
     });
   });
 }

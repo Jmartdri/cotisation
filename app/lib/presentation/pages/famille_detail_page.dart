@@ -7,16 +7,24 @@ import '../../core/format/app_formats.dart';
 import '../../core/textes/app_texts.dart';
 import '../../core/theme/app_dims.dart';
 import '../../core/widgets/amount_text.dart';
+import '../../core/widgets/impact_preview.dart';
 import '../../core/widgets/section_card.dart';
 import '../../core/widgets/status_chip.dart';
-import '../../data/datasources/database.dart' show TransactionEntry;
+import '../../data/datasources/database.dart'
+    show RetardFamille, TransactionEntry;
 import '../../domain/models/adhesion_famille.dart';
 import '../../domain/models/famille.dart';
+import '../../domain/services/membership_service.dart' show MembershipService;
+import '../../domain/values/date_effects.dart' show moisSuivant, premierDuMois;
 import '../../domain/values/motifs.dart';
 import '../../domain/values/statuts.dart';
+import '../active_session_provider.dart' show sessionCouranteProvider;
 import '../ecriture_detail_sheet.dart';
 import '../familles_controllers.dart';
+import '../sessions_controllers.dart'
+    show baremeCourantProvider, echeancierProvider;
 import '../ui_mapper.dart';
+import '../versement_controllers.dart' show retardsFamillesProvider;
 
 /// Fiche famille (2.4) : entête (nom, statut, crédit), membres avec effet au
 /// mois suivant visualisé, mouvements (ajouter / retirer / transférer),
@@ -273,6 +281,56 @@ class FamilleDetailPage extends ConsumerWidget {
     return DateTime(maintenant.year, maintenant.month);
   }
 
+  // --- Aperçus d'impact 6.4 (lectures réelles, aucune dette ressaisie) -------
+
+  /// Conséquences S12 (README) : le mois courant est dû en entier ; les
+  /// arriérés viennent de la lecture des retards, le crédit du solde famille.
+  List<String> _lignesSortie(WidgetRef ref, int familleId) {
+    final lignes = <String>[
+      AppTexts.sortieDernierMoisDu(
+        AppFormats.mois(premierDuMois(ref.watch(horlogeProvider)())),
+      ),
+    ];
+    final arriere =
+        (ref.watch(retardsFamillesProvider).value ?? const <RetardFamille>[])
+            .where((r) => r.familleId == familleId)
+            .fold<int>(0, (t, r) => t + r.manque.value);
+    if (arriere > 0) {
+      lignes.add(AppTexts.sortieArrieres(AppFormats.montant(arriere)));
+    }
+    final credit = ref.watch(soldeFamilleProvider(familleId)).value;
+    if (credit != null && credit > 0) {
+      lignes.add(AppTexts.sortieCredit(AppFormats.montant(credit)));
+    }
+    if (arriere == 0 && (credit ?? 0) == 0) {
+      lignes.add(AppTexts.sortieSansSolde);
+    }
+    return lignes;
+  }
+
+  /// Effet d'un retrait (règle 6, celle de `retirerMembre`) : le membre
+  /// compte encore ce mois-ci ; du mensuel avant/après = têtes lues × tarif
+  /// courant. Dernier membre → la famille sera résiliée (§4.6).
+  List<String> _lignesRetrait(WidgetRef ref, MembreAvecNom l) {
+    final tarif = ref.watch(baremeCourantProvider)?.montant.value ?? 0;
+    final maintenant = ref.watch(horlogeProvider)();
+    final premier = premierDuMois(maintenant);
+    final membres = ref.watch(membresAvecNomProvider(l.adhesion.familleId));
+    final compte = membres.value == null
+        ? 0
+        : _effectifCourant(membres.value!, premier);
+    final apres = compte <= 1 ? 0 : compte - 1;
+    return [
+      AppTexts.impactRetraitMembre(
+        AppFormats.mois(premier),
+        AppTexts.effetLe(moisSuivant(maintenant)),
+        _sansUnite(AppFormats.montant(compte * tarif)),
+        _sansUnite(AppFormats.montant(apres * tarif)),
+      ),
+      if (compte <= 1) AppTexts.impactDernierMembre,
+    ];
+  }
+
   // --- Actions (chacune confirmée : DoD 2.4) --------------------------------
 
   Future<void> _renommer(
@@ -305,6 +363,9 @@ class FamilleDetailPage extends ConsumerWidget {
     }
   }
 
+  /// S12 — La confirmation rend ce que la sortie IMPLIQUE (README : dernier
+  /// mois dû, arriérés à recouvrer, crédit en attente), recalculée en direct
+  /// depuis les lectures réelles — jamais une dette ressaisie à la main.
   Future<void> _marquerSortie(
     BuildContext context,
     WidgetRef ref,
@@ -312,12 +373,28 @@ class FamilleDetailPage extends ConsumerWidget {
   ) async {
     final messenger = ScaffoldMessenger.of(context);
     final service = ref.read(familleServiceProvider);
-    final ok = await _confirmer(
-      context,
-      titre: AppTexts.marquerSortie,
-      message: AppTexts.confirmerMarquerSortie,
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text(AppTexts.marquerSortie),
+        content: Consumer(
+          builder: (context, ref, _) =>
+              ImpactPreview(lignes: _lignesSortie(ref, famille.id!)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text(AppTexts.annuler),
+          ),
+          FilledButton(
+            key: const Key('bouton-confirmer'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text(AppTexts.marquerSortie),
+          ),
+        ],
+      ),
     );
-    if (!ok) return;
+    if (ok != true) return;
     try {
       await service.marquerFamilleSortie(famille.id!);
       messenger.showSnackBar(
@@ -328,6 +405,10 @@ class FamilleDetailPage extends ConsumerWidget {
     }
   }
 
+  /// S09 retirer — la feuille de retrait rend l'effet du départ (le membre
+  /// compte encore ce mois-ci, plus à partir du 1ᵉʳ suivant — règle 6, celle
+  /// de `retirerMembre`/`ResultatSortie`) AU-DESSUS du bouton, et n'apparaît
+  /// qu'une fois le motif choisi (formulaire incomplet → pas d'aperçu).
   Future<void> _retirer(
     BuildContext context,
     WidgetRef ref,
@@ -335,7 +416,7 @@ class FamilleDetailPage extends ConsumerWidget {
   ) async {
     final messenger = ScaffoldMessenger.of(context);
     final service = ref.read(membershipServiceProvider);
-    final motif = await _choisirMotif(context);
+    final motif = await _feuilleRetrait(context, l);
     if (motif == null) return;
     try {
       final r = await service.retirerMembre(
@@ -354,6 +435,65 @@ class FamilleDetailPage extends ConsumerWidget {
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
     }
+  }
+
+  Future<MotifFinAdhesion?> _feuilleRetrait(
+    BuildContext context,
+    MembreAvecNom l,
+  ) {
+    MotifFinAdhesion? choisi;
+    return showDialog<MotifFinAdhesion>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, rejoue) => AlertDialog(
+          title: const Text(AppTexts.retirerMembre),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l.nom),
+              const SizedBox(height: AppSpacing.s),
+              Wrap(
+                spacing: AppSpacing.xs,
+                children: [
+                  for (final (motif, libelle) in const [
+                    (MotifFinAdhesion.retrait, AppTexts.motifRetrait),
+                    (MotifFinAdhesion.autre, AppTexts.motifAutre),
+                  ])
+                    FilterChip(
+                      key: Key('motif-${motif.name}'),
+                      label: Text(libelle),
+                      selected: choisi == motif,
+                      onSelected: (_) => rejoue(() => choisi = motif),
+                    ),
+                ],
+              ),
+              if (choisi != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.s),
+                  child: Consumer(
+                    builder: (context, ref, _) =>
+                        ImpactPreview(lignes: _lignesRetrait(ref, l)),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text(AppTexts.annuler),
+            ),
+            FilledButton(
+              key: const Key('bouton-confirmer-retrait'),
+              onPressed: choisi == null
+                  ? null
+                  : () => Navigator.pop(dialogContext, choisi),
+              child: Text(AppTexts.retirerMembreNom(l.nom)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _transfere(
@@ -413,8 +553,11 @@ class FamilleDetailPage extends ConsumerWidget {
   }
 }
 
-/// Bloc d'ajout : recherche d'annuaire, tap = ajout ; effet au mois suivant
-/// annoncé immédiatement (règles 5/7 — le moteur calcule, l'écran affiche).
+/// Bloc d'ajout (S09, tâche 7) : recherche d'annuaire, tap = choisir ;
+/// l'`ImpactPreview` du mois d'effet choisi par le moteur (règles 5/7 —
+/// `MembershipService.ajouterMembre` : 1ᵉʳ du mois suivant, glissant au
+/// premier mois non ouvert) se peint AU-DESSUS du bouton, qui reprend la
+/// personne engagée. Rien n'est écrit avant le bouton.
 class _AjoutMembre extends ConsumerStatefulWidget {
   const _AjoutMembre({required this.familleId});
 
@@ -426,6 +569,9 @@ class _AjoutMembre extends ConsumerStatefulWidget {
 
 class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
   final _recherche = TextEditingController();
+  int? _choisiId;
+  String? _choisiNom;
+  bool _enCours = false;
 
   @override
   void dispose() {
@@ -433,9 +579,33 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
     super.dispose();
   }
 
+  /// Le mois d'effet que le moteur choisira (mêmes lectures que lui, même
+  /// autorité : `premierMoisNonOuvert` vient de son code, pas d'un calcul
+  /// d'écran).
+  DateTime? _moisEffet(WidgetRef ref) {
+    final session = ref.watch(sessionCouranteProvider);
+    if (session?.id == null) return null;
+    final mois = ref.watch(echeancierProvider(session!.id!)).value;
+    if (mois == null) return null;
+    final plancher = moisSuivant(ref.watch(horlogeProvider)());
+    final nonOuvert = MembershipService.premierMoisNonOuvert(mois);
+    return nonOuvert != null && nonOuvert.isAfter(plancher)
+        ? nonOuvert
+        : plancher;
+  }
+
   @override
   Widget build(BuildContext context) {
     final terme = _recherche.text.trim();
+    final tarif = ref.watch(baremeCourantProvider)?.montant.value;
+    final effet = _moisEffet(ref);
+    final membres = ref.watch(membresAvecNomProvider(widget.familleId));
+    final compte = membres.value == null
+        ? null
+        : _effectifCourant(membres.value!, _premierCourant());
+    // Aperçu = formulaire complet : personne choisie + lectures disponibles.
+    final apercu =
+        _choisiId != null && tarif != null && effet != null && compte != null;
     return Column(
       children: [
         TextField(
@@ -461,7 +631,11 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
                         dense: true,
                         leading: const Icon(Icons.person_add_alt),
                         title: Text(p.nomComplet),
-                        onTap: () => _ajouter(p.id!),
+                        onTap: () => setState(() {
+                          _choisiId = p.id;
+                          _choisiNom = p.nomComplet;
+                          _recherche.clear();
+                        }),
                       ),
                     if (personnes.isEmpty)
                       ListTile(
@@ -469,41 +643,95 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
                         dense: true,
                         leading: const Icon(Icons.person_add_alt),
                         title: Text(AppTexts.creerPersonnePour(terme)),
-                        onTap: () => _creerEtAjouter(terme),
+                        onTap: () => _creerEtChoisir(terme),
                       ),
                   ],
                 ),
               ),
+        if (apercu)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+            child: ImpactPreview(
+              lignes: [
+                AppTexts.impactAjoutMembre(
+                  AppTexts.effetLe(effet),
+                  _sansUnite(AppFormats.montant(compte * tarif)),
+                  _sansUnite(AppFormats.montant((compte + 1) * tarif)),
+                ),
+              ],
+            ),
+          ),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            key: const Key('bouton-confirmer-ajouter-membre'),
+            onPressed: _choisiId != null && !_enCours ? _ajouter : null,
+            child: Text(
+              _choisiNom == null
+                  ? AppTexts.ajouterMembre
+                  : AppTexts.ajouterMembreNom(_choisiNom!),
+            ),
+          ),
+        ),
       ],
     );
   }
 
-  Future<void> _ajouter(int personneId) async {
+  DateTime _premierCourant() {
+    final maintenant = ref.read(horlogeProvider)();
+    return premierDuMois(maintenant);
+  }
+
+  /// Création à la volée (formulaire famille) : la personne est inscrite à
+  /// l'annuaire aussitôt (comme avant), puis choisie — l'adhésion attend le
+  /// bouton.
+  Future<void> _creerEtChoisir(String nom) async {
+    final annuaire = ref.read(familleServiceProvider);
+    final id = await annuaire.creerPersonne(nom: nom);
+    ref.invalidate(recherchePersonnesProvider);
+    if (!mounted) return;
+    setState(() {
+      _choisiId = id;
+      _choisiNom = nom;
+      _recherche.clear();
+    });
+  }
+
+  Future<void> _ajouter() async {
+    final personneId = _choisiId;
+    if (personneId == null || _enCours) return;
     final service = ref.read(membershipServiceProvider);
     final messenger = ScaffoldMessenger.of(context);
+    setState(() => _enCours = true);
     try {
       final a = await service.ajouterMembre(
         familleId: widget.familleId,
         personneId: personneId,
       );
       _recherche.clear();
-      setState(() {});
+      setState(() {
+        _choisiId = null;
+        _choisiNom = null;
+        _enCours = false;
+      });
       messenger.showSnackBar(
         SnackBar(content: Text(AppTexts.membreComptera(a.periode.debutEffet))),
       );
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+      if (mounted) setState(() => _enCours = false);
     }
   }
-
-  /// Création à la volée (formulaire famille) : personne d'abord, puis ajout.
-  Future<void> _creerEtAjouter(String nom) async {
-    final annuaire = ref.read(familleServiceProvider);
-    final id = await annuaire.creerPersonne(nom: nom);
-    ref.invalidate(recherchePersonnesProvider);
-    await _ajouter(id);
-  }
 }
+
+/// Têtes comptant pour le mois dont le 1ᵉʳ est [premier] (définition D2 du
+/// moteur, sur les adhésions lues).
+int _effectifCourant(List<MembreAvecNom> lignes, DateTime premier) =>
+    lignes.where((l) => l.adhesion.compteAu(premier)).length;
+
+/// « 16 000 » sans le suffixe Ar (une ligne d'aperçu ne porte l'unité
+/// qu'une fois).
+String _sansUnite(String montant) => montant.replaceFirst(' Ar', '');
 
 Future<String?> _saisieNom(
   BuildContext context, {
@@ -545,52 +773,6 @@ Future<String?> _saisieNom(
           onPressed: () => Navigator.pop(context, controller.text),
           child: const Text(AppTexts.confirmerValidationSession),
         ),
-      ],
-    ),
-  );
-}
-
-Future<bool> _confirmer(
-  BuildContext context, {
-  required String titre,
-  required String message,
-}) async {
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(titre),
-      content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text(AppTexts.annuler),
-        ),
-        FilledButton(
-          key: const Key('bouton-confirmer'),
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text(AppTexts.valider),
-        ),
-      ],
-    ),
-  );
-  return ok ?? false;
-}
-
-Future<MotifFinAdhesion?> _choisirMotif(BuildContext context) {
-  return showDialog<MotifFinAdhesion>(
-    context: context,
-    builder: (context) => SimpleDialog(
-      title: const Text(AppTexts.motif),
-      children: [
-        for (final (motif, libelle) in const [
-          (MotifFinAdhesion.retrait, AppTexts.motifRetrait),
-          (MotifFinAdhesion.autre, AppTexts.motifAutre),
-        ])
-          SimpleDialogOption(
-            key: Key('motif-${motif.name}'),
-            onPressed: () => Navigator.pop(context, motif),
-            child: Text(libelle),
-          ),
       ],
     ),
   );

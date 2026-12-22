@@ -2,6 +2,7 @@ import 'package:cotisation/domain/models/adhesion_cotisation.dart';
 import 'package:cotisation/domain/models/adhesion_famille.dart';
 import 'package:cotisation/domain/models/bareme.dart';
 import 'package:cotisation/domain/models/famille.dart';
+import 'package:cotisation/domain/models/journal_audit.dart';
 import 'package:cotisation/domain/models/obligation_mensuelle.dart';
 import 'package:cotisation/domain/models/session.dart';
 import 'package:cotisation/domain/models/session_mois.dart';
@@ -349,5 +350,112 @@ void main() {
       ).effectifAu(99, DateTime(2026, 10, 1)),
       0,
     );
+  });
+
+  test('règle 31 : la bascule O4 se trace en lignes groupées, dans la transaction '
+      'du cycle, date d’audit tronquée à minuit (C1 + M3)', () async {
+    // S2 active dès le 01/01/2027 ; deux familles planifiées : la 10 (reconduite,
+    // une adhésion active S1 qui vient à terme le 31/12/2026) et la 11 (inscrite
+    // directement, sans adhésion antérieure).
+    sessions.sessions[2] = Session(
+      id: 2,
+      libelle: 'S2',
+      dateDebut: DateTime(2027, 1, 1),
+      dateFin: DateTime(2027, 12, 31),
+      nbMois: 12,
+      statut: StatutSession.active,
+    );
+    sessions.moisParSession[2] = [
+      SessionMois(
+        id: 200,
+        sessionId: 2,
+        sequence: 1,
+        mois: MoisCalendaire.fromNumero(1),
+        debut: DateTime(2027, 1, 1),
+        fin: DateTime(2027, 1, 31),
+        statut: StatutSessionMois.aVenir,
+      ),
+    ];
+    baremes.lignes[8] = Bareme(
+      id: 8,
+      sessionId: 2,
+      montant: Montant.positif(12000),
+      dateDebut: DateTime(2027, 1, 1),
+      actif: true,
+    );
+    familles.familles[11] = Famille(
+      id: 11,
+      nom: 'T',
+      dateCreation: DateTime(2026, 9, 1),
+      statut: StatutFamille.active,
+    );
+    familles.membres[23] = AdhesionFamille(
+      id: 23,
+      personneId: 23,
+      familleId: 11,
+      debut: DateTime(2026, 9, 1),
+      periode: PeriodeEffet(debutEffet: DateTime(2026, 9, 1)),
+    );
+    familles.adhesions[2] = AdhesionCotisation(
+      id: 2,
+      familleId: 10,
+      sessionId: 2,
+      dateDebut: DateTime(2027, 1, 1),
+      periode: PeriodeEffet(debutEffet: DateTime(2027, 1, 1)),
+      statutAdhesion: StatutAdhesionCotisation.planifiee,
+    );
+    familles.adhesions[3] = AdhesionCotisation(
+      id: 3,
+      familleId: 11,
+      sessionId: 2,
+      dateDebut: DateTime(2027, 1, 1),
+      periode: PeriodeEffet(debutEffet: DateTime(2027, 1, 1)),
+      statutAdhesion: StatutAdhesionCotisation.planifiee,
+    );
+
+    // Horloge à 9 h 15 : toute date d’audit doit sortir tronquée à minuit.
+    await service(DateTime(2027, 1, 1, 9, 15)).openMonth();
+
+    // Une ligne groupée par mouvement, pas une par famille (bruit dans S25).
+    final bascules = familles.journal
+        .where(
+          (j) =>
+              j.objet == 'Adhesion' &&
+              j.operation == OperationAudit.modification,
+        )
+        .toList();
+    expect(bascules, hasLength(2));
+    final activees = bascules.singleWhere((j) => j.valeurApres == 'active');
+    expect(activees.champ, 'statut');
+    expect(activees.valeurAvant, 'planifiee');
+    expect(activees.motif, contains('2 cotisations activées'));
+    expect(activees.motif, contains('S2'));
+    final termees = bascules.singleWhere(
+      (j) => j.valeurApres == StatutAdhesionCotisation.venueATerme.name,
+    );
+    expect(termees.valeurAvant, StatutAdhesionCotisation.active.name);
+    expect(termees.motif, contains('1 cotisation venue à terme'));
+    // Auteur = celui de la ligne d’ouverture (pattern O1).
+    expect(bascules.every((l) => l.auteur == 1), isTrue);
+    // M3 : ouverture + bascule, toutes les dates tronquées à minuit.
+    expect(
+      familles.journal.every((l) => l.date == DateTime(2027, 1, 1)),
+      isTrue,
+      reason: 'aucune ligne ne doit porter 9 h 15',
+    );
+  });
+
+  test('règle 31 : une ligne Mois par mois ouvert, résumé lisible signé par '
+      'l’automate', () async {
+    final r = await service(DateTime(2026, 12, 3)).openMonth();
+    expect(r.moisOuverts, hasLength(3));
+    final lignes = familles.journal.where((j) => j.objet == 'Mois').toList();
+    expect(lignes, hasLength(3));
+    // Rattrapage sans utilisateur connecté : l’automate signe comme
+    // l’opérateur local (O1 documenté sur le service).
+    expect(lignes.every((l) => l.auteur == 1), isTrue);
+    expect(lignes.first.operation, OperationAudit.creation);
+    expect(lignes.first.motif, 'mois de octobre 2026 ouvert : 1 cotisation');
+    expect(lignes.last.motif, 'mois de décembre 2026 ouvert : 1 cotisation');
   });
 }

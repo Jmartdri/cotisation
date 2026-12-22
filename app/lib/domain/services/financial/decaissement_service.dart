@@ -1,8 +1,11 @@
 import '../../errors.dart';
 import '../../models/decaissement.dart';
+import '../../models/journal_audit.dart';
 import '../../repositories/decaissement_repository.dart';
 import '../../repositories/encaissement_repository.dart';
+import '../../repositories/journal_audit_ecriture.dart';
 import '../../repositories/session_repository.dart';
+import '../../values/date_effects.dart';
 import '../../values/horloge.dart';
 import '../../values/motifs.dart';
 import '../../values/montant.dart';
@@ -20,17 +23,22 @@ class DecaissementService {
     required EncaissementRepository caisse,
     required SessionRepository sessions,
     required Horloge horloge,
+    required JournalAuditWriter journal,
     Authorisateur? auteurs,
   }) : _decaissements = decaissements,
        _caisse = caisse,
        _sessions = sessions,
        _horloge = horloge,
+       _journal = journal,
        _auteurs = auteurs;
 
   final DecaissementRepository _decaissements;
   final EncaissementRepository _caisse;
   final SessionRepository _sessions;
   final Horloge _horloge;
+
+  /// Trace de chaque écriture (règle 31, 6.4).
+  final JournalAuditWriter _journal;
 
   /// Garde de rôle (5.2) : absente = non gardé (tests du moteur pur).
   final Authorisateur? _auteurs;
@@ -88,7 +96,22 @@ class DecaissementService {
     );
     // Exécutoire même après la sortie de la famille (règle 23) : aucune
     // condition sur le statut de la famille ici.
-    return _decaissements.inserer(decaissement, beneficiaires: beneficiaires);
+    final cree = await _decaissements.inserer(
+      decaissement,
+      beneficiaires: beneficiaires,
+    );
+    // Règle 31 : l'auteur est celui porté par l'écriture (traite_par).
+    await _journal.journaliser(
+      JournalAudit.tracer(
+        objet: 'Decaissement',
+        objetId: cree.id!,
+        operation: OperationAudit.creation,
+        auteur: traitePar,
+        date: dateOnly(date),
+        motif: 'Décaissement (${motif.name}) : ${montant.value} Ar',
+      ),
+    );
+    return cree;
   }
 
   Future<int> _sessionCouvrantLaDate(DateTime date) async {

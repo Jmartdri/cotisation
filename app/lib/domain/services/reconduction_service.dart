@@ -1,6 +1,7 @@
 import '../errors.dart';
 import '../models/adhesion_cotisation.dart';
 import '../models/famille.dart';
+import '../models/journal_audit.dart';
 import '../repositories/famille_repository.dart';
 import '../repositories/session_repository.dart';
 import '../values/date_effects.dart';
@@ -49,10 +50,69 @@ class ReconductionService {
   /// effet au 1er de son premier mois (règle 4). Les membres en cours restent
   /// en cours : ils suivront la nouvelle session ; les ajustements de membres
   /// pendant le brouillon suivent la règle commune (2.2).
+  ///
+  /// Coche deux fois = sans effet observable : la seconde passe lève la
+  /// `ValidationError` « déjà inscrite » de [_reconduire] (jamais de doublon) ;
+  /// l'écran S23 la traite comme « déjà cochée », pas comme un échec.
   Future<AdhesionCotisation> reconduireFamille({
     required int familleId,
     required int nouvelleSessionId,
   }) => _familles.transaction(() => _reconduire(familleId, nouvelleSessionId));
+
+  /// Décoche S23 : retire la famille du brouillon en supprimant son adhésion
+  /// `planifiee` pour cette session. Erreur typée s'il n'y a rien en attente ;
+  /// **jamais** sur une adhésion active ou passée — le statut est vérifié avant
+  /// toute suppression, puis la ligne d'audit est posée dans la même
+  /// transaction (règle 31).
+  Future<void> annulerReconduction({
+    required int familleId,
+    required int sessionId,
+    required int auteur,
+    required DateTime date,
+  }) => _familles.transaction(() async {
+    final session = await _sessions.parId(sessionId);
+    if (session == null) {
+      throw ValidationError('Session introuvable (id: $sessionId).');
+    }
+    final famille = await _familles.familleParId(familleId);
+    if (famille == null) {
+      throw ValidationError('Famille introuvable (id: $familleId).');
+    }
+    final inscrite = (await _familles.adhesionsDeFamille(
+      familleId,
+    )).where((a) => a.sessionId == sessionId).firstOrNull;
+    if (inscrite == null) {
+      throw ValidationError(
+        'Aucune reconduction en attente pour cette famille dans cette session.',
+      );
+    }
+    if (inscrite.statutAdhesion != StatutAdhesionCotisation.planifiee) {
+      // Une adhésion active ou passée est une inscription, plus une coche :
+      // elle ne s'efface pas ici (D19 — rien de comptable ne disparaît).
+      throw IllegalTransitionError(
+        'Adhésion non annulable : statut ${inscrite.statutAdhesion.name}.',
+      );
+    }
+    final supprimee = await _familles.supprimerPlanifiee(familleId, sessionId);
+    if (!supprimee) {
+      // Course : la planifiée n'existe plus — même refus, rien n'est tracé.
+      throw ValidationError(
+        'Aucune reconduction en attente pour cette famille dans cette session.',
+      );
+    }
+    await _familles.journaliser(
+      JournalAudit.tracer(
+        objet: 'Adhesion',
+        objetId: inscrite.id!,
+        operation: OperationAudit.annulation,
+        auteur: auteur,
+        date: dateOnly(date),
+        motif:
+            'Famille « ${famille.nom} » retirée de la reconduction '
+            '« ${session.libelle} »',
+      ),
+    );
+  });
 
   /// `ReconduireEnBloc` (§4.5.4) — **transaction unique et atomique** : une
   /// famille refusée annule tout le bloc (rien n'est à moitié reconduit).
@@ -111,6 +171,19 @@ class ReconductionService {
         dateDebut: planifiee.dateDebut,
         periode: planifiee.periode,
         statutAdhesion: StatutAdhesionCotisation.active,
+      ),
+    );
+    // Règle 31 : l'activation vaut écriture, elle se trace avec l'adhésion.
+    await _familles.journaliser(
+      JournalAudit.tracer(
+        objet: 'Adhesion',
+        objetId: planifiee.id!,
+        operation: OperationAudit.modification,
+        auteur: auteur,
+        date: dateOnly(horloge()),
+        champ: 'statut',
+        valeurAvant: 'planifiee',
+        valeurApres: 'active',
       ),
     );
   }
@@ -174,6 +247,20 @@ class ReconductionService {
       statut: StatutAdhesionCotisation.planifiee,
     );
     final id = await _familles.insererAdhesionCotisation(adhesion);
+    // Règle 31 : une ligne par famille reconduite, dans la transaction même
+    // (reconduireFamille comme reconduireEnBloc passent par ici).
+    await _familles.journaliser(
+      JournalAudit.tracer(
+        objet: 'Adhesion',
+        objetId: id,
+        operation: OperationAudit.creation,
+        auteur: auteur,
+        date: dateOnly(horloge()),
+        motif:
+            'Famille « ${famille.nom} » reconduite dans la session '
+            '« ${session.libelle} »',
+      ),
+    );
     return adhesion.copyWith(id: id);
   }
 }

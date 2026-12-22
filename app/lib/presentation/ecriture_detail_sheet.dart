@@ -12,6 +12,7 @@ import '../core/theme/app_dims.dart';
 import '../data/datasources/database.dart';
 import '../domain/errors.dart';
 import '../domain/repositories/encaissement_repository.dart';
+import 'auth_controller.dart' show auteurIdCourant;
 import 'ui_mapper.dart';
 
 /// Ce que l'opérateur décide sur la feuille de détail (S15).
@@ -147,7 +148,12 @@ Future<void> _annulerVersement(
   if (motif == null || !context.mounted) return;
   Future<void> executer() => ref
       .read(contrePassationServiceProvider)
-      .annulerVersement(versementId: versement.id, motif: motif);
+      .annulerVersement(
+        versementId: versement.id,
+        motif: motif,
+        auteur: auteurIdCourant(ref),
+        date: ref.read(horlogeProvider)(),
+      );
   try {
     await executer();
     messenger.showSnackBar(
@@ -202,7 +208,12 @@ Future<void> _annulerDecaissement(
   try {
     await ref
         .read(contrePassationServiceProvider)
-        .annulerDecaissement(decaissementId: decaissementId, motif: motif);
+        .annulerDecaissement(
+          decaissementId: decaissementId,
+          motif: motif,
+          auteur: auteurIdCourant(ref),
+          date: ref.read(horlogeProvider)(),
+        );
     messenger.showSnackBar(
       const SnackBar(content: Text(AppTexts.ecritureAnnuleeConfirme)),
     );

@@ -1,27 +1,40 @@
-﻿import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/datasources/database.dart';
+import '../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
+import 'package:cotisation/data/repositories/journal_audit_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
 import 'package:cotisation/domain/errors.dart';
+import 'package:cotisation/domain/models/ligne_audit.dart';
 import 'package:cotisation/domain/services/famille_service.dart';
 import 'package:cotisation/domain/services/session_service.dart';
 import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/motifs.dart';
 import 'package:cotisation/domain/values/statuts.dart';
+// `isNull`/`isNotNull` de drift (SQL) masqués au profit des matchers flutter_test.
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Flux complet service annuaire → dépôt → SQLite : gardes D10 / D19 réelles.
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal;
+
   late AppDatabase db;
   late FamilleService service;
   late SessionService sessions;
   DateTime horloge() => DateTime(2026, 1, 15);
 
   setUp(() async {
+    journal = FakeJournalAuditWriter();
     db = AppDatabase.forTesting(NativeDatabase.memory());
     final sessionRepo = SessionRepositoryImpl(db);
-    sessions = SessionService(sessionRepo, baremes: BaremeRepositoryImpl(db));
+    sessions = SessionService(
+      sessionRepo,
+      baremes: BaremeRepositoryImpl(db),
+      journal: journal,
+    );
     service = FamilleService(
       sessionRepo,
       FamilleRepositoryImpl(db),
@@ -32,8 +45,15 @@ void main() {
       dateDebut: DateTime(2026, 1, 1),
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10000));
+    await sessions.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10000),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
   });
   tearDown(() => db.close());
 
@@ -224,5 +244,193 @@ void main() {
     expect(await repo.adhesionFamilleEnCours(p), isNull);
     final relus = await repo.membresDeFamille(f.famille.id!);
     expect(relus.single.estEnCours, isFalse);
+  });
+
+  // 6.4 (S24) — coordonnées + historique des adhésions de la personne.
+  group('Coordonnées (S24, règle 31)', () {
+    late FamilleRepositoryImpl repo;
+    late JournalAuditRepositoryImpl journal;
+
+    setUp(() {
+      repo = FamilleRepositoryImpl(db);
+      journal = JournalAuditRepositoryImpl(db);
+    });
+
+    test('majCoordonnees : écrit, relit, et sait effacer (NULL)', () async {
+      final id = await personne(nom: 'Rakoto');
+      await repo.majCoordonnees(id, '0320000000');
+      expect((await repo.personneParId(id))!.coordonnees, '0320000000');
+
+      await repo.majCoordonnees(id, null);
+      expect((await repo.personneParId(id))!.coordonnees, isNull);
+    });
+
+    test(
+      'modifierCoordonnees journalise avant/après, lu par le port 6.3',
+      () async {
+        final id = await personne(nom: 'Rakoto');
+        await repo.majCoordonnees(id, 'Rakoto');
+        await service.modifierCoordonnees(
+          id,
+          '0320000000',
+          auteur: 1,
+          date: DateTime(2026, 3, 4),
+        );
+
+        final lignes = await journal
+            .watch(const JournalFiltre(objet: ObjetAudit.personne))
+            .first;
+        expect(lignes, hasLength(1));
+        final ligne = lignes.single;
+        expect(ligne.objetId, id);
+        expect(ligne.champ, 'coordonnees');
+        expect(ligne.valeurAvant, 'Rakoto');
+        expect(ligne.valeurApres, '0320000000');
+        expect(ligne.resume(), 'coordonnees : Rakoto → 0320000000');
+        expect(ligne.auteurNom, 'Opérateur');
+        expect((await repo.personneParId(id))!.coordonnees, '0320000000');
+      },
+    );
+
+    test(
+      'valeur inchangée → aucune écriture, aucune ligne de journal',
+      () async {
+        final id = await personne(nom: 'Rakoto');
+        await service.modifierCoordonnees(
+          id,
+          ' 0320000000 ',
+          auteur: 1,
+          date: DateTime(2026, 3, 4),
+        );
+        await service.modifierCoordonnees(
+          id,
+          '0320000000',
+          auteur: 1,
+          date: DateTime(2026, 3, 5),
+        );
+
+        final lignes = await journal
+            .watch(const JournalFiltre(objet: ObjetAudit.personne))
+            .first;
+        expect(lignes, hasLength(1), reason: 'le no-op ne trace rien');
+      },
+    );
+
+    test('renommer une personne ne perd pas ses coordonnées (v5)', () async {
+      final id = await personne(nom: 'Rakoto', prenom: 'Jean');
+      await service.modifierCoordonnees(
+        id,
+        '0320000000',
+        auteur: 1,
+        date: DateTime(2026, 3, 4),
+      );
+      await service.changerNomPersonne(
+        personneId: id,
+        nouveauNom: 'Rasoa',
+        auteur: 1,
+        date: DateTime(2026, 3, 5),
+      );
+
+      final relue = (await repo.personneParId(id))!;
+      expect(relue.nom, 'Rasoa');
+      expect(relue.coordonnees, '0320000000');
+    });
+
+    test('adhesionsSuccessivesDePersonne : tri par debutEffet, closes incluses '
+        'avec motif (fiche S24)', () async {
+      final p = await personne(nom: 'Jean');
+      final a = await service.creerFamille(nom: 'A', membres: const []);
+      final b = await service.creerFamille(nom: 'B', membres: const []);
+      // Semis à rebours : l'adhésion fermée (la plus ancienne) est insérée
+      // en dernier — l'ordre rendu vient du tri, pas de l'insertion.
+      await db
+          .into(db.adhesionFamilles)
+          .insert(
+            AdhesionFamillesCompanion.insert(
+              personneId: p,
+              familleId: b.famille.id!,
+              debut: DateTime(2026, 6, 5),
+              debutEffet: DateTime(2026, 7, 1),
+            ),
+          );
+      await db
+          .into(db.adhesionFamilles)
+          .insert(
+            AdhesionFamillesCompanion.insert(
+              personneId: p,
+              familleId: a.famille.id!,
+              debut: DateTime(2026, 1, 10),
+              debutEffet: DateTime(2026, 2, 1),
+              fin: Value(DateTime(2026, 5, 31)),
+              finEffet: Value(DateTime(2026, 6, 1)),
+              motifFin: const Value(MotifFinAdhesion.retrait),
+            ),
+          );
+
+      final historique = await repo.adhesionsSuccessivesDePersonne(p);
+      expect(historique.map((h) => h.familleId), [a.famille.id, b.famille.id]);
+      expect(historique.map((h) => h.periode.debutEffet), [
+        DateTime(2026, 2, 1),
+        DateTime(2026, 7, 1),
+      ]);
+      expect(historique.first.estEnCours, isFalse);
+      expect(historique.first.motifFin, MotifFinAdhesion.retrait);
+      expect(historique.last.estEnCours, isTrue);
+    });
+
+    test('familleActuelleDePersonne : l’effet qui couvre maintenant, sinon '
+        'null (fiche S24)', () async {
+      final p = await personne(nom: 'Jean');
+      final closee = await service.creerFamille(
+        nom: 'Close',
+        membres: const [],
+      );
+      final actuelle = await service.creerFamille(
+        nom: 'Actuelle',
+        membres: const [],
+      );
+      await db
+          .into(db.adhesionFamilles)
+          .insert(
+            AdhesionFamillesCompanion.insert(
+              personneId: p,
+              familleId: closee.famille.id!,
+              debut: DateTime(2025, 1, 5),
+              debutEffet: DateTime(2025, 2, 1),
+              fin: Value(DateTime(2025, 12, 20)),
+              finEffet: Value(DateTime(2026, 1, 1)),
+              motifFin: const Value(MotifFinAdhesion.transfert),
+            ),
+          );
+      await db
+          .into(db.adhesionFamilles)
+          .insert(
+            AdhesionFamillesCompanion.insert(
+              personneId: p,
+              familleId: actuelle.famille.id!,
+              debut: DateTime(2026, 2, 2),
+              debutEffet: DateTime(2026, 3, 1),
+            ),
+          );
+
+      // Fin 2026 : seule l'adhésion sans fin couvre ce jour-là.
+      final famille = await repo.familleActuelleDePersonne(
+        p,
+        DateTime(2026, 12, 1),
+      );
+      expect(famille?.id, actuelle.famille.id);
+
+      // Avant la première adhésion : personne « sans famille ».
+      expect(
+        await repo.familleActuelleDePersonne(p, DateTime(2024, 6, 1)),
+        isNull,
+      );
+      // Entre les deux : la closeuse a fini le 01/01, la suivante commence
+      // le 01/03 → trou sans famille.
+      expect(
+        await repo.familleActuelleDePersonne(p, DateTime(2026, 2, 1)),
+        isNull,
+      );
+    });
   });
 }

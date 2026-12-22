@@ -124,6 +124,12 @@ class AuditPage extends ConsumerWidget {
   String _libelleObjet(ObjetAudit o) => switch (o) {
     ObjetAudit.famille => AppTexts.auditObjetFamille,
     ObjetAudit.personne => AppTexts.auditObjetPersonne,
+    ObjetAudit.session => AppTexts.auditObjetSession,
+    ObjetAudit.bareme => AppTexts.auditObjetBareme,
+    ObjetAudit.mois => AppTexts.auditObjetMois,
+    ObjetAudit.versement => AppTexts.auditObjetVersement,
+    ObjetAudit.decaissement => AppTexts.auditObjetDecaissement,
+    ObjetAudit.adhesion => AppTexts.auditObjetAdhesion,
     ObjetAudit.autre => AppTexts.auditObjetAutre,
   };
 

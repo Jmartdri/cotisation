@@ -219,6 +219,7 @@ class _VersementPageState extends ConsumerState<VersementPage> {
           payeurPersonneId: payeur,
           date: _date,
           encaissePar: auteurIdCourant(ref),
+          auteur: auteurIdCourant(ref),
           transactionRef: _reference.text.trim().isEmpty
               ? null
               : _reference.text.trim(),

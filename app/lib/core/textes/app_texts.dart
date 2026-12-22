@@ -1,6 +1,10 @@
 /// Tous les libellés de l'app vivent ici — aucun écran n'écrit de texte en
 /// dur (DoD 5.3). Français d'abord ; une migration ARB i18n se fera en
 /// remplaçant le corps par des `Intl.message`, pas en touchant les écrans.
+library;
+
+import '../format/app_formats.dart';
+
 abstract final class AppTexts {
   static const String appName = 'Cotisation Familiale';
 
@@ -196,6 +200,19 @@ abstract final class AppTexts {
   static const String confirmationRenommage =
       'Le renommage est tracé dans le journal. Continuer ?';
   static const String nomRenomme = 'Nom mis à jour (tracé au journal).';
+
+  // --- S24 — Fiche personne (6.4) --------------------------------------------
+
+  static const String familleActuelle = 'Famille actuelle';
+  static const String sansFamille = 'Sans famille';
+  static const String adhesionsSuccessives = 'Familles successives';
+  static const String adhesionsAucune = 'Aucune adhésion.';
+  static const String periodeEnCours = 'en cours';
+  static const String coordonnees = 'Coordonnées';
+  static const String coordonneesAucune = 'Non renseignées';
+  static const String coordonneesEnregistrees =
+      'Coordonnées mises à jour (tracées au journal).';
+  static const String personneIntrouvable = 'Personne introuvable.';
   static const String duesDeLaFamille = 'Dues de la famille';
   static const String choisirPersonne = 'Choisir une personne…';
   static String creerPersonnePour(String terme) =>
@@ -215,6 +232,10 @@ abstract final class AppTexts {
       'Comptera à partir du 1ᵉʳ ${moisCourt[d.month - 1]} ${d.year}';
   static String membreNeComptePlusLe(DateTime d) =>
       'Ne compte plus depuis le 1ᵉʳ ${moisCourt[d.month - 1]} ${d.year}';
+
+  /// « 1ᵉʳ décembre 2026 » — date d'effet lisible des aperçus d'impact :
+  /// mois complet (l'aperçu est une phrase, pas une ligne de liste).
+  static String effetLe(DateTime d) => '1ᵉʳ ${AppFormats.mois(d)}';
 
   static String statutFamille(StatutFamilleUi s) => switch (s) {
     StatutFamilleUi.active => 'Active',
@@ -239,6 +260,12 @@ abstract final class AppTexts {
   static const String auditFiltreFamille = 'Famille';
   static const String auditObjetFamille = 'Famille';
   static const String auditObjetPersonne = 'Personne';
+  static const String auditObjetSession = 'Session';
+  static const String auditObjetBareme = 'Barème';
+  static const String auditObjetMois = 'Mois';
+  static const String auditObjetVersement = 'Versement';
+  static const String auditObjetDecaissement = 'Décaissement';
+  static const String auditObjetAdhesion = 'Adhésion';
   static const String auditObjetAutre = 'Autre';
   static const String auditDetailTitre = 'Détail de la ligne';
   static const String auditAvant = 'Avant';
@@ -490,6 +517,161 @@ abstract final class AppTexts {
   static const String dernierRattrapage = 'Dernier rattrapage d’ouverture';
   static const String aucunRattrapage = 'Aucun mois ouvert pour le moment';
   static String rattrapageDu(String date) => 'Mois ouverts le $date';
+
+  // --- S20 — Sessions et tarif (6.4) ------------------------------------------
+
+  static const String tarifParTete = 'Tarif par tête';
+  static String tarifDepuis(String montant, String mois) =>
+      '$montant depuis $mois';
+  static const String changerTarif = 'Changer le tarif';
+  static const String tarifEnCours = 'en cours';
+  static String tarifHistoriqueLigne(
+    String montant,
+    String debut,
+    String? fin,
+  ) => '$montant · $debut → ${fin ?? tarifEnCours}';
+
+  static String famillesInscrites(int n) => '$n familles inscrites';
+  static String duMensuel(String montant) => 'Dû mensuel $montant';
+
+  // Légende de la frise de mois (jamais la seule couleur pour distinguer).
+  static const String friseOuvert = 'Ouvert';
+  static const String friseAVenir = 'À venir';
+
+  static String reconduitesResume(String libelle, int reconduites, int total) =>
+      '$libelle · $reconduites / $total familles reconduites';
+  static const String continuer = 'Continuer';
+
+  static const String sessionsCloturees = 'Sessions clôturées';
+  static const String detailSession = 'Détail de la session';
+
+  // Récap de clôture (A22 : acte manuel, les valeurs viennent des lectures).
+  static const String cloturerSessionTitre = 'Clôturer la session ?';
+  static String clotureRecapMois(int n) => '$n mois ouverts';
+  static String clotureRecapArriere(String total) => 'Arriéré total : $total';
+  static String clotureRecapCredits(String total) => 'Crédits total : $total';
+
+  // --- S22 — Changer le tarif (6.4) ------------------------------------------
+
+  static const String apercuEffets = 'Aperçu des effets';
+  static const String nouveauTarif = 'Nouveau tarif par tête';
+  static const String moisCibleTitre = 'À partir de :';
+  static const String moisCibleAucun =
+      'Aucun mois à venir : tous les mois de la session sont déjà ouverts.';
+
+  /// Mention fixe de la règle : un changement de tarif ne touche jamais un
+  /// mois ouvert (la liste cible elle-même ne propose que des mois à venir).
+  static const String moisOuvertsNonModifies =
+      'Les mois déjà ouverts ne sont pas modifiés.';
+
+  /// Ligne d'aperçu : « Tarif 16 000 → 20 000 Ar à partir de décembre 2026 :
+  /// +4 000 Ar × 5 membres = +20 000 Ar par mois ». Arithmétique pure
+  /// d'affichage — aucune dette n'est touchée avant l'application.
+  static String impactTarif(
+    String ancien,
+    String nouveau,
+    String mois,
+    String ecart,
+    int effectif,
+    String impact,
+  ) =>
+      'Tarif $ancien → $nouveau Ar à partir de $mois : '
+      '$ecart × $effectif membres = $impact par mois';
+
+  static String tarifAppliquer(String mois) => 'Appliquer à partir de $mois';
+  static String tarifApplique(String mois) =>
+      'Tarif appliqué à partir de $mois';
+
+  // --- S23 — Assistant de reconduction (6.4) ----------------------------------
+
+  static const String etapeSession = 'Session';
+  static const String etapeFamilles = 'Familles';
+  static const String etapeRecap = 'Récap';
+  static const String suivant = 'Suivant';
+  static const String precedent = 'Précédent';
+  static const String toutCocher = 'Tout cocher';
+  static const String toutDecocher = 'Tout décocher';
+
+  /// Repères par famille dans la liste S23 (lectures de solde existantes).
+  static String repereArriere(String montant) => 'arriéré $montant';
+  static String repereCredit(String montant) => 'crédit $montant';
+
+  static const String ajouterMembrePlus = '+ Ajouter';
+
+  /// Ruling contrôleur 6.4 : le moteur attache l'adhésion membre à la session
+  /// **courante** de la famille, pas au brouillon — l'ajout reste dans la fiche.
+  static const String membreAjoutBrouillonInterdit =
+      'L\'ajout d\'un membre se fait dans la fiche de la famille, une fois la '
+      'session ouverte.';
+
+  static const String validerLaSession = 'Valider la session';
+  static String recapFamillesReconduites(int n) => '$n familles reconduites';
+  static String recapEffectifTotal(int n) => 'Effectif total : $n';
+  static String recapDuEstime(String montant) => 'Dû mensuel estimé : $montant';
+  static String recapArrieresReportes(String montant) =>
+      'Arriérés reportés : $montant';
+  static String recapCreditsReportes(String montant) =>
+      'Crédits reportés : $montant';
+
+  // --- Polissage 6.4 : ImpactPreview S03/S09/S10/S12 + boutons-résultat -------
+
+  /// Aperçu S03 (exemple README : « Effet le 1er avril · premier mois dû :
+  /// avril · 3 × 10 = 30 Ar par mois »). L'effet est celui du moteur : une
+  /// entrée du jour compte au 1ᵉʳ du mois suivant (règle 5) ; le total est
+  /// têtes × tarif courant — arithmétique pure d'affichage, aucune dette.
+  static String impactCreationFamille(
+    String dateEffet,
+    String mois,
+    int tetes,
+    String tarif,
+    String total,
+  ) =>
+      'Effet le $dateEffet · premier mois dû : $mois · '
+      '$tetes × $tarif = $total par mois';
+
+  /// Aperçu S09 ajouter (README : « Effet le 1er avril. Cotisation :
+  /// 30 → 40 Ar. ») — mois d'effet choisi par le moteur (règles 5 et 7).
+  static String impactAjoutMembre(
+    String dateEffet,
+    String avant,
+    String apres,
+  ) => 'Effet le $dateEffet. Cotisation : $avant → $apres Ar.';
+
+  /// Aperçu S09 retirer (README : « Compte encore pour mars. Effet le
+  /// 1er avril : 40 → 30 Ar. »).
+  static String impactRetraitMembre(
+    String moisCourant,
+    String dateEffet,
+    String avant,
+    String apres,
+  ) =>
+      'Compte encore pour $moisCourant. '
+      'Effet le $dateEffet : $avant → $apres Ar.';
+
+  /// Cas du dernier membre (README S09) : le retrait résilie la famille.
+  static const String impactDernierMembre =
+      'Dernier membre : la famille sera résiliée.';
+
+  /// Conséquences S12 (README) calculées en direct depuis les lectures.
+  static String sortieDernierMoisDu(String mois) =>
+      '$mois (le mois de résiliation est dû en entier)';
+  static String sortieArrieres(String total) =>
+      'Arriérés : $total — à recouvrer.';
+  static String sortieCredit(String total) =>
+      'Crédit $total — restera en attente, remboursable plus tard.';
+  static const String sortieSansSolde =
+      'Aucun arriéré ni crédit : rien à reporter après la sortie.';
+
+  /// Boutons-résultat (patron N2 là où aucun montant n'est saisi : le geste
+  /// engage une personne, le libellé la reprend — comme « Transférer Jean
+  /// vers G » de la spec S10).
+  static String ajouterMembreNom(String nom) => 'Ajouter $nom';
+  static String retirerMembreNom(String nom) => 'Retirer $nom';
+
+  /// S03 : libellé final de la spec (« Créer la famille »). Pas de montant
+  /// engagé à ce geste — l'effectif est déjà rendu dans l'aperçu et les
+  /// chips, le libellé reste stable (décision consignée au rapport 6.4 T7).
+  static const String creerLaFamille = 'Créer la famille';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

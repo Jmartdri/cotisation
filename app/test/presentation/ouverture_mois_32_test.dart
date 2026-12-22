@@ -52,11 +52,15 @@ void main() {
       dateDebut: DateTime(2025, 1, 1),
       dateFin: DateTime(2025, 12, 31),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
     if (avecBareme) {
       await sessions.validerSession(
         s.id!,
         montantBareme: Montant.positif(10000),
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
     } else {
       final repo = container.read(sessionRepositoryProvider);

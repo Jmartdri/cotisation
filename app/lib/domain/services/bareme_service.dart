@@ -1,8 +1,11 @@
 import '../errors.dart';
 import '../models/bareme.dart';
+import '../models/journal_audit.dart';
 import '../models/session.dart';
 import '../repositories/bareme_repository.dart';
+import '../repositories/journal_audit_ecriture.dart';
 import '../repositories/session_repository.dart';
+import '../values/date_effects.dart';
 import '../values/montant.dart';
 import '../values/statuts.dart';
 
@@ -14,16 +17,25 @@ import '../values/statuts.dart';
 ///   l'enregistrement actif est borné puis désactivé, un nouveau naît à sa
 ///   `dateDebut` (1er de mois). L'historique n'est jamais réécrit.
 class BaremeService {
-  BaremeService(this._sessions, this._baremes);
+  BaremeService(
+    this._sessions,
+    this._baremes, {
+    required JournalAuditWriter journal,
+  }) : _journal = journal;
 
   final SessionRepository _sessions;
   final BaremeRepository _baremes;
+
+  /// Trace de chaque écriture (règle 31, 6.4).
+  final JournalAuditWriter _journal;
 
   /// Session en brouillon : définit (ou corrige) l'unique enregistrement.
   Future<Bareme> definirBaremeBrouillon(
     int sessionId, {
     required Montant montant,
     required DateTime dateDebut,
+    required int auteur,
+    required DateTime date,
   }) async {
     final session = await _sessionOuErreur(sessionId);
     if (!session.estBrouillon) {
@@ -41,11 +53,47 @@ class BaremeService {
     final existant = await _baremes.actif(sessionId);
     if (existant == null) {
       final id = await _baremes.inserer(nouveau);
+      await _journal.journaliser(
+        JournalAudit.tracer(
+          objet: 'Bareme',
+          objetId: id,
+          operation: OperationAudit.creation,
+          auteur: auteur,
+          date: dateOnly(date),
+          motif:
+              'Tarif initial : ${montant.value} Ar à compter du '
+              '${libelleMoisFr(dateDebut)}',
+        ),
+      );
       return nouveau.copyWith(id: id);
     }
     // Brouillon : un seul enregistrement, corrigé sur place (jamais supprimé).
     final corrige = existant.copyWith(montant: montant, dateDebut: dateDebut);
     await _baremes.maj(corrige);
+    final changements = <(String, String, String)>[
+      if (existant.montant != montant)
+        ('montant', '${existant.montant.value} Ar', '${montant.value} Ar'),
+      if (existant.dateDebut != dateDebut)
+        (
+          'à compter du',
+          libelleMoisFr(existant.dateDebut),
+          libelleMoisFr(dateDebut),
+        ),
+    ];
+    for (final (champ, avant, apres) in changements) {
+      await _journal.journaliser(
+        JournalAudit.tracer(
+          objet: 'Bareme',
+          objetId: corrige.id!,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: dateOnly(date),
+          champ: champ,
+          valeurAvant: avant,
+          valeurApres: apres,
+        ),
+      );
+    }
     return corrige;
   }
 
@@ -55,6 +103,8 @@ class BaremeService {
     int sessionId, {
     required Montant montant,
     required DateTime dateDebut,
+    required int auteur,
+    required DateTime date,
   }) async {
     final session = await _sessionOuErreur(sessionId);
     if (session.estBrouillon) {
@@ -93,6 +143,19 @@ class BaremeService {
       dateDebut: dateDebut,
     );
     final id = await _baremes.temoin(ancien: cloture, nouveau: nouveau);
+    await _journal.journaliser(
+      JournalAudit.tracer(
+        objet: 'Bareme',
+        objetId: id,
+        operation: OperationAudit.modification,
+        auteur: auteur,
+        date: dateOnly(date),
+        champ: 'montant',
+        valeurAvant: '${ancien.montant.value} Ar',
+        valeurApres: '${montant.value} Ar',
+        motif: 'à compter du ${libelleMoisFr(dateDebut)}',
+      ),
+    );
     return nouveau.copyWith(id: id);
   }
 

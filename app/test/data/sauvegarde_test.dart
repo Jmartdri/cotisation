@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../domain/services/fake_journal_writer.dart';
 
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/data/datasources/sauvegarde.dart';
@@ -21,9 +22,14 @@ import 'package:flutter_test/flutter_test.dart';
 /// 6.2 (A25, DoD) — la sauvegarde est la seule défense du local-first :
 /// aller-retour sur SQLite réel, export à chaud pendant des écritures.
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal;
+
   late Directory repertoire;
 
   setUp(() {
+    journal = FakeJournalAuditWriter();
+
     repertoire = Directory.systemTemp.createTempSync('sauvegarde_test');
   });
 
@@ -44,14 +50,25 @@ void main() {
     final maintenant = DateTime(2026, 3, 10);
     final sessions = SessionRepositoryImpl(db);
     final baremes = BaremeRepositoryImpl(db);
-    final service = SessionService(sessions, baremes: baremes);
+    final service = SessionService(
+      sessions,
+      baremes: baremes,
+      journal: journal,
+    );
     final s = await service.creerSession(
       libelle: 'S1 2025-2026',
       dateDebut: DateTime(2025, 10, 1),
       dateFin: DateTime(2026, 9, 30),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await service.validerSession(s.id!, montantBareme: Montant.positif(40));
+    await service.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(40),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
     final familles = FamilleRepositoryImpl(db);
     final annuaire = FamilleService(
       sessions,
@@ -76,6 +93,7 @@ void main() {
       onMoisOuvert: (_, _) => VersementService(
         encaissements: caisse,
         horloge: () => maintenant,
+        journal: journal,
       ).imputerCredit(),
     ).openMonth();
     // 100 Ar : les obligations ouvertes sont soldées, le reste (20 Ar) est du
@@ -83,6 +101,7 @@ void main() {
     await VersementService(
       encaissements: caisse,
       horloge: () => maintenant,
+      journal: journal,
     ).encaisser(
       familleId: famille.famille.id!,
       payeurPersonneId: membres.first,
@@ -163,6 +182,7 @@ void main() {
       caisse: EncaissementRepositoryImpl(origine),
       sessions: SessionRepositoryImpl(origine),
       horloge: () => DateTime(2026, 3, 10),
+      journal: journal,
     );
     final ecritures = [
       for (var i = 0; i < 8; i++)
@@ -225,6 +245,7 @@ void main() {
       caisse: EncaissementRepositoryImpl(courante),
       sessions: SessionRepositoryImpl(courante),
       horloge: () => DateTime(2026, 4, 2),
+      journal: journal,
     ).decaisser(
       familleId: 1,
       montant: Montant.positif(3),

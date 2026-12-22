@@ -1,4 +1,5 @@
-﻿import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/datasources/database.dart';
+import '../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
 import 'package:cotisation/domain/models/session.dart';
@@ -11,14 +12,23 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Flux complet service → dépôt → SQLite (schéma 5.1 + logique 1.1).
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal;
+
   late AppDatabase db;
   late SessionRepositoryImpl repo;
   late SessionService service;
 
   setUp(() {
+    journal = FakeJournalAuditWriter();
+
     db = AppDatabase.forTesting(NativeDatabase.memory());
     repo = SessionRepositoryImpl(db);
-    service = SessionService(repo, baremes: BaremeRepositoryImpl(db));
+    service = SessionService(
+      repo,
+      baremes: BaremeRepositoryImpl(db),
+      journal: journal,
+    );
   });
   tearDown(() => db.close());
 
@@ -28,8 +38,15 @@ void main() {
       dateDebut: DateTime(2026, 1, 1),
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await service.validerSession(s.id!, montantBareme: Montant.positif(10));
+    await service.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
     return s.id!;
   }
 
@@ -49,11 +66,15 @@ void main() {
         dateDebut: DateTime(2026, 1, 1),
         dateFin: DateTime(2026, 12, 31),
         nbMois: 12,
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
       await service.modifierBrouillon(
         s.id!,
         dateFin: DateTime(2026, 6, 30),
         nbMois: 6,
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
       expect(await repo.moisDe(s.id!), hasLength(6));
     },
@@ -113,8 +134,15 @@ void main() {
       dateDebut: DateTime(2026, 1, 1),
       dateFin: DateTime(2026, 6, 30),
       nbMois: 6,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await service.validerSession(s.id!, montantBareme: Montant.positif(10));
+    await service.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
     await Future<void>.delayed(Duration.zero);
 
     // Le dernier état émis reflète la validation (drift peut fusionner des
@@ -136,8 +164,14 @@ void main() {
           dateFin: DateTime(2030, 12, 31),
           nbMois: 12,
           montantBareme: Montant.positif(10),
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         );
-        await service.supprimerBrouillon(s.id!);
+        await service.supprimerBrouillon(
+          s.id!,
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
+        );
 
         expect(await repo.parId(s.id!), isNull);
         expect(await repo.moisDe(s.id!), isEmpty);

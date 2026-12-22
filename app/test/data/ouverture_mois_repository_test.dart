@@ -1,4 +1,5 @@
-﻿import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/datasources/database.dart';
+import '../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
 import 'package:cotisation/data/repositories/obligation_repository_impl.dart';
@@ -15,6 +16,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// (idempotence réelle), la vue `solde_famille` (le dû est bien né) et la
 /// transaction par mois jouent vraiment.
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal = FakeJournalAuditWriter();
+
   late AppDatabase db;
   late SessionService sessions;
   late FamilleService annuaire;
@@ -35,14 +39,21 @@ void main() {
     sessionRepo = SessionRepositoryImpl(db);
     familles = FamilleRepositoryImpl(db);
     baremes = BaremeRepositoryImpl(db);
-    sessions = SessionService(sessionRepo, baremes: baremes);
+    sessions = SessionService(sessionRepo, baremes: baremes, journal: journal);
     final s = await sessions.creerSession(
       libelle: 'S1 2026',
       dateDebut: DateTime(2026, 10, 1),
       dateFin: DateTime(2027, 3, 31),
       nbMois: 6,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10000));
+    await sessions.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10000),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
     annuaire = FamilleService(sessionRepo, familles, horloge: _horloge);
   });
   tearDown(() => db.close());

@@ -1,6 +1,9 @@
 import '../../errors.dart';
+import '../../models/journal_audit.dart';
 import '../../models/versement.dart';
 import '../../repositories/encaissement_repository.dart';
+import '../../repositories/journal_audit_ecriture.dart';
+import '../../values/date_effects.dart';
 import '../../values/horloge.dart';
 import '../../values/montant.dart';
 import 'fifo_engine.dart';
@@ -25,11 +28,16 @@ class VersementService {
   VersementService({
     required EncaissementRepository encaissements,
     required Horloge horloge,
+    required JournalAuditWriter journal,
   }) : _cash = encaissements,
-       _horloge = horloge;
+       _horloge = horloge,
+       _journal = journal;
 
   final EncaissementRepository _cash;
   final Horloge _horloge;
+
+  /// Trace de chaque écriture (règle 31, 6.4).
+  final JournalAuditWriter _journal;
 
   /// Déclencheur a (règle 18) : la ligne `Versement` et son lettrage FIFO
   /// forment une seule écriture logique — jamais un mois non ouvert,
@@ -77,6 +85,19 @@ class VersementService {
     final ecrit = await _cash.enregistrerVersementEtLettrage(
       versement: versement,
       lettres: plan.lettres,
+    );
+    // Règle 31 : l'auteur est celui porté par l'écriture (encaisse_par).
+    await _journal.journaliser(
+      JournalAudit.tracer(
+        objet: 'Versement',
+        objetId: ecrit.id!,
+        operation: OperationAudit.creation,
+        auteur: encaissePar,
+        date: dateOnly(date),
+        motif:
+            'Versement de ${montant.value} Ar encaissé'
+            '${transactionRef == null ? '' : ' (réf. $transactionRef)'}',
+      ),
     );
     return ResultatEncaissement(
       versement: ecrit,

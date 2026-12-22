@@ -1340,8 +1340,19 @@ class $PersonnesTable extends Personnes
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _coordonneesMeta = const VerificationMeta(
+    'coordonnees',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, nom, prenom];
+  late final GeneratedColumn<String> coordonnees = GeneratedColumn<String>(
+    'coordonnees',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, nom, prenom, coordonnees];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1371,6 +1382,15 @@ class $PersonnesTable extends Personnes
         prenom.isAcceptableOrUnknown(data['prenom']!, _prenomMeta),
       );
     }
+    if (data.containsKey('coordonnees')) {
+      context.handle(
+        _coordonneesMeta,
+        coordonnees.isAcceptableOrUnknown(
+          data['coordonnees']!,
+          _coordonneesMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1392,6 +1412,10 @@ class $PersonnesTable extends Personnes
         DriftSqlType.string,
         data['${effectivePrefix}prenom'],
       ),
+      coordonnees: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}coordonnees'],
+      ),
     );
   }
 
@@ -1405,7 +1429,16 @@ class PersonneRow extends DataClass implements Insertable<PersonneRow> {
   final int id;
   final String nom;
   final String? prenom;
-  const PersonneRow({required this.id, required this.nom, this.prenom});
+
+  /// 6.4 (S24) : coordonnées libres (téléphone, adresse…) ; `NULL` = non
+  /// renseignées — les lignes d'avant la v5 le sont toutes.
+  final String? coordonnees;
+  const PersonneRow({
+    required this.id,
+    required this.nom,
+    this.prenom,
+    this.coordonnees,
+  });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -1413,6 +1446,9 @@ class PersonneRow extends DataClass implements Insertable<PersonneRow> {
     map['nom'] = Variable<String>(nom);
     if (!nullToAbsent || prenom != null) {
       map['prenom'] = Variable<String>(prenom);
+    }
+    if (!nullToAbsent || coordonnees != null) {
+      map['coordonnees'] = Variable<String>(coordonnees);
     }
     return map;
   }
@@ -1424,6 +1460,9 @@ class PersonneRow extends DataClass implements Insertable<PersonneRow> {
       prenom: prenom == null && nullToAbsent
           ? const Value.absent()
           : Value(prenom),
+      coordonnees: coordonnees == null && nullToAbsent
+          ? const Value.absent()
+          : Value(coordonnees),
     );
   }
 
@@ -1436,6 +1475,7 @@ class PersonneRow extends DataClass implements Insertable<PersonneRow> {
       id: serializer.fromJson<int>(json['id']),
       nom: serializer.fromJson<String>(json['nom']),
       prenom: serializer.fromJson<String?>(json['prenom']),
+      coordonnees: serializer.fromJson<String?>(json['coordonnees']),
     );
   }
   @override
@@ -1445,6 +1485,7 @@ class PersonneRow extends DataClass implements Insertable<PersonneRow> {
       'id': serializer.toJson<int>(id),
       'nom': serializer.toJson<String>(nom),
       'prenom': serializer.toJson<String?>(prenom),
+      'coordonnees': serializer.toJson<String?>(coordonnees),
     };
   }
 
@@ -1452,16 +1493,21 @@ class PersonneRow extends DataClass implements Insertable<PersonneRow> {
     int? id,
     String? nom,
     Value<String?> prenom = const Value.absent(),
+    Value<String?> coordonnees = const Value.absent(),
   }) => PersonneRow(
     id: id ?? this.id,
     nom: nom ?? this.nom,
     prenom: prenom.present ? prenom.value : this.prenom,
+    coordonnees: coordonnees.present ? coordonnees.value : this.coordonnees,
   );
   PersonneRow copyWithCompanion(PersonnesCompanion data) {
     return PersonneRow(
       id: data.id.present ? data.id.value : this.id,
       nom: data.nom.present ? data.nom.value : this.nom,
       prenom: data.prenom.present ? data.prenom.value : this.prenom,
+      coordonnees: data.coordonnees.present
+          ? data.coordonnees.value
+          : this.coordonnees,
     );
   }
 
@@ -1470,45 +1516,52 @@ class PersonneRow extends DataClass implements Insertable<PersonneRow> {
     return (StringBuffer('PersonneRow(')
           ..write('id: $id, ')
           ..write('nom: $nom, ')
-          ..write('prenom: $prenom')
+          ..write('prenom: $prenom, ')
+          ..write('coordonnees: $coordonnees')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, nom, prenom);
+  int get hashCode => Object.hash(id, nom, prenom, coordonnees);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is PersonneRow &&
           other.id == this.id &&
           other.nom == this.nom &&
-          other.prenom == this.prenom);
+          other.prenom == this.prenom &&
+          other.coordonnees == this.coordonnees);
 }
 
 class PersonnesCompanion extends UpdateCompanion<PersonneRow> {
   final Value<int> id;
   final Value<String> nom;
   final Value<String?> prenom;
+  final Value<String?> coordonnees;
   const PersonnesCompanion({
     this.id = const Value.absent(),
     this.nom = const Value.absent(),
     this.prenom = const Value.absent(),
+    this.coordonnees = const Value.absent(),
   });
   PersonnesCompanion.insert({
     this.id = const Value.absent(),
     required String nom,
     this.prenom = const Value.absent(),
+    this.coordonnees = const Value.absent(),
   }) : nom = Value(nom);
   static Insertable<PersonneRow> custom({
     Expression<int>? id,
     Expression<String>? nom,
     Expression<String>? prenom,
+    Expression<String>? coordonnees,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (nom != null) 'nom': nom,
       if (prenom != null) 'prenom': prenom,
+      if (coordonnees != null) 'coordonnees': coordonnees,
     });
   }
 
@@ -1516,11 +1569,13 @@ class PersonnesCompanion extends UpdateCompanion<PersonneRow> {
     Value<int>? id,
     Value<String>? nom,
     Value<String?>? prenom,
+    Value<String?>? coordonnees,
   }) {
     return PersonnesCompanion(
       id: id ?? this.id,
       nom: nom ?? this.nom,
       prenom: prenom ?? this.prenom,
+      coordonnees: coordonnees ?? this.coordonnees,
     );
   }
 
@@ -1536,6 +1591,9 @@ class PersonnesCompanion extends UpdateCompanion<PersonneRow> {
     if (prenom.present) {
       map['prenom'] = Variable<String>(prenom.value);
     }
+    if (coordonnees.present) {
+      map['coordonnees'] = Variable<String>(coordonnees.value);
+    }
     return map;
   }
 
@@ -1544,7 +1602,8 @@ class PersonnesCompanion extends UpdateCompanion<PersonneRow> {
     return (StringBuffer('PersonnesCompanion(')
           ..write('id: $id, ')
           ..write('nom: $nom, ')
-          ..write('prenom: $prenom')
+          ..write('prenom: $prenom, ')
+          ..write('coordonnees: $coordonnees')
           ..write(')'))
         .toString();
   }
@@ -8405,12 +8464,14 @@ typedef $$PersonnesTableCreateCompanionBuilder =
       Value<int> id,
       required String nom,
       Value<String?> prenom,
+      Value<String?> coordonnees,
     });
 typedef $$PersonnesTableUpdateCompanionBuilder =
     PersonnesCompanion Function({
       Value<int> id,
       Value<String> nom,
       Value<String?> prenom,
+      Value<String?> coordonnees,
     });
 
 final class $$PersonnesTableReferences
@@ -8511,6 +8572,11 @@ class $$PersonnesTableFilterComposer
 
   ColumnFilters<String> get prenom => $composableBuilder(
     column: $table.prenom,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get coordonnees => $composableBuilder(
+    column: $table.coordonnees,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8615,6 +8681,11 @@ class $$PersonnesTableOrderingComposer
     column: $table.prenom,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get coordonnees => $composableBuilder(
+    column: $table.coordonnees,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$PersonnesTableAnnotationComposer
@@ -8634,6 +8705,11 @@ class $$PersonnesTableAnnotationComposer
 
   GeneratedColumn<String> get prenom =>
       $composableBuilder(column: $table.prenom, builder: (column) => column);
+
+  GeneratedColumn<String> get coordonnees => $composableBuilder(
+    column: $table.coordonnees,
+    builder: (column) => column,
+  );
 
   Expression<T> adhesionFamillesRefs<T extends Object>(
     Expression<T> Function($$AdhesionFamillesTableAnnotationComposer a) f,
@@ -8748,13 +8824,25 @@ class $$PersonnesTableTableManager
                 Value<int> id = const Value.absent(),
                 Value<String> nom = const Value.absent(),
                 Value<String?> prenom = const Value.absent(),
-              }) => PersonnesCompanion(id: id, nom: nom, prenom: prenom),
+                Value<String?> coordonnees = const Value.absent(),
+              }) => PersonnesCompanion(
+                id: id,
+                nom: nom,
+                prenom: prenom,
+                coordonnees: coordonnees,
+              ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 required String nom,
                 Value<String?> prenom = const Value.absent(),
-              }) => PersonnesCompanion.insert(id: id, nom: nom, prenom: prenom),
+                Value<String?> coordonnees = const Value.absent(),
+              }) => PersonnesCompanion.insert(
+                id: id,
+                nom: nom,
+                prenom: prenom,
+                coordonnees: coordonnees,
+              ),
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (

@@ -1,4 +1,5 @@
 import 'package:cotisation/data/datasources/database.dart';
+import '../../../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/ajustement_repository_impl.dart';
 import 'package:cotisation/data/repositories/auth_repository_impl.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
@@ -25,6 +26,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// différents, issues différentes. SQLite réel : la garde précède toute
 /// écriture, et la FK auteur fait le reste.
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal;
+
   late AppDatabase db;
   late SessionRepositoryImpl sessionRepo;
   late BaremeRepositoryImpl baremes;
@@ -33,6 +37,8 @@ void main() {
   final maintenant = DateTime(2026, 1, 12);
 
   setUp(() {
+    journal = FakeJournalAuditWriter();
+
     db = AppDatabase.forTesting(NativeDatabase.memory());
     sessionRepo = SessionRepositoryImpl(db);
     baremes = BaremeRepositoryImpl(db);
@@ -48,6 +54,7 @@ void main() {
     sessionRepo,
     baremes: baremes,
     auteurs: AuteurPonctuel(auteur),
+    journal: journal,
   );
 
   DecaissementService sortiesAvec(Utilisateur? auteur) => DecaissementService(
@@ -56,6 +63,7 @@ void main() {
     sessions: sessionRepo,
     horloge: () => maintenant,
     auteurs: AuteurPonctuel(auteur),
+    journal: journal,
   );
 
   AdjustmentService ajustementsAvec(Utilisateur? auteur) => AdjustmentService(
@@ -64,18 +72,30 @@ void main() {
     decaissements: DecaissementRepositoryImpl(db),
     horloge: () => maintenant,
     auteurs: AuteurPonctuel(auteur),
+    journal: journal,
   );
 
   /// Session valide couvrant la date du test (prérequis des deux Commands).
   Future<void> sessionValidee() async {
-    final horsGarde = SessionService(sessionRepo, baremes: baremes);
+    final horsGarde = SessionService(
+      sessionRepo,
+      baremes: baremes,
+      journal: journal,
+    );
     final s = await horsGarde.creerSession(
       libelle: 'S1 2025-2026',
       dateDebut: DateTime(2025, 10, 1),
       dateFin: DateTime(2026, 9, 30),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await horsGarde.validerSession(s.id!, montantBareme: Montant.positif(10));
+    await horsGarde.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
   }
 
   test('validerSession : opérateur refusé, gestionnaire accepté', () async {
@@ -90,9 +110,13 @@ void main() {
       dateDebut: DateTime(2027, 1, 1),
       dateFin: DateTime(2027, 12, 31),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
     await expectLater(
-      serviceAvec(operateur).validerSession(brouillon.id!),
+      serviceAvec(
+        operateur,
+      ).validerSession(brouillon.id!, auteur: 1, date: DateTime(2026, 1, 1)),
       throwsA(isA<RoleInsuffisantError>()),
     );
     // La session est restée brouillon : la garde précède toute écriture.
@@ -102,9 +126,12 @@ void main() {
       'brouillon',
     );
 
-    final validee = await serviceAvec(
-      gestionnaire,
-    ).validerSession(brouillon.id!, montantBareme: Montant.positif(10));
+    final validee = await serviceAvec(gestionnaire).validerSession(
+      brouillon.id!,
+      montantBareme: Montant.positif(10),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
     expect(validee.statut.name, 'active');
   });
 

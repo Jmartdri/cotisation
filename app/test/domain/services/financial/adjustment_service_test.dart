@@ -1,4 +1,5 @@
 import 'package:cotisation/data/datasources/database.dart';
+import '../../../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/ajustement_repository_impl.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/decaissement_repository_impl.dart';
@@ -8,6 +9,7 @@ import 'package:cotisation/data/repositories/obligation_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
 import 'package:cotisation/domain/errors.dart';
 import 'package:cotisation/domain/models/decaissement.dart';
+import 'package:cotisation/domain/models/journal_audit.dart';
 import 'package:cotisation/domain/models/versement.dart';
 import 'package:cotisation/domain/repositories/decaissement_repository.dart';
 import 'package:cotisation/domain/services/financial/adjustment_service.dart';
@@ -17,6 +19,7 @@ import 'package:cotisation/domain/services/ouverture_mois_service.dart';
 import 'package:cotisation/domain/services/session_service.dart';
 import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/motifs.dart';
+import 'package:cotisation/domain/values/roles.dart';
 import 'package:cotisation/domain/values/statuts.dart';
 import 'package:drift/drift.dart' show QueryRow, Variable;
 import 'package:drift/native.dart';
@@ -25,6 +28,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// Moteur d'ajustement (tâche 4.3) sur SQLite réel : reproduction exacte du
 /// tableau README §5.3, atomicité (règle 26) et refus O6.
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal = FakeJournalAuditWriter();
+
   late AppDatabase db;
   late SessionService sessions;
   late FamilleService annuaire;
@@ -37,8 +43,11 @@ void main() {
 
   var maintenant = DateTime(2026, 1, 12);
 
-  VersementService encaissements() =>
-      VersementService(encaissements: caisse, horloge: () => maintenant);
+  VersementService encaissements() => VersementService(
+    encaissements: caisse,
+    horloge: () => maintenant,
+    journal: journal,
+  );
 
   AdjustmentService regies({
     RemboursementAvecArriere avecArriere =
@@ -50,6 +59,7 @@ void main() {
     decaissements: decaissements ?? sorties,
     horloge: () => maintenant,
     avecArriere: avecArriere,
+    journal: journal,
   );
 
   OuvertureMoisService automate() => OuvertureMoisService(
@@ -69,7 +79,7 @@ void main() {
     caisse = EncaissementRepositoryImpl(db);
     sorties = DecaissementRepositoryImpl(db);
     ajustements = AjustementRepositoryImpl(db);
-    sessions = SessionService(sessionRepo, baremes: baremes);
+    sessions = SessionService(sessionRepo, baremes: baremes, journal: journal);
     annuaire = FamilleService(sessionRepo, familles, horloge: () => maintenant);
     maintenant = DateTime(2026, 1, 12);
   });
@@ -81,8 +91,15 @@ void main() {
       dateDebut: DateTime(2025, 10, 1),
       dateFin: DateTime(2026, 9, 30),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10));
+    await sessions.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
     return s.id!;
   }
 
@@ -450,6 +467,61 @@ void main() {
         'erreur de saisie',
       );
     });
+  });
+
+  group('Trace journal (règle 31, 6.4)', () {
+    test('régularisation : ligne Ajustement du net avant → après', () async {
+      await sessionValideeAvecBareme();
+      final (famille, _) = await familleAvecNommes(['A']);
+      await automate().openMonth(); // janvier : 10
+      final janvier = await obligationId(famille, DateTime(2026, 1, 1));
+      final avant = journal.journal.length;
+      await regies().regulariser(
+        obligationId: janvier,
+        montant: Montant.positif(6),
+        motif: 'tete partie avant',
+        auteur: 3,
+      );
+      final ligne = journal.journal.sublist(avant).single;
+      expect(ligne.objet, 'Ajustement'); // inconnu du filtre → « autre »
+      expect(ligne.objetId, janvier);
+      expect(ligne.operation, OperationAudit.modification);
+      expect(ligne.champ, 'du net');
+      expect(ligne.valeurAvant, '10 Ar');
+      expect(ligne.valeurApres, '4 Ar');
+      expect(ligne.auteur, 3);
+      expect(ligne.motif, 'tete partie avant');
+    });
+
+    test(
+      'remboursement de cotisation : une ligne Decaissement création',
+      () async {
+        final (famille, _) = await contexte53();
+        final fevrier = await obligationId(famille, DateTime(2026, 2, 1));
+        // traite_par est une FK : le compte qui rembourse doit exister.
+        final caissier = await db
+            .into(db.utilisateurs)
+            .insert(
+              UtilisateursCompanion.insert(
+                nom: 'Gaëlle',
+                role: RoleUtilisateur.operateur,
+                dateCreation: DateTime(2026, 1, 1),
+              ),
+            );
+        final avant = journal.journal.length;
+        final d = await regies().rembourserCotisation(
+          obligationId: fevrier,
+          montant: Montant.positif(15),
+          traitePar: caissier,
+        );
+        final ligne = journal.journal.sublist(avant).single;
+        expect(ligne.objet, 'Decaissement');
+        expect(ligne.objetId, d.id);
+        expect(ligne.operation, OperationAudit.creation);
+        expect(ligne.auteur, caissier);
+        expect(ligne.motif, contains('15 Ar'));
+      },
+    );
   });
 }
 

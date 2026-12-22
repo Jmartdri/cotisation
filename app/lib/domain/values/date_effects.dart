@@ -16,7 +16,37 @@ DateTime premierDuMois(DateTime date) => DateTime(date.year, date.month);
 /// O2 provisoire (option a) : même si [date] est un 1er, on passe au mois d'après.
 DateTime moisSuivant(DateTime date) => DateTime(date.year, date.month + 1);
 
-bool estPremierDuMois(DateTime date) => date.day == 1;
+/// Vrai si [date] est exactement le 1ᵉʳ du mois **à minuit** (suivi 6.1) :
+/// une heure/minute/seconde/nonante résiduelle dénonce une date venue d'une
+/// horloge brute, jamais de `premierDuMois`/`moisSuivant` — la refuser ici
+/// piège le bug à la source plutôt que dans les arrondis de mois.
+bool estPremierDuMois(DateTime date) =>
+    date.day == 1 &&
+    date.hour == 0 &&
+    date.minute == 0 &&
+    date.second == 0 &&
+    date.millisecond == 0 &&
+    date.microsecond == 0;
+
+const List<String> _moisFr = [
+  'janvier',
+  'février',
+  'mars',
+  'avril',
+  'mai',
+  'juin',
+  'juillet',
+  'août',
+  'septembre',
+  'octobre',
+  'novembre',
+  'décembre',
+];
+
+/// « mars 2026 » — résumé lisible des lignes d'audit (règle 31) ; le domaine
+/// ne dépend pas de la présentation (`AppFormats.mois` a le même rendu).
+String libelleMoisFr(DateTime date) =>
+    '${_moisFr[date.month - 1]} ${date.year}';
 
 /// Écart de mois entre deux dates, mois bornes inclus
 /// (01/01/2026 → 31/12/2026 = 12).

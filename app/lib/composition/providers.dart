@@ -11,6 +11,7 @@ import '../data/repositories/bareme_repository_impl.dart';
 import '../data/repositories/decaissement_repository_impl.dart';
 import '../data/repositories/encaissement_repository_impl.dart';
 import '../data/repositories/famille_repository_impl.dart';
+import '../data/repositories/journal_audit_ecriture_impl.dart';
 import '../data/repositories/journal_audit_repository_impl.dart';
 import '../data/repositories/obligation_repository_impl.dart';
 import '../data/repositories/session_repository_impl.dart';
@@ -127,10 +128,17 @@ final journalAuditRepositoryProvider = Provider(
   (ref) => JournalAuditRepositoryImpl(ref.watch(databaseProvider)),
 );
 
+/// Écriture du journal (règle 31, 6.4) : les services sans `FamilleRepository`
+/// journalisent par ce port.
+final journalAuditWriterProvider = Provider(
+  (ref) => JournalAuditWriterDrift(ref.watch(databaseProvider)),
+);
+
 final sessionServiceProvider = Provider(
   (ref) => SessionService(
     ref.watch(sessionRepositoryProvider),
     baremes: ref.watch(baremeRepositoryProvider),
+    journal: ref.watch(journalAuditWriterProvider),
     auteurs: ref.watch(authorisateurProvider),
   ),
 );
@@ -139,6 +147,7 @@ final baremeServiceProvider = Provider(
   (ref) => BaremeService(
     ref.watch(sessionRepositoryProvider),
     ref.watch(baremeRepositoryProvider),
+    journal: ref.watch(journalAuditWriterProvider),
   ),
 );
 
@@ -178,6 +187,7 @@ final versementServiceProvider = Provider(
   (ref) => VersementService(
     encaissements: ref.watch(encaissementRepositoryProvider),
     horloge: ref.watch(horlogeProvider),
+    journal: ref.watch(journalAuditWriterProvider),
   ),
 );
 
@@ -192,6 +202,7 @@ final decaissementServiceProvider = Provider(
     caisse: ref.watch(encaissementRepositoryProvider),
     sessions: ref.watch(sessionRepositoryProvider),
     horloge: ref.watch(horlogeProvider),
+    journal: ref.watch(journalAuditWriterProvider),
     auteurs: ref.watch(authorisateurProvider),
   ),
 );
@@ -201,6 +212,7 @@ final contrePassationServiceProvider = Provider(
     caisse: ref.watch(encaissementRepositoryProvider),
     decaissements: ref.watch(decaissementRepositoryProvider),
     versements: ref.watch(versementServiceProvider),
+    journal: ref.watch(journalAuditWriterProvider),
   ),
 );
 
@@ -215,6 +227,7 @@ final adjustmentServiceProvider = Provider(
     caisse: ref.watch(encaissementRepositoryProvider),
     decaissements: ref.watch(decaissementRepositoryProvider),
     horloge: ref.watch(horlogeProvider),
+    journal: ref.watch(journalAuditWriterProvider),
     auteurs: ref.watch(authorisateurProvider),
   ),
 );

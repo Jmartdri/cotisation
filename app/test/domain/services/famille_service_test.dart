@@ -299,6 +299,108 @@ void main() {
     });
   });
 
+  group('Coordonnées tracées (S24, règle 31)', () {
+    test(
+      'modifierCoordonnees écrit, relit et journalise avant/après/auteur',
+      () async {
+        final id = await personne(nom: 'Rakoto');
+        final maj = await service.modifierCoordonnees(
+          id,
+          ' 0320000000 ',
+          auteur: 1,
+          date: DateTime(2026, 3, 4),
+        );
+
+        expect(maj.coordonnees, '0320000000', reason: 'valeur trimmed');
+        expect((await familles.personneParId(id))!.coordonnees, '0320000000');
+        final trace = familles.journal;
+        expect(trace, hasLength(1));
+        expect(trace.single.objet, 'Personne');
+        expect(trace.single.objetId, id);
+        expect(trace.single.champ, 'coordonnees');
+        expect(
+          trace.single.valeurAvant,
+          isNull,
+          reason: 'premier posage : rien avant',
+        );
+        expect(trace.single.valeurApres, '0320000000');
+        expect(trace.single.auteur, 1);
+      },
+    );
+
+    test(
+      'changement de valeur : résumé « coordonnées : avant → après »',
+      () async {
+        final id = await personne(nom: 'Rakoto');
+        await service.modifierCoordonnees(
+          id,
+          '0320000000',
+          auteur: 1,
+          date: DateTime(2026, 3, 4),
+        );
+        await service.modifierCoordonnees(
+          id,
+          '0340000000',
+          auteur: 1,
+          date: DateTime(2026, 3, 5),
+        );
+
+        final trace = familles.journal.last;
+        expect(trace.champ, 'coordonnees');
+        expect(trace.valeurAvant, '0320000000');
+        expect(trace.valeurApres, '0340000000');
+      },
+    );
+
+    test(
+      'valeur inchangée → no-op silencieux (ni écriture, ni ligne)',
+      () async {
+        final id = await personne(nom: 'Rakoto');
+        await service.modifierCoordonnees(
+          id,
+          '0320000000',
+          auteur: 1,
+          date: DateTime(2026, 3, 4),
+        );
+        familles.majCoordonneesAppels = 0;
+
+        final maj = await service.modifierCoordonnees(
+          id,
+          ' 0320000000 ',
+          auteur: 1,
+          date: DateTime(2026, 3, 5),
+        );
+        expect(maj.coordonnees, '0320000000');
+        expect(familles.journal, hasLength(1), reason: 'aucune nouvelle ligne');
+        expect(familles.majCoordonneesAppels, 0, reason: 'aucune écriture');
+      },
+    );
+
+    test('rien à rien (null → null) → aucune écriture', () async {
+      final id = await personne(nom: 'Rakoto');
+      await service.modifierCoordonnees(
+        id,
+        null,
+        auteur: 1,
+        date: DateTime(2026, 3, 4),
+      );
+      expect(familles.journal, isEmpty);
+      expect(familles.majCoordonneesAppels, 0);
+    });
+
+    test('personne inconnue → erreur explicite', () async {
+      await expectLater(
+        service.modifierCoordonnees(
+          999,
+          'x',
+          auteur: 1,
+          date: DateTime(2026, 3, 4),
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+  });
+
   group('Consultation éternelle (D19, règle 30)', () {
     test('famille sortie reste consultable avec tout son historique', () async {
       final p = await personne(nom: 'Jean');
