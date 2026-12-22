@@ -593,7 +593,8 @@ void main() {
     final socle1 = await socle();
     final f = await famille('Solo');
     await cotiser(f, socle1.s);
-    final idUniq = await adherer(await personne('Uniq'), f);
+    final pUniq = await personne('Uniq');
+    final idUniq = await adherer(pUniq, f);
     await ouvrirMembres(tester, f);
 
     await menuMembre(tester, 'Uniq');
@@ -621,10 +622,61 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, AppTexts.marquerSortie));
     await tester.pumpAndSettle();
     await attendreSnack(tester, AppTexts.familleSortieMarquee);
-    final sortie = await (db.select(
-      db.familles,
-    )..where((t) => t.id.equals(f))).getSingle();
-    expect(sortie.statut, StatutFamille.sortie);
+    var statutApres = StatutFamille.active;
+    AdhesionFamilleRow? cloturee;
+    String? motifAudit;
+    await tester.runAsync(() async {
+      final sortie = await (db.select(
+        db.familles,
+      )..where((t) => t.id.equals(f))).getSingle();
+      statutApres = sortie.statut;
+      // B1 (revue 6.5) — la clôture solde ses adhésions : la dernière tête a
+      // sa fin d'effet posée (sans ça, l'index unique l'attache à jamais).
+      cloturee = await (db.select(
+        db.adhesionFamilles,
+      )..where((t) => t.id.equals(idUniq))).getSingle();
+      // I2 : le motif choisi à la feuille de retrait est porté par la ligne
+      // relue, jamais jeté entre S09 et S12.
+      motifAudit =
+          (await (db.select(
+                db.journalAudits,
+              )..where((t) => t.objet.equals('Famille'))).get())
+              .map((l) => l.motif ?? '')
+              .join(' | ');
+    });
+    expect(statutApres, StatutFamille.sortie);
+    expect(
+      cloturee!.finEffet,
+      isNotNull,
+      reason: 'adhésion soldée par la sortie (B1)',
+    );
+    expect(cloturee!.motifFin, MotifFinAdhesion.retrait);
+    expect(
+      motifAudit,
+      contains(AppTexts.motifRetrait),
+      reason: 'le motif choisi à la feuille de retrait ressort au journal',
+    );
+
+    // Impasse B1 levée : la personne libérée par la sortie peut rejoindre une
+    // autre famille (relue ouverte chez « Deux », aucun OverlapError). Le
+    // service tourne dans la zone du test, comme les gestes S10 — la même
+    // transaction sous runAsync n'aboutit jamais (faux positif de harness).
+    final deux = await famille('Deux');
+    await cotiser(deux, socle1.s);
+    await container
+        .read(membershipServiceProvider)
+        .ajouterMembre(
+          familleId: deux,
+          personneId: pUniq,
+          auteur: 1,
+          date: maintenant,
+        );
+    final nouvelle =
+        await (db.select(db.adhesionFamilles)
+              ..where((t) => t.personneId.equals(pUniq))
+              ..where((t) => t.finEffet.isNull()))
+            .getSingle();
+    expect(nouvelle.familleId, deux);
     expect(tester.takeException(), isNull);
     await coquePropre(tester, container, db);
   });

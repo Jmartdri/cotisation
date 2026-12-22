@@ -588,10 +588,19 @@ void main() {
             .join(' | ');
       });
       expect(statut, StatutFamille.sortie);
+      // B1 (revue 6.5) : la clôture solde les deux adhésions ouvertes (Rana +
+      // Bina) et la ligne unique porte le résumé des clôtures — le libellé du
+      // chip reste la racine du motif (assouplissement honnête : égalité →
+      // contains).
       expect(
         motifJournal,
-        AppTexts.motifResiliationDeces,
+        contains(AppTexts.motifResiliationDeces),
         reason: 'la ligne « Famille … sortie » porte le libellé du chip',
+      );
+      expect(
+        motifJournal,
+        contains('2 adhésion(s) clôturée(s)'),
+        reason: 'les têtes ouvertes sont soldées par la résiliation (B1)',
       );
 
       // Retour fiche : l'en-tête est en état sortie (bandeau posé par T2),

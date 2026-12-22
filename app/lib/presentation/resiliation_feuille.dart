@@ -27,15 +27,25 @@ import 'versement_controllers.dart' show retardsFamillesProvider;
 /// moteur a déjà soldé F (§4.6). La feuille s'ouvre alors en mode figé :
 /// mêmes conséquences, aucun champ, et « Enregistrer la résiliation » est un
 /// no-op factuel (rien n'est réécrit, jamais d'exception à l'écran).
+///
+/// [motifRecueilli] — I2 (revue 6.5) : le libellé choisi à la feuille de
+/// retrait S09 quand la dernière tête bascule ici. Aucun chip S12 choisi →
+/// c'est lui que la ligne d'audit porte ; le geste de l'écran n'est plus
+/// jamais jeté silencieusement.
 Future<void> showResiliationSheet(
   BuildContext context,
   WidgetRef ref,
   Famille famille, {
   bool dejaSortie = false,
+  String? motifRecueilli,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
-  builder: (_) => _FeuilleResiliation(famille: famille, dejaSortie: dejaSortie),
+  builder: (_) => _FeuilleResiliation(
+    famille: famille,
+    dejaSortie: dejaSortie,
+    motifRecueilli: motifRecueilli,
+  ),
 );
 
 /// Mois que la résiliation à [date] rend dû en entier : le mois FACTURÉ
@@ -55,10 +65,18 @@ MoisFamille? moisDeResiliation(List<MoisFamille> lignes, DateTime date) {
 }
 
 class _FeuilleResiliation extends ConsumerStatefulWidget {
-  const _FeuilleResiliation({required this.famille, required this.dejaSortie});
+  const _FeuilleResiliation({
+    required this.famille,
+    required this.dejaSortie,
+    this.motifRecueilli,
+  });
 
   final Famille famille;
   final bool dejaSortie;
+
+  /// Libellé récupéré de la feuille de retrait S09 (I2), utilisé seulement si
+  /// aucun chip de motif n'est choisi ici.
+  final String? motifRecueilli;
 
   @override
   ConsumerState<_FeuilleResiliation> createState() =>
@@ -116,7 +134,7 @@ class _FeuilleResiliationState extends ConsumerState<_FeuilleResiliation> {
     try {
       await service.marquerFamilleSortie(
         widget.famille.id!,
-        motif: _libelleMotif,
+        motif: _libelleMotif ?? widget.motifRecueilli,
       );
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));

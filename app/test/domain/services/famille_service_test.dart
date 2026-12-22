@@ -1,5 +1,6 @@
 import 'package:cotisation/domain/errors.dart';
 import 'package:cotisation/domain/services/famille_service.dart';
+import 'package:cotisation/domain/values/motifs.dart';
 import 'package:cotisation/domain/values/statuts.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -470,6 +471,94 @@ void main() {
       // Autre session, aucune adhésion → vide.
       expect(await service.watchFamilles(999).first, isEmpty);
       expect(dansSession.famille.nom, 'Dedans');
+    });
+  });
+
+  group('Sortie de famille solde ses adhésions (B1, revue 6.5)', () {
+    test(
+      'famille à 2 têtes : sortie ferme les 2 adhésions, UNE ligne d\'audit',
+      () async {
+        final jeanne = await personne(nom: 'Jeanne');
+        final marie = await personne(nom: 'Marie');
+        final f = await service.creerFamille(
+          nom: 'F',
+          membres: [jeanne, marie],
+          dateEntree: DateTime(2026, 1, 5),
+        );
+
+        await service.marquerFamilleSortie(f.famille.id!, motif: 'Décès');
+
+        expect(familles.familles[f.famille.id!]!.statut, StatutFamille.sortie);
+        final adhesions = familles.membres.values.toList();
+        expect(adhesions, hasLength(2));
+        for (final a in adhesions) {
+          expect(a.periode.finEffet, isNotNull, reason: 'fin d\'effet posée');
+          expect(a.motifFin, MotifFinAdhesion.retrait);
+          expect(a.estEnCours, isFalse);
+        }
+        // L'événement est unique : une ligne « Famille », pas une par adhésion.
+        final lignes = familles.journal
+            .where((l) => l.objet == 'Famille')
+            .toList();
+        expect(lignes, hasLength(1));
+        expect(lignes.single.motif, contains('Décès'));
+        expect(
+          lignes.single.motif,
+          contains('2 adhésion(s) clôturée(s)'),
+          reason: 'le résumé de la ligne unique porte le compte des clôtures',
+        );
+      },
+    );
+
+    test(
+      'crash après la ligne d\'audit → tout roule : famille active, adhésions '
+      'ouvertes, aucune ligne',
+      () async {
+        final p = await personne(nom: 'Jean');
+        final f = await service.creerFamille(
+          nom: 'F',
+          membres: [p],
+          dateEntree: DateTime(2026, 1, 5),
+        );
+        familles.lacherApresJournaliser = true;
+
+        await expectLater(
+          service.marquerFamilleSortie(f.famille.id!),
+          throwsA(isA<StateError>()),
+        );
+        expect(
+          familles.familles[f.famille.id!]!.statut,
+          StatutFamille.active,
+          reason: 'le statut n\'a pas survécu au rollback',
+        );
+        expect(
+          familles.membres.values.every((a) => a.estEnCours),
+          isTrue,
+          reason: 'aucune adhésion clôturée isolément',
+        );
+        expect(familles.journal, isEmpty);
+      },
+    );
+
+    test('la personne libérée par la sortie peut rejoindre une autre famille '
+        '(index unique « en cours » dégagé)', () async {
+      final p = await personne(nom: 'Jean');
+      final a = await service.creerFamille(nom: 'A', membres: [p]);
+      await service.marquerFamilleSortie(a.famille.id!);
+
+      // Avant le correctif : OverlapError définitif (fin_effet resté NULL).
+      final b = await service.creerFamille(nom: 'B', membres: [p]);
+      expect(b.famille.statut, StatutFamille.active);
+    });
+
+    test('famille sans adhésion ouverte → aucune clôture, motif sans résumé '
+        '(régression du chemin S01 crédits-sorties)', () async {
+      final f = await service.creerFamille(nom: 'Vide', membres: const []);
+      await service.marquerFamilleSortie(f.famille.id!);
+
+      expect(familles.membres, isEmpty);
+      final ligne = familles.journal.where((l) => l.objet == 'Famille').single;
+      expect(ligne.motif, 'Départ du dernier membre');
     });
   });
 

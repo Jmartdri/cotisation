@@ -981,8 +981,9 @@ class FamilleDetailPage extends ConsumerWidget {
   Future<void> _marquerSortie(
     BuildContext context,
     WidgetRef ref,
-    Famille famille,
-  ) => showResiliationSheet(context, ref, famille);
+    Famille famille, {
+    String? motif,
+  }) => showResiliationSheet(context, ref, famille, motifRecueilli: motif);
 
   /// S09 retirer — la feuille de retrait rend l'effet du départ (le membre
   /// compte encore ce mois-ci, plus à partir du 1ᵉʳ suivant — règle 6, celle
@@ -1001,7 +1002,7 @@ class FamilleDetailPage extends ConsumerWidget {
     final choix = await _feuilleRetrait(context, ref, l);
     if (choix == null || !context.mounted) return;
     if (choix is _SuiteRetrait) {
-      await _marquerSortie(context, ref, famille);
+      await _marquerSortie(context, ref, famille, motif: choix.libelleMotif);
       return;
     }
     try {
@@ -1081,7 +1082,7 @@ class FamilleDetailPage extends ConsumerWidget {
                       : () => Navigator.pop(
                           dialogContext,
                           derniereTete
-                              ? _SuiteRetrait.resilier
+                              ? _SuiteRetrait(libelleMotifFinAdhesion(choisi!))
                               : (choisi as Object),
                         ),
                   child: Text(
@@ -1593,8 +1594,14 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
 }
 
 /// Sentinelle de la feuille de retrait : le dernier membre ne se retire pas,
-/// il bascule vers la résiliation (rien n'est écrit avant S12).
-enum _SuiteRetrait { resilier }
+/// il bascule vers la résiliation (rien n'est écrit avant S12). I2 (revue
+/// 6.5) : elle porte le libellé FR du motif choisi — sinon le geste de
+/// l'opérateur serait jeté entre S09 et S12.
+class _SuiteRetrait {
+  const _SuiteRetrait(this.libelleMotif);
+
+  final String libelleMotif;
+}
 
 /// Têtes comptant pour le mois dont le 1ᵉʳ est [premier] (définition D2 du
 /// moteur, sur les adhésions lues).
