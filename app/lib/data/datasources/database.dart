@@ -657,6 +657,92 @@ class AppDatabase extends _$AppDatabase {
         readsFrom: {adhesionFamilles},
       ).watchSingle().map((row) => row.read<int>('n'));
 
+  /// Effectif inscrit d'une session S20 : **définition du moteur** (règle 12,
+  /// D2 — `OuvertureMoisService.effectifAu`) restreinte à la session : têtes
+  /// `adhesion_familles` couvrant le 1ᵉʳ du mois ouvert le plus récent, dans
+  /// les familles dont l'adhésion de cotisation `active` de cette session
+  /// couvre ce même 1ᵉʳ. Aucun mois ouvert → 0 (les comparaisons à NULL ne
+  /// renvoient aucune ligne).
+  Stream<int> watchEffectifInscrit(int sessionId) => customSelect(
+    '''
+    SELECT COUNT(*) AS n
+    FROM adhesion_familles af
+    JOIN adhesion_cotisations ac ON ac.famille_id = af.famille_id
+    WHERE ac.session_id = ? AND ac.statut = 'active'
+      AND ac.debut_effet <= (SELECT MAX(debut) FROM session_mois
+                             WHERE session_id = ? AND statut = 'ouvert')
+      AND (ac.fin_effet IS NULL OR ac.fin_effet > (SELECT MAX(debut) FROM session_mois
+                             WHERE session_id = ? AND statut = 'ouvert'))
+      AND af.debut_effet <= (SELECT MAX(debut) FROM session_mois
+                             WHERE session_id = ? AND statut = 'ouvert')
+      AND (af.fin_effet IS NULL OR af.fin_effet > (SELECT MAX(debut) FROM session_mois
+                             WHERE session_id = ? AND statut = 'ouvert'))
+    ''',
+    variables: [for (var i = 0; i < 5; i++) Variable<int>(sessionId)],
+    readsFrom: {adhesionFamilles, adhesionCotisations, sessionMois},
+  ).watchSingle().map((row) => row.read<int>('n'));
+
+  /// Dû mensuel S20 : effectif ci-dessus × barème en vigueur **au** mois ouvert
+  /// le plus récent (période, pas seulement `actif` : un tarif changé en cours
+  /// de session ne réécrit pas le passé, D9). Une seule requête, même forme
+  /// SQL que `du_apres` de [watchChangementsAu1erProchain] ; sans barème → 0.
+  Stream<int> watchDuMensuel(int sessionId) => customSelect(
+    '''
+    SELECT
+      (SELECT COUNT(*)
+         FROM adhesion_familles af
+         JOIN adhesion_cotisations ac ON ac.famille_id = af.famille_id
+         WHERE ac.session_id = ? AND ac.statut = 'active'
+           AND ac.debut_effet <= (SELECT MAX(debut) FROM session_mois
+                                  WHERE session_id = ? AND statut = 'ouvert')
+           AND (ac.fin_effet IS NULL OR ac.fin_effet > (SELECT MAX(debut) FROM session_mois
+                                  WHERE session_id = ? AND statut = 'ouvert'))
+           AND af.debut_effet <= (SELECT MAX(debut) FROM session_mois
+                                  WHERE session_id = ? AND statut = 'ouvert')
+           AND (af.fin_effet IS NULL OR af.fin_effet > (SELECT MAX(debut) FROM session_mois
+                                  WHERE session_id = ? AND statut = 'ouvert')))
+      * COALESCE((SELECT montant FROM baremes
+                  WHERE session_id = ?
+                    AND date_debut <= (SELECT MAX(debut) FROM session_mois
+                                       WHERE session_id = ? AND statut = 'ouvert')
+                    AND (date_fin IS NULL OR date_fin >= (SELECT MAX(debut) FROM session_mois
+                                       WHERE session_id = ? AND statut = 'ouvert'))
+                  ORDER BY date_debut DESC LIMIT 1), 0) AS du
+    ''',
+    variables: [for (var i = 0; i < 8; i++) Variable<int>(sessionId)],
+    readsFrom: {adhesionFamilles, adhesionCotisations, sessionMois, baremes},
+  ).watchSingle().map((row) => row.read<int>('du'));
+
+  /// Carte brouillon S20 : familles reconduites (adhésions `planifiee` du
+  /// brouillon) sur familles actives de la session précédente — même
+  /// population que `watchFamillesActives` du service de reconduction
+  /// (adhésion active ET famille non sortie).
+  Stream<({int reconduites, int total})> watchReconduitesBrouillon(
+    int sessionIdBrouillon,
+    int sessionPrecedenteId,
+  ) =>
+      customSelect(
+        '''
+    SELECT
+      (SELECT COUNT(*) FROM adhesion_cotisations
+        WHERE session_id = ? AND statut = 'planifiee') AS reconduites,
+      (SELECT COUNT(*) FROM adhesion_cotisations ac
+        JOIN familles f ON f.id = ac.famille_id
+        WHERE ac.session_id = ? AND ac.statut = 'active'
+          AND f.statut = 'active') AS total
+    ''',
+        variables: [
+          Variable<int>(sessionIdBrouillon),
+          Variable<int>(sessionPrecedenteId),
+        ],
+        readsFrom: {adhesionCotisations, familles},
+      ).watchSingle().map(
+        (row) => (
+          reconduites: row.read<int>('reconduites'),
+          total: row.read<int>('total'),
+        ),
+      );
+
   /// Obligations d'une famille, ordre FIFO global (mois croissant, inter-sessions).
   Stream<List<ObligationDetail>> watchObligationsByFamille(int familleId) =>
       customSelect(

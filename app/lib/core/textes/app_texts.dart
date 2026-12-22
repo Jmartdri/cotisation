@@ -509,6 +509,44 @@ abstract final class AppTexts {
   static const String dernierRattrapage = 'Dernier rattrapage d’ouverture';
   static const String aucunRattrapage = 'Aucun mois ouvert pour le moment';
   static String rattrapageDu(String date) => 'Mois ouverts le $date';
+
+  // --- S20 — Sessions et tarif (6.4) ------------------------------------------
+
+  static const String tarifParTete = 'Tarif par tête';
+  static String tarifDepuis(String montant, String mois) =>
+      '$montant depuis $mois';
+  static const String changerTarif = 'Changer le tarif';
+
+  /// Placeholder de la feuille S22 jusqu'à la tâche 5 (le bouton est posé,
+  /// le contenu arrive avec `ouvrirFeuilleTarif`).
+  static const String aVenirFeuilleTarif =
+      'La feuille « Changer le tarif » arrive dans la prochaine version.';
+  static const String tarifEnCours = 'en cours';
+  static String tarifHistoriqueLigne(
+    String montant,
+    String debut,
+    String? fin,
+  ) => '$montant · $debut → ${fin ?? tarifEnCours}';
+
+  static String famillesInscrites(int n) => '$n familles inscrites';
+  static String duMensuel(String montant) => 'Dû mensuel $montant';
+
+  // Légende de la frise de mois (jamais la seule couleur pour distinguer).
+  static const String friseOuvert = 'Ouvert';
+  static const String friseAVenir = 'À venir';
+
+  static String reconduitesResume(String libelle, int reconduites, int total) =>
+      '$libelle · $reconduites / $total familles reconduites';
+  static const String continuer = 'Continuer';
+
+  static const String sessionsCloturees = 'Sessions clôturées';
+  static const String detailSession = 'Détail de la session';
+
+  // Récap de clôture (A22 : acte manuel, les valeurs viennent des lectures).
+  static const String cloturerSessionTitre = 'Clôturer la session ?';
+  static String clotureRecapMois(int n) => '$n mois ouverts';
+  static String clotureRecapArriere(String total) => 'Arriéré total : $total';
+  static String clotureRecapCredits(String total) => 'Crédits total : $total';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

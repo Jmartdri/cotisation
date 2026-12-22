@@ -14,6 +14,32 @@ final echeancierProvider = StreamProvider.family<List<SessionMois>, int>(
       ref.watch(sessionRepositoryProvider).watchMoisDe(sessionId),
 );
 
+/// Carte S20 « Session active » : effectif inscrit (définition du moteur —
+/// têtes couvertes au mois ouvert le plus récent, adhésion active de la
+/// session ; voir `AppDatabase.watchEffectifInscrit`).
+final effectifInscritProvider = StreamProvider.family<int, int>(
+  (ref, sessionId) =>
+      ref.watch(databaseProvider).watchEffectifInscrit(sessionId),
+);
+
+/// Carte S20 : dû mensuel = effectif × barème en vigueur au mois ouvert le
+/// plus récent (une seule requête SQL, COALESCE 0 sans barème).
+final duMensuelProvider = StreamProvider.family<int, int>(
+  (ref, sessionId) => ref.watch(databaseProvider).watchDuMensuel(sessionId),
+);
+
+/// Carte S20 « Brouillon » : familles reconduites (planifiées du brouillon)
+/// sur familles actives de la session précédente.
+final reconduitesBrouillonProvider =
+    StreamProvider.family<
+      ({int reconduites, int total}),
+      ({int brouillonId, int precedenteId})
+    >(
+      (ref, c) => ref
+          .watch(databaseProvider)
+          .watchReconduitesBrouillon(c.brouillonId, c.precedenteId),
+    );
+
 /// Historique **utilisé** des barèmes d'une session, réactif : uniquement les
 /// enregistrements actifs ou ayant facturé au moins un mois (le menu Barème
 /// n'affiche pas les versions abandonnées sans effet).
