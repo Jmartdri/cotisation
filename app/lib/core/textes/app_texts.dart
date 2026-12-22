@@ -811,6 +811,13 @@ abstract final class AppTexts {
       'conséquences sont figées.';
   static const String enregistrerResiliation = 'Enregistrer la résiliation';
 
+  /// I1 (revue 6.5) : le rôle de la date S12 est expliqué sous le champ — la
+  /// clôture est immédiate, la date ne recule rien, elle estime les
+  /// conséquences (dernier mois dû, arriérés, crédit).
+  static const String resiliationDateExplication =
+      'La clôture prend effet dès aujourd’hui ; cette date estime seulement '
+      'les conséquences ci-dessous.';
+
   /// Motifs de résiliation S12 (chips — informationnels, la sortie du moteur
   /// reste tracée sous son motif §4.6).
   static const String motifResiliationDepart = 'Départ';

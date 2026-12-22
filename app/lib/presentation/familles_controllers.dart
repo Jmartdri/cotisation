@@ -175,6 +175,17 @@ final changementsFamilleProvider =
           .watchChangementsFamilleAu1er(familleId, session.id!, premier);
     });
 
+/// I3 (revue 6.5) — tarif **appliqué à [date]** dans la session courante :
+/// le barème versionné qui couvre la date, pas le tarif du jour. Les aperçus
+/// S09/S10 calculent avec lui — un barème programmé au 1ᵉʳ prochain est déjà
+/// la vérité du mois où le membre compte. `null` = aucun barème ne couvre la
+/// date ou pas de session (l'écran n'invente jamais un 0).
+final tarifAuProvider = FutureProvider.family<int?, DateTime>((ref, date) {
+  final sessionId = ref.watch(sessionCouranteProvider)?.id;
+  if (sessionId == null) return Future.value();
+  return ref.watch(databaseProvider).tarifAppliqueAu(sessionId, date);
+});
+
 /// Date de sortie lue (départ de la dernière tête, §4.6) ; null si la famille
 /// est active ou si aucune adhésion datée n'existe.
 final dateSortieFamilleProvider = StreamProvider.family<DateTime?, int>(

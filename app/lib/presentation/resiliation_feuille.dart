@@ -207,6 +207,12 @@ class _FeuilleResiliationState extends ConsumerState<_FeuilleResiliation> {
                     ),
                   ],
                 ),
+                const SizedBox(height: AppSpacing.xs),
+                const Text(
+                  AppTexts.resiliationDateExplication,
+                  key: Key('explication-date-resiliation'),
+                  style: TextStyle(fontSize: 12),
+                ),
                 const SizedBox(height: AppSpacing.s),
                 Wrap(
                   spacing: AppSpacing.xs,

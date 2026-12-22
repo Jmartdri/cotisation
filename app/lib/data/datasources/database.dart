@@ -973,6 +973,26 @@ class AppDatabase extends _$AppDatabase {
     readsFrom: {adhesionFamilles, baremes},
   ).watchSingle().map(ChangementsFamille.fromRow);
 
+  /// I3 (revue 6.5) — tarif **appliqué à [date]** dans [sessionId] : le barème
+  /// en vigueur à cette date, choisi parmi les versions (D9 : `date_debut`
+  /// ≤ date ≤ `date_fin`, dernière version en `date_debut` — même autorité
+  /// SQL que `watchChangementsFamilleAu1er`, barème futur déjà enregistré
+  /// retenu). `null` = aucun barème ne couvre la date (l'écran n'invente
+  /// jamais un 0). Alimente les aperçus S09/S10 au tarif du **mois d'effet**,
+  /// pas au tarif du jour.
+  Future<int?> tarifAppliqueAu(int sessionId, DateTime date) => customSelect(
+    '''SELECT montant FROM baremes
+       WHERE session_id = ? AND date_debut <= ?
+         AND (date_fin IS NULL OR date_fin >= ?)
+       ORDER BY date_debut DESC LIMIT 1''',
+    variables: [
+      Variable<int>(sessionId),
+      Variable<DateTime>(date),
+      Variable<DateTime>(date),
+    ],
+    readsFrom: {baremes},
+  ).get().then((rows) => rows.isEmpty ? null : rows.first.read<int>('montant'));
+
   /// Date de sortie lue d'une famille = effet du départ de sa dernière tête
   /// (§4.6 : la famille sort quand le dernier membre part) ; null si aucune
   /// adhésion datée (famille semée sortie de main en main).

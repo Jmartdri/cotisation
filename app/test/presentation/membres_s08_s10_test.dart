@@ -583,6 +583,74 @@ void main() {
     },
   );
 
+  // --- 4 ter. I3 (revue 6.5) : aperçu membres au tarif du mois d'effet --------
+
+  testWidgets(
+    'S09 : barème 20 000 programmé au 1ᵉʳ mai, effet au 1ᵉʳ avril — l\'aperçu '
+    'de l\'ajout calcule au tarif du MOIS D\'EFFET (16 000), pas au « courant »',
+    (tester) async {
+      final s = await socle();
+      // « Passage de témoin » version S22 : le 16 000 est borné au 30 avril
+      // et désactivé, le 20 000 actif démarre au 1ᵉʳ mai — POSTÉRIEUR au mois
+      // d'effet (1ᵉʳ avril), que couvre encore le 16 000. Le « tarif courant »
+      // de l'écran (version active) est donc 20 000 : l'aperçu ne doit pas
+      // s'en contenter.
+      await (db.update(db.baremes)..where((b) => b.id.equals(s.bar))).write(
+        BaremesCompanion(
+          dateFin: Value(DateTime(2026, 4, 30)),
+          actif: const Value(false),
+        ),
+      );
+      await db
+          .into(db.baremes)
+          .insert(
+            BaremesCompanion.insert(
+              sessionId: s.s,
+              montant: 20000,
+              dateDebut: DateTime(2026, 5, 1),
+            ),
+          );
+
+      final f = await famille('Rakoto');
+      await cotiser(f, s.s);
+      await adherer(await personne('Rana'), f);
+      await ouvrirFiche(tester, f);
+      await tester.tap(find.byKey(const Key('bouton-ajouter-membre')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('champ-ajouter-membre')),
+        'Vojo',
+      );
+      await tester.pumpAndSettle();
+      await tapKey(tester, const Key('creer-personne-a-la-volee'));
+
+      final apercu = find.byKey(const Key('impact-preview'));
+      expect(apercu, findsOneWidget);
+      // 1 → 2 têtes × 16 000 (barème qui couvre le 1ᵉʳ avril), jamais × 20 000.
+      expect(
+        find.descendant(
+          of: apercu,
+          matching: find.text(
+            AppTexts.impactAjoutMembre(
+              AppTexts.effetLe(DateTime(2026, 4, 1)),
+              sansUnite(AppFormats.montant(16000)),
+              sansUnite(AppFormats.montant(32000)),
+            ),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: apercu, matching: find.textContaining('20 000')),
+        findsNothing,
+        reason:
+            'le tarif programmé après l\'effet ne doit pas teinter l\'aperçu',
+      );
+      expect(tester.takeException(), isNull);
+      await coquePropre(tester, container, db);
+    },
+  );
+
   // --- 5. Retirer la dernière tête → feuille résiliation --------------------------
 
   testWidgets('S09 : retirer la dernière tête — le bouton « Continuer vers la '

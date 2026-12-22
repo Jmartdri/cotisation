@@ -536,6 +536,16 @@ void main() {
         findsOneWidget,
       );
 
+      // I1 (revue 6.5) : sous le champ date, le rôle de la date est expliqué —
+      // la clôture est immédiate, la date n'estime que les conséquences.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('feuille-resiliation')),
+          matching: find.text(AppTexts.resiliationDateExplication),
+        ),
+        findsOneWidget,
+      );
+
       // La carte 1 change quand la date change (rétrodatée au 15/10 →
       // octobre, le mois ouvert contenant la date).
       await changerDateS12(tester, pas: 1, jour: '15');
@@ -694,6 +704,14 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('cartes-consequences')), findsOneWidget);
+      // Mode figé : pas de champ date, donc pas d'explication de la date (I1).
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('feuille-resiliation')),
+          matching: find.text(AppTexts.resiliationDateExplication),
+        ),
+        findsNothing,
+      );
       expect(find.textContaining('Famille déjà sortie'), findsNothing);
       expect(
         find.byType(SnackBar),

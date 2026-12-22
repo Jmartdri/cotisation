@@ -922,10 +922,10 @@ class FamilleDetailPage extends ConsumerWidget {
 
   /// Effet d'un retrait (règle 6, celle de `retirerMembre`) : le membre
   /// compte encore ce mois-ci ; du mensuel avant/après = têtes lues × tarif
-  /// courant. Dernier membre → la famille sera résiliée (§4.6).
+  /// du mois d'effet (I3). Dernier membre → la famille sera résiliée (§4.6).
   List<String> _lignesRetrait(WidgetRef ref, MembreAvecNom l) {
-    final tarif = ref.watch(baremeCourantProvider)?.montant.value ?? 0;
     final maintenant = ref.watch(horlogeProvider)();
+    final tarif = _tarifAu(ref, moisSuivant(maintenant)) ?? 0;
     final premier = premierDuMois(maintenant);
     final membres = ref.watch(membresAvecNomProvider(l.adhesion.familleId));
     final compte = membres.value == null
@@ -1179,7 +1179,7 @@ class FamilleDetailPage extends ConsumerWidget {
   }) async {
     final messenger = ScaffoldMessenger.of(context);
     final effet = _effetMembre(ref);
-    final tarif = ref.read(baremeCourantProvider)?.montant.value ?? 0;
+    final tarif = await _tarifAuLu(ref, effet) ?? 0;
     final premier = premierDuMois(ref.read(horlogeProvider)());
     // Les têtes sont LUES : la famille concernée (destination, ou famille
     // actuelle du candidat côté S09) n'a peut-être aucun auditeur — on
@@ -1370,8 +1370,9 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
   @override
   Widget build(BuildContext context) {
     final terme = _recherche.text.trim();
-    final tarif = ref.watch(baremeCourantProvider)?.montant.value;
     final effet = _moisEffet(ref);
+    // I3 : l'aperçu calcule au tarif du mois d'effet, pas au tarif du jour.
+    final tarif = effet == null ? null : _tarifAu(ref, effet);
     final membres = ref.watch(membresAvecNomProvider(widget.familleId));
     final compte = membres.value == null
         ? null
@@ -1622,6 +1623,20 @@ int _tetesPresentes(List<MembreAvecNom> lignes, DateTime premier) =>
 /// « 16 000 » sans le suffixe Ar (une ligne d'aperçu ne porte l'unité
 /// qu'une fois).
 String _sansUnite(String montant) => montant.replaceFirst(' Ar', '');
+
+/// I3 (revue 6.5) — tarif des aperçus S09/S10 : le tarif **du mois d'effet**
+/// (barème versionné couvrant la date, `tarifAuProvider`), le tarif courant
+/// ne servant que de repli quand aucune version ne couvre la date. Un barème
+/// programmé au 1ᵉʳ prochain est déjà la vérité du mois où le membre compte.
+int? _tarifAu(WidgetRef ref, DateTime effet) =>
+    ref.watch(tarifAuProvider(effet)).value ??
+    ref.watch(baremeCourantProvider)?.montant.value;
+
+/// Variante lue (après `await`) de [_tarifAu], pour les feuilles construites
+/// avant affichage.
+Future<int?> _tarifAuLu(WidgetRef ref, DateTime effet) async =>
+    (await ref.read(tarifAuProvider(effet).future)) ??
+    ref.read(baremeCourantProvider)?.montant.value;
 
 /// Tirets horizontaux (marbre S05) : le mois à venir se reconnaît à sa forme,
 /// pas seulement à son texte.
