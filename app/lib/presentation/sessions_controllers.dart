@@ -5,6 +5,7 @@ import '../domain/models/bareme.dart';
 import '../domain/models/session.dart';
 import '../domain/models/session_mois.dart';
 import '../domain/values/montant.dart';
+import '../domain/values/statuts.dart';
 import 'active_session_provider.dart';
 import 'auth_controller.dart' show auteurIdCourant;
 
@@ -39,6 +40,18 @@ final reconduitesBrouillonProvider =
           .watch(databaseProvider)
           .watchReconduitesBrouillon(c.brouillonId, c.precedenteId),
     );
+
+/// Feuille S22 : mois cibles d'un changement de tarif, **strictement** les
+/// mois `aVenir` de l'échéancier — un mois ouvert n'est jamais proposé (règle
+/// 6.4 : le tarif nouveau ne remonte pas dans les mois déjà ouverts).
+final moisCibleTarifProvider = Provider.family<List<SessionMois>, int>((
+  ref,
+  sessionId,
+) {
+  final mois = ref.watch(echeancierProvider(sessionId)).value ?? const [];
+  return mois.where((m) => m.statut == StatutSessionMois.aVenir).toList()
+    ..sort((a, b) => a.sequence.compareTo(b.sequence));
+});
 
 /// Historique **utilisé** des barèmes d'une session, réactif : uniquement les
 /// enregistrements actifs ou ayant facturé au moins un mois (le menu Barème

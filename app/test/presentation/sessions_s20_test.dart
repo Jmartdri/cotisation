@@ -338,12 +338,13 @@ void main() {
       );
       expect(v2, greaterThan(v1));
 
-      // S22 n'existe pas encore (T5) : le bouton mène au placeholder convenu.
+      // Le bouton ouvre la feuille S22 (T5) : sa structure est testée dans
+      // tarif_s22_test, on vérifie ici seulement le branchement.
       await tester.tap(
         find.descendant(of: carte, matching: find.text(AppTexts.changerTarif)),
       );
       await tester.pumpAndSettle();
-      expect(find.text(AppTexts.aVenirFeuilleTarif), findsOneWidget);
+      expect(find.byKey(const Key('feuille-tarif')), findsOneWidget);
       await coquePropre(tester, container, db);
     },
   );

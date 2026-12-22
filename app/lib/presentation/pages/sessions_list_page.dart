@@ -15,6 +15,7 @@ import '../active_session_provider.dart';
 import '../auth_controller.dart' show auteurIdCourant;
 import '../familles_controllers.dart' show soldesFamillesProvider;
 import '../sessions_controllers.dart';
+import '../tarif_feuille.dart';
 import '../ui_mapper.dart';
 import '../versement_controllers.dart' show retardsFamillesProvider;
 import 'reconduction_page.dart' show sessionPrecedente;
@@ -383,8 +384,8 @@ class _RecapCloture extends ConsumerWidget {
   }
 }
 
-/// Carte « Tarif par tête » : montant en vigueur, bouton S22 (placeholder
-/// jusqu'à la tâche 5) et historique dépliable.
+/// Carte « Tarif par tête » : montant en vigueur, bouton vers la feuille S22
+/// (`ouvrirFeuilleTarif`) et historique dépliable.
 class _CarteTarif extends ConsumerWidget {
   const _CarteTarif({required this.sessionId});
 
@@ -419,7 +420,7 @@ class _CarteTarif extends ConsumerWidget {
             OutlinedButton.icon(
               icon: const Icon(Icons.payments_outlined),
               label: const Text(AppTexts.changerTarif),
-              onPressed: () => _placeholderFeuilleTarif(context),
+              onPressed: () => ouvrirFeuilleTarif(context, ref, sessionId),
             ),
             ref
                 .watch(historiqueBaremeProvider(sessionId))
@@ -449,19 +450,6 @@ class _CarteTarif extends ConsumerWidget {
       ),
     );
   }
-
-  /// Placeholder visible tant que S22 n'existe pas : la tâche 5 remplacera
-  /// cette feuille par `ouvrirFeuilleTarif` (MoneyKeypad + mois à venir).
-  void _placeholderFeuilleTarif(BuildContext context) =>
-      showModalBottomSheet<void>(
-        context: context,
-        builder: (context) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.l),
-            child: Text(AppTexts.aVenirFeuilleTarif),
-          ),
-        ),
-      );
 }
 
 /// Carte « Brouillon » : compteur de reconduction et accès à l'assistant S23.

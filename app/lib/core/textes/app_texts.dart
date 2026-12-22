@@ -516,11 +516,6 @@ abstract final class AppTexts {
   static String tarifDepuis(String montant, String mois) =>
       '$montant depuis $mois';
   static const String changerTarif = 'Changer le tarif';
-
-  /// Placeholder de la feuille S22 jusqu'à la tâche 5 (le bouton est posé,
-  /// le contenu arrive avec `ouvrirFeuilleTarif`).
-  static const String aVenirFeuilleTarif =
-      'La feuille « Changer le tarif » arrive dans la prochaine version.';
   static const String tarifEnCours = 'en cours';
   static String tarifHistoriqueLigne(
     String montant,
@@ -547,6 +542,37 @@ abstract final class AppTexts {
   static String clotureRecapMois(int n) => '$n mois ouverts';
   static String clotureRecapArriere(String total) => 'Arriéré total : $total';
   static String clotureRecapCredits(String total) => 'Crédits total : $total';
+
+  // --- S22 — Changer le tarif (6.4) ------------------------------------------
+
+  static const String apercuEffets = 'Aperçu des effets';
+  static const String nouveauTarif = 'Nouveau tarif par tête';
+  static const String moisCibleTitre = 'À partir de :';
+  static const String moisCibleAucun =
+      'Aucun mois à venir : tous les mois de la session sont déjà ouverts.';
+
+  /// Mention fixe de la règle : un changement de tarif ne touche jamais un
+  /// mois ouvert (la liste cible elle-même ne propose que des mois à venir).
+  static const String moisOuvertsNonModifies =
+      'Les mois déjà ouverts ne sont pas modifiés.';
+
+  /// Ligne d'aperçu : « Tarif 16 000 → 20 000 Ar à partir de décembre 2026 :
+  /// +4 000 Ar × 5 membres = +20 000 Ar par mois ». Arithmétique pure
+  /// d'affichage — aucune dette n'est touchée avant l'application.
+  static String impactTarif(
+    String ancien,
+    String nouveau,
+    String mois,
+    String ecart,
+    int effectif,
+    String impact,
+  ) =>
+      'Tarif $ancien → $nouveau Ar à partir de $mois : '
+      '$ecart × $effectif membres = $impact par mois';
+
+  static String tarifAppliquer(String mois) => 'Appliquer à partir de $mois';
+  static String tarifApplique(String mois) =>
+      'Tarif appliqué à partir de $mois';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).
