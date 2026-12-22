@@ -163,6 +163,24 @@ class FakeFamilleRepository implements FamilleRepository {
     annuaire[i] = personne;
   }
 
+  /// Les appels du service au port sont comptés : le no-op doit prouver
+  /// qu'il n'écrit rien (6.4, S24).
+  int majCoordonneesAppels = 0;
+
+  @override
+  Future<void> majCoordonnees(int personneId, String? coordonnees) async {
+    majCoordonneesAppels++;
+    final i = annuaire.indexWhere((p) => p.id == personneId);
+    final p = annuaire[i];
+    // Construction directe : `null` doit effacer, ce que copyWith ne fait pas.
+    annuaire[i] = Personne(
+      id: p.id,
+      nom: p.nom,
+      prenom: p.prenom,
+      coordonnees: coordonnees,
+    );
+  }
+
   @override
   Future<List<Personne>> rechercherPersonnes(String terme) async {
     final t = terme.trim().toLowerCase();
@@ -302,6 +320,17 @@ class FakeFamilleRepository implements FamilleRepository {
       membres.values
           .where((a) => a.personneId == personneId && a.estEnCours)
           .firstOrNull;
+
+  @override
+  Future<List<AdhesionFamille>> adhesionsSuccessivesDePersonne(
+    int personneId,
+  ) async {
+    final liste = membres.values
+        .where((a) => a.personneId == personneId)
+        .toList();
+    liste.sort((x, y) => x.periode.debutEffet.compareTo(y.periode.debutEffet));
+    return liste;
+  }
 
   @override
   Future<T> transaction<T>(Future<T> Function() action) async {

@@ -163,6 +163,9 @@ class FamilleService {
       id: courante.id,
       nom: nom,
       prenom: prenom == null || prenom.isEmpty ? null : prenom,
+      // majPersonne écrit la ligne complète : les coordonnées survivent au
+      // renommage (v5, S24).
+      coordonnees: courante.coordonnees,
     );
     final changements = <(String, String?, String?)>[
       if (nom != courante.nom) ('nom', courante.nom, nom),
@@ -187,6 +190,44 @@ class FamilleService {
       );
     }
     return maj;
+  }
+
+  /// Coordonnées tracées d'une personne (S24, règle 31) : une ligne
+  /// « coordonnées : avant → après », auteur = session courante. `null` (ou
+  /// vide) = effacement ; valeur inchangée → no-op silencieux, ni écriture ni
+  /// ligne de journal.
+  Future<Personne> modifierCoordonnees(
+    int personneId,
+    String? coordonnees, {
+    required int auteur,
+    required DateTime date,
+    String? motif,
+  }) async {
+    final courante = await _personneOuErreur(personneId);
+    final propre = coordonnees?.trim();
+    final valeur = propre == null || propre.isEmpty ? null : propre;
+    if (valeur == courante.coordonnees) return courante;
+
+    await _familles.majCoordonnees(personneId, valeur);
+    await _journaliser(
+      JournalAudit.tracer(
+        objet: 'Personne',
+        objetId: personneId,
+        operation: OperationAudit.modification,
+        auteur: auteur,
+        date: dateOnly(date),
+        champ: 'coordonnees',
+        valeurAvant: courante.coordonnees,
+        valeurApres: valeur,
+        motif: motif,
+      ),
+    );
+    return Personne(
+      id: courante.id,
+      nom: courante.nom,
+      prenom: courante.prenom,
+      coordonnees: valeur,
+    );
   }
 
   /// §4.6 : départ du dernier membre → statut sortie, jamais une suppression.

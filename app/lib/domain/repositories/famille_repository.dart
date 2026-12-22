@@ -22,6 +22,10 @@ abstract interface class FamilleRepository {
   Future<Personne?> personneParId(int id);
   Future<List<Personne>> rechercherPersonnes(String terme);
 
+  /// Saisie directe des coordonnées (S24) : écriture brute, non tracée ici —
+  /// c'est le service qui journalise (règle 31).
+  Future<void> majCoordonnees(int personneId, String? coordonnees);
+
   Future<int> insererAdhesionCotisation(AdhesionCotisation adhesion);
   Future<void> majAdhesionCotisation(AdhesionCotisation adhesion);
   Future<AdhesionCotisation?> adhesionActive(int familleId);
@@ -65,6 +69,11 @@ abstract interface class FamilleRepository {
   /// Le membre [personneId] a-t-il déjà une adhésion famille en cours ?
   /// (règle 10 : une seule famille à la fois)
   Future<AdhesionFamille?> adhesionFamilleEnCours(int personneId);
+
+  /// Fiche S24 : toutes les adhésions famille de la personne, toutes périodes
+  /// confondues (closes incluses, avec `motifFin`), triées par `debutEffet`
+  /// croissant — la succession des familles telles qu'elle a été vécue.
+  Future<List<AdhesionFamille>> adhesionsSuccessivesDePersonne(int personneId);
 
   /// Exécute [action] dans une transaction : tout ou rien.
   Future<T> transaction<T>(Future<T> Function() action);

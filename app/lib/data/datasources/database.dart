@@ -59,6 +59,10 @@ class SessionMois extends Table with _AutoInc {
 class Personnes extends Table with _AutoInc {
   TextColumn get nom => text()();
   TextColumn get prenom => text().nullable()();
+
+  /// 6.4 (S24) : coordonnées libres (téléphone, adresse…) ; `NULL` = non
+  /// renseignées — les lignes d'avant la v5 le sont toutes.
+  TextColumn get coordonnees => text().nullable()();
 }
 
 @DataClassName('FamilleRow')
@@ -250,7 +254,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -335,6 +339,14 @@ class AppDatabase extends _$AppDatabase {
         );
         // Les gardes D28/D19 de ces deux tables sont mortes avec elles.
         await _recreeGardesEcrituresCaisse();
+      }
+      if (from < 5) {
+        // v5 (6.4, S24) : coordonnées des personnes. SQLite sait ajouter une
+        // colonne nullable sans recopier la table — les lignes existantes la
+        // reçoivent à NULL, aucune vue/index/trigger ne nomme `personnes`.
+        await customStatement(
+          'ALTER TABLE personnes ADD COLUMN coordonnees TEXT',
+        );
       }
     },
   );

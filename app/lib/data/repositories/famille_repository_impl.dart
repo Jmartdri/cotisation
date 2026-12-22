@@ -34,6 +34,7 @@ class FamilleRepositoryImpl implements FamilleRepository {
         PersonnesCompanion.insert(
           nom: personne.nom,
           prenom: Value(personne.prenom),
+          coordonnees: Value(personne.coordonnees),
         ),
       );
 
@@ -53,7 +54,14 @@ class FamilleRepositoryImpl implements FamilleRepository {
         PersonnesCompanion(
           nom: Value(personne.nom),
           prenom: Value(personne.prenom),
+          coordonnees: Value(personne.coordonnees),
         ),
+      );
+
+  @override
+  Future<void> majCoordonnees(int personneId, String? coordonnees) =>
+      (_db.update(_db.personnes)..where((t) => t.id.equals(personneId))).write(
+        PersonnesCompanion(coordonnees: Value(coordonnees)),
       );
 
   @override
@@ -99,8 +107,12 @@ class FamilleRepositoryImpl implements FamilleRepository {
     return row == null ? null : _famille(row);
   }
 
-  Personne _personne(PersonneRow r) =>
-      Personne(id: r.id, nom: r.nom, prenom: r.prenom);
+  Personne _personne(PersonneRow r) => Personne(
+    id: r.id,
+    nom: r.nom,
+    prenom: r.prenom,
+    coordonnees: r.coordonnees,
+  );
 
   Famille _famille(FamilleRow r) => Famille(
     id: r.id,
@@ -226,7 +238,8 @@ class FamilleRepositoryImpl implements FamilleRepository {
   ) => _db
       .customSelect(
         '''
-        SELECT af.*, p.nom AS personne_nom, p.prenom AS personne_prenom
+        SELECT af.*, p.nom AS personne_nom, p.prenom AS personne_prenom,
+               p.coordonnees AS personne_coordonnees
         FROM adhesion_familles af
         JOIN personnes p ON p.id = af.personne_id
         WHERE af.famille_id = ?
@@ -262,6 +275,7 @@ class FamilleRepositoryImpl implements FamilleRepository {
     id: r.read<int>('personne_id'),
     nom: r.read<String>('personne_nom'),
     prenom: r.read<String?>('personne_prenom'),
+    coordonnees: r.read<String?>('personne_coordonnees'),
   );
 
   @override
@@ -274,6 +288,18 @@ class FamilleRepositoryImpl implements FamilleRepository {
               ..limit(1))
             .getSingleOrNull();
     return row == null ? null : _membred(row);
+  }
+
+  @override
+  Future<List<AdhesionFamille>> adhesionsSuccessivesDePersonne(
+    int personneId,
+  ) async {
+    // Toutes périodes confondues (règle 30 : rien ne s'efface), l'ordre de
+    // lecture est celui de la vie vécue : l'effet, pas la saisie.
+    final q = _db.select(_db.adhesionFamilles)
+      ..where((t) => t.personneId.equals(personneId))
+      ..orderBy([(t) => OrderingTerm.asc(t.debutEffet)]);
+    return (await q.get()).map(_membred).toList(growable: false);
   }
 
   AdhesionFamillesCompanion _afamille(AdhesionFamille a) =>
