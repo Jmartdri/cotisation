@@ -46,5 +46,38 @@ void main() {
       );
       expect(s.entree.toARGB32(), isNot(0));
     });
+
+    test('textTheme : chiffres tabulaires par défaut, light et dark (6.4)', () {
+      // Verrou : tout texte hérité du thème aligne ses colonnes de chiffres —
+      // les écrans n'ont pas à reposer fontFeatures par copyWith.
+      final tabulaire = const FontFeature.tabularFigures();
+      for (final brightness in Brightness.values) {
+        final t = AppTheme.de(brightness).textTheme;
+        final styles = [
+          t.displayLarge,
+          t.displayMedium,
+          t.displaySmall,
+          t.headlineLarge,
+          t.headlineMedium,
+          t.headlineSmall,
+          t.titleLarge,
+          t.titleMedium,
+          t.titleSmall,
+          t.bodyLarge,
+          t.bodyMedium,
+          t.bodySmall,
+          t.labelLarge,
+          t.labelMedium,
+          t.labelSmall,
+        ];
+        for (final s in styles) {
+          expect(
+            s?.fontFeatures,
+            contains(tabulaire),
+            reason: '$brightness — style ${s?.fontSize} sans tnum',
+          );
+        }
+      }
+    });
   });
 }
