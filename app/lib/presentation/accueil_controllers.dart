@@ -37,6 +37,13 @@ final retardsTopProvider = StreamProvider<List<RetardAvecNom>>(
   (ref) => ref.watch(databaseProvider).watchRetardsAvecNom(),
 );
 
+/// Garde du verdict « toutes les familles sont à jour » (suivi 6.1, 6.5) :
+/// le mois ouvert doit avoir au moins une famille inscrite à juger.
+final famillesInscritesProvider = StreamProvider.family<int, int>(
+  (ref, sessionId) =>
+      ref.watch(databaseProvider).watchFamillesInscrites(sessionId),
+);
+
 /// Horodatage brut de la dernière exportation (ms epoch, `null` = jamais).
 final derniereExportProvider = FutureProvider<int?>(
   (ref) => ref.watch(savegardeProvider).derniereExport(),

@@ -225,6 +225,12 @@ class _EnRetard extends ConsumerWidget {
             if (!totaux.hasValue || totaux.value == null) {
               return const SizedBox.shrink();
             }
+            // Suivi 6.1 (6.5) : zéro retard ne prouve rien sans population —
+            // le verdict ne se dit que si le mois ouvert a ≥ 1 famille inscrite.
+            if ((ref.watch(famillesInscritesProvider(sessionId)).value ?? 0) ==
+                0) {
+              return const SizedBox.shrink();
+            }
             return const SectionCard(
               key: Key('bloc-en-retard'),
               titre: AppTexts.enRetard,

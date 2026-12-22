@@ -479,10 +479,24 @@ abstract final class AppTexts {
   static const String faire = 'Faire';
   static const String continuerReconduction = 'Continuer la reconduction';
 
-  /// Bandeau d'échappatoire du filtre `?etat=` (S04) : le filtre survit au
-  /// détour par les onglets, il doit rester visible et réglable.
-  static const String filtreActifRetard = 'Filtré : En retard';
-  static const String filtreActifCredit = 'Filtré : Avec crédit';
+  /// Libellés des chips de filtre S02 (6.5) : elles absorbent la puce-filtre
+  /// 6.1 — `?etat=` pré-sélectionne la chip, plus de bandeau séparé.
+  static const String filtreToutes = 'Toutes';
+  static const String filtreAvecCredit = 'Avec crédit';
+  static const String filtreSorties = 'Sorties';
+
+  // --- S02 — Liste des familles conforme (6.5) --------------------------------
+
+  /// Compteur de l'AppBar : population de la session, pas la liste filtrée.
+  static String compteurFamilles(int n) => '$n familles';
+  static String membresEtTarif(int n, String tarif) =>
+      '$n ${n == 1 ? 'membre' : 'membres'} · $tarif/mois';
+  static String reconduitePour(String libelle) => 'Reconduite pour $libelle';
+  static const String triTooltip = 'Trier';
+  static const String triNom = 'Nom (A → Z)';
+  static const String triResteDuDecroissant = 'Reste dû décroissant';
+  static const String aucuneFamilleVide = 'Aucune famille. Créer la première';
+  static const String aucuneFamilleRecherche = 'Aucune famille ne correspond.';
 
   // --- S27 — Verrouillage (6.3) ----------------------------------------------
 

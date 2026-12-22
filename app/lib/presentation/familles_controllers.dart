@@ -5,7 +5,9 @@ import '../data/datasources/database.dart' show TransactionEntry;
 import '../domain/models/adhesion_famille.dart';
 import '../domain/models/famille.dart';
 import '../domain/models/personne.dart';
+import '../domain/models/session.dart';
 import '../domain/services/famille_service.dart';
+import '../domain/values/statuts.dart';
 import 'active_session_provider.dart';
 
 /// F2 — Familles & Membres : providers réactifs (streams Drift). Une écriture
@@ -68,3 +70,36 @@ final transactionsFamilleProvider =
       (ref, familleId) =>
           ref.watch(databaseProvider).watchTransactionsByFamille(familleId),
     );
+
+/// S02 (6.5) : membres **actuels** groupés par famille, noms affichés joints.
+/// Alimente la recherche instantanée sur les membres et le comptage des
+/// tuiles — agrégation d'une lecture plate, aucune arithmétique métier.
+final membresParFamilleProvider = StreamProvider<Map<int, List<String>>>(
+  (ref) => ref.watch(databaseProvider).watchMembresParFamille().map((lignes) {
+    final parFamille = <int, List<String>>{};
+    for (final l in lignes) {
+      (parFamille[l.familleId] ??= []).add(l.nom);
+    }
+    return parFamille;
+  }),
+);
+
+/// Session en brouillon la plus récente (reconduction en cours), s'il en
+/// existe une — source du badge « reconduite pour {libellé} » de S02.
+final brouillonRecentProvider = Provider<Session?>((ref) {
+  for (final s in ref.watch(sessionsClasseesProvider)) {
+    if (s.statut == StatutSession.brouillon && s.id != null) return s;
+  }
+  return null;
+});
+
+/// ids des familles `planifiee` du brouillon (état en base, même lecture que
+/// les coches S23) — les tuiles marquées affichent le badge de reconduite.
+final reconduitesBrouillonIdsProvider = StreamProvider<Set<int>>((ref) {
+  final brouillon = ref.watch(brouillonRecentProvider);
+  if (brouillon?.id == null) return Stream.value(const <int>{});
+  return ref
+      .watch(databaseProvider)
+      .watchReconduitesBrouillonIds(brouillon!.id!)
+      .map((ids) => ids.toSet());
+});

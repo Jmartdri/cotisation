@@ -4,21 +4,23 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/format/app_formats.dart';
 import '../../core/textes/app_texts.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_dims.dart';
-import '../../core/widgets/amount_text.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/status_chip.dart';
-import '../../data/datasources/database.dart' show RetardFamille;
 import '../../domain/models/famille.dart';
+import '../../domain/values/statuts.dart';
 import '../active_session_provider.dart';
 import '../familles_controllers.dart';
+import '../sessions_controllers.dart' show baremeCourantProvider;
 import '../ui_mapper.dart';
 import '../versement_controllers.dart' show retardsFamillesProvider;
 
-/// Liste des familles de la session courante (2.4) : recherche par nom,
-/// crédit coloré, accès fiche. Créer/annuaire = actions hautes.
-/// `filtreInitial` (cible de l'accueil, `?etat=`) restreint la liste :
-/// `retard` = familles en retard, `credit` = familles à solde positif.
+/// S02 — Liste des familles conforme (6.5) : chips de filtre à choix unique
+/// (`?etat=` arrive sur la chip présélectionnée — la puce-filtre 6.1 est
+/// absorbée), recherche instantanée sur le nom de famille **et** les membres,
+/// tuiles à trois chiffres, compteur de population dans l'AppBar, tri nom ou
+/// reste dû décroissant. Tous les chiffres viennent des lectures.
 class FamillesPage extends ConsumerStatefulWidget {
   const FamillesPage({super.key, this.filtreInitial});
 
@@ -28,17 +30,31 @@ class FamillesPage extends ConsumerStatefulWidget {
   ConsumerState<FamillesPage> createState() => _FamillesPageState();
 }
 
+/// Chips de filtre S02 : choix unique ; les trois premières excluent les
+/// sorties (« Avec crédit » les inclut — un crédit de sortie s'éteint, il
+/// doit rester trouvable).
+enum _Filtre { toutes, retard, credit, sorties }
+
+_Filtre _filtreDepuisCible(String? etat) => switch (etat) {
+  'retard' => _Filtre.retard,
+  'credit' => _Filtre.credit,
+  _ => _Filtre.toutes,
+};
+
 class _FamillesPageState extends ConsumerState<FamillesPage> {
   String _terme = '';
-  late String? _filtre = widget.filtreInitial;
+  late _Filtre _filtre = _filtreDepuisCible(widget.filtreInitial);
+  bool _triParResteDu = false;
 
   @override
   void didUpdateWidget(FamillesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     // `go` vers la branche avec une nouvelle cible réactualise le widget sans
-    // recréer l'état : la cible de l'accueil est reprise ici.
-    if (widget.filtreInitial != oldWidget.filtreInitial) {
-      setState(() => _filtre = widget.filtreInitial);
+    // recréer l'état : la chip correspondante est présélectionnée (le retour
+    // par onglet rejoue le filtre — honnête, la chip l'affiche).
+    if (widget.filtreInitial != oldWidget.filtreInitial &&
+        widget.filtreInitial != null) {
+      setState(() => _filtre = _filtreDepuisCible(widget.filtreInitial));
     }
   }
 
@@ -49,9 +65,31 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
       return const Center(child: Text(AppTexts.aucuneSession));
     }
     final familles = ref.watch(famillesSessionProvider);
-    final soldes = ref.watch(soldesFamillesProvider).value ?? const {};
-    final retards = ref.watch(retardsFamillesProvider).value ?? const [];
+    final soldes =
+        ref.watch(soldesFamillesProvider).value ?? const <int, int>{};
+    final manques = <int, int>{
+      for (final r in ref.watch(retardsFamillesProvider).value ?? const [])
+        r.familleId: r.manque.value,
+    };
+    final membres =
+        ref.watch(membresParFamilleProvider).value ??
+        const <int, List<String>>{};
+    final tarif = ref.watch(baremeCourantProvider)?.montant.value ?? 0;
+    final brouillon = ref.watch(brouillonRecentProvider);
+    final reconduites =
+        ref.watch(reconduitesBrouillonIdsProvider).value ?? const <int>{};
     return Scaffold(
+      appBar: AppBar(
+        // Compteur de POPULATION (marbre « 42 familles ») : total de la
+        // session, jamais la liste filtrée.
+        title: Text(
+          familles.hasValue
+              ? AppTexts.compteurFamilles(familles.requireValue.length)
+              : '',
+          key: const Key('compteur-familles'),
+        ),
+        actions: [_boutonTri()],
+      ),
       body: Column(
         children: [
           Padding(
@@ -80,59 +118,53 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
               ],
             ),
           ),
-          if (_filtre != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.m,
-                vertical: AppSpacing.xs,
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: ActionChip(
-                  key: const Key('puce-filtre-actif'),
-                  avatar: const Icon(Icons.close, size: 18),
-                  label: Text(_libelleFiltre),
-                  onPressed: () {
-                    setState(() => _filtre = null);
-                    // Purger la query : sinon le retour par onglet rejoue
-                    // « ?etat= » et remet le filtre.
-                    context.go('/familles');
-                  },
-                ),
-              ),
-            ),
+          _chips(),
           Expanded(
             child: familles.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => const SizedBox.shrink(),
               error: (e, _) => Center(child: Text(messageErreur(e))),
               data: (liste) {
-                final filtrees = _appliquerCible(
-                  _terme.isEmpty
-                      ? liste
-                      : liste
-                            .where(
-                              (f) => f.nom.toLowerCase().contains(
-                                _terme.trim().toLowerCase(),
-                              ),
-                            )
-                            .toList(),
-                  soldes: soldes,
-                  retards: retards,
-                );
                 if (liste.isEmpty) {
                   return EmptyState(
-                    message: AppTexts.aucuneFamille,
+                    message: AppTexts.aucuneFamilleVide,
                     action: _boutonCree(),
                   );
                 }
-                if (filtrees.isEmpty) {
-                  return const Center(child: Text(AppTexts.aucunePersonne));
+                final lignes = _lignes(
+                  liste,
+                  soldes: soldes,
+                  manques: manques,
+                  membres: membres,
+                );
+                if (lignes.isEmpty) {
+                  return const Center(
+                    child: Text(AppTexts.aucuneFamilleRecherche),
+                  );
                 }
                 return ListView.builder(
                   padding: const EdgeInsets.all(AppSpacing.m),
-                  itemCount: filtrees.length,
-                  itemBuilder: (context, i) =>
-                      _ligne(filtrees[i], soldes[filtrees[i].id] ?? 0),
+                  itemCount: lignes.length,
+                  itemBuilder: (context, i) {
+                    final l = lignes[i];
+                    return FamilyTile(
+                      famille: l.famille,
+                      titre: l.parMembre
+                          ? '${l.famille.nom} · +${l.membres.length}'
+                          : l.famille.nom,
+                      manque: l.manque,
+                      credit: l.credit,
+                      sousTitre: AppTexts.membresEtTarif(
+                        l.membres.length,
+                        AppFormats.montant(tarif),
+                      ),
+                      reconduiteLibelle:
+                          brouillon != null &&
+                              reconduites.contains(l.famille.id)
+                          ? AppTexts.reconduitePour(brouillon.libelle)
+                          : null,
+                      onTap: () => context.push('/familles/${l.famille.id}'),
+                    );
+                  },
                 );
               },
             ),
@@ -149,31 +181,122 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
     );
   }
 
-  /// Libellé de la puce d'échappatoire (français, AppTexts) : nomme la cible
-  /// du filtre `?etat=` en cours.
-  String get _libelleFiltre => switch (_filtre) {
-    'credit' => AppTexts.filtreActifCredit,
-    _ => AppTexts.filtreActifRetard,
-  };
+  /// Chips de filtre à choix unique ; la sélection est visible (ChoiceChip).
+  Widget _chips() {
+    final options = <(Key, String, _Filtre)>[
+      (const Key('chip-filtre-toutes'), AppTexts.filtreToutes, _Filtre.toutes),
+      (const Key('chip-filtre-retard'), AppTexts.enRetard, _Filtre.retard),
+      (
+        const Key('chip-filtre-credit'),
+        AppTexts.filtreAvecCredit,
+        _Filtre.credit,
+      ),
+      (
+        const Key('chip-filtre-sorties'),
+        AppTexts.filtreSorties,
+        _Filtre.sorties,
+      ),
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.m,
+        vertical: AppSpacing.xs,
+      ),
+      child: Row(
+        key: const Key('chips-filtre-familles'),
+        children: [
+          for (final (cle, libelle, valeur) in options)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.s),
+              child: ChoiceChip(
+                key: cle,
+                label: Text(libelle),
+                selected: _filtre == valeur,
+                onSelected: (_) => setState(() => _filtre = valeur),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
-  /// Cible venue de l'accueil (`?etat=`) : sans paramètre, liste inchangée.
-  /// Le flux des retards n'est pas encore résolu → rien à lister plutôt
-  /// qu'une liste complète non filtrée trompeuse.
-  List<Famille> _appliquerCible(
+  /// Menu de tri léger : nom (défaut) ou reste dû décroissant.
+  Widget _boutonTri() => PopupMenuButton<String>(
+    key: const Key('bouton-tri-familles'),
+    tooltip: AppTexts.triTooltip,
+    icon: const Icon(Icons.sort),
+    initialValue: _triParResteDu ? 'reste' : 'nom',
+    onSelected: (v) => setState(() => _triParResteDu = v == 'reste'),
+    itemBuilder: (_) => const [
+      PopupMenuItem(value: 'nom', child: Text(AppTexts.triNom)),
+      PopupMenuItem(
+        value: 'reste',
+        child: Text(AppTexts.triResteDuDecroissant),
+      ),
+    ],
+  );
+
+  /// Recherche (nom de famille OU membres) puis filtre de la chip, puis tri.
+  /// Aucun calcul : le manque et le crédit viennent des lectures.
+  List<
+    ({
+      Famille famille,
+      int manque,
+      int credit,
+      List<String> membres,
+      bool parMembre,
+    })
+  >
+  _lignes(
     List<Famille> liste, {
     required Map<int, int> soldes,
-    required List<RetardFamille> retards,
-  }) => switch (_filtre) {
-    'retard' => [
-      for (final f in liste)
-        if (retards.any((r) => r.familleId == f.id)) f,
-    ],
-    'credit' => [
-      for (final f in liste)
-        if ((soldes[f.id] ?? 0) > 0) f,
-    ],
-    _ => liste,
-  };
+    required Map<int, int> manques,
+    required Map<int, List<String>> membres,
+  }) {
+    final terme = _terme.trim().toLowerCase();
+    final lignes =
+        <
+          ({
+            Famille famille,
+            int manque,
+            int credit,
+            List<String> membres,
+            bool parMembre,
+          })
+        >[];
+    for (final f in liste) {
+      final noms = membres[f.id] ?? const <String>[];
+      final parNom = f.nom.toLowerCase().contains(terme);
+      final parMembre =
+          !parNom && noms.any((n) => n.toLowerCase().contains(terme));
+      if (terme.isNotEmpty && !parNom && !parMembre) continue;
+      final manque = manques[f.id] ?? 0;
+      final credit = soldes[f.id] ?? 0;
+      final passeFiltre = switch (_filtre) {
+        _Filtre.toutes => f.statut != StatutFamille.sortie,
+        _Filtre.retard => f.statut != StatutFamille.sortie && manque > 0,
+        _Filtre.credit => credit > 0,
+        _Filtre.sorties => f.statut == StatutFamille.sortie,
+      };
+      if (!passeFiltre) continue;
+      lignes.add((
+        famille: f,
+        manque: manque,
+        credit: credit,
+        membres: noms,
+        parMembre: parMembre,
+      ));
+    }
+    lignes.sort(
+      _triParResteDu
+          ? (a, b) => a.manque != b.manque
+                ? b.manque.compareTo(a.manque)
+                : a.famille.nom.compareTo(b.famille.nom)
+          : (a, b) => a.famille.nom.compareTo(b.famille.nom),
+    );
+    return lignes;
+  }
 
   Widget _boutonCree() => TextButton.icon(
     key: const Key('bouton-nouvelle-famille-vide'),
@@ -181,20 +304,105 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
     icon: const Icon(Icons.add),
     label: const Text(AppTexts.nouvelleFamille),
   );
+}
 
-  Widget _ligne(Famille f, int credit) {
+/// Tuile S02 à trois chiffres (marbre) : initiale en avatar, nom, sous-titre
+/// « {n} membres · {tarif}/mois » ; à droite le **reste dû** ambre si > 0,
+/// sinon la coche « à jour », et une pastille bleue si crédit > 0.
+class FamilyTile extends StatelessWidget {
+  const FamilyTile({
+    required this.famille,
+    required this.titre,
+    required this.manque,
+    required this.credit,
+    required this.sousTitre,
+    required this.onTap,
+    this.reconduiteLibelle,
+    super.key,
+  });
+
+  final Famille famille;
+
+  /// Nom de famille, ou « {nom} · +{n} » quand seul un membre correspond.
+  final String titre;
+  final int manque;
+  final int credit;
+  final String sousTitre;
+
+  /// Libellé « Reconduite pour {brouillon} » si la famille est planifiée
+  /// dans le brouillon de session suivante (O4).
+  final String? reconduiteLibelle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppSemantiques.de(context);
+    final theme = Theme.of(context);
     return Card(
       margin: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: ListTile(
+        onTap: onTap,
+        leading: CircleAvatar(
+          child: Text(famille.nom.isEmpty ? '?' : famille.nom[0].toUpperCase()),
+        ),
         title: Row(
           children: [
-            Expanded(child: Text(f.nom)),
-            FamilleStatusChip(statutFamilleUi(f.statut)),
+            Expanded(child: Text(titre)),
+            if (famille.statut != StatutFamille.active)
+              FamilleStatusChip(statutFamilleUi(famille.statut)),
           ],
         ),
-        subtitle: Text(AppFormats.date(f.dateCreation)),
-        trailing: AmountText(credit, solde: true),
-        onTap: () => context.push('/familles/${f.id}'),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(sousTitre),
+            if (reconduiteLibelle != null)
+              Text(
+                reconduiteLibelle!,
+                key: Key('badge-reconduite-${famille.id}'),
+                style: theme.textTheme.bodySmall?.copyWith(color: s.attention),
+              ),
+          ],
+        ),
+        trailing: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (manque > 0)
+              Text(
+                AppFormats.montant(manque),
+                style: TextStyle(
+                  color: s.attention,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              )
+            else
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.check_circle_outline, size: 18, color: s.entree),
+                  const SizedBox(width: AppSpacing.xs),
+                  const Text(AppTexts.aJour),
+                ],
+              ),
+            if (credit > 0)
+              Container(
+                key: Key('pastille-credit-${famille.id}'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.xs,
+                  vertical: 0,
+                ),
+                decoration: BoxDecoration(
+                  color: s.info.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(AppRadius.m),
+                ),
+                child: Text(
+                  AppFormats.montant(credit),
+                  style: theme.textTheme.bodySmall?.copyWith(color: s.info),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

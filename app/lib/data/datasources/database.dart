@@ -672,6 +672,27 @@ class AppDatabase extends _$AppDatabase {
         },
       );
 
+  /// S02 (6.5) : membres **actuels** (`fin_effet` non atteinte) de toutes les
+  /// familles, nom affiché joint (« prénom nom »). Alimente la recherche
+  /// instantanée sur les membres et le comptage des tuiles ; le groupage par
+  /// famille est présentation (volume borné par la population).
+  Stream<List<({int familleId, String nom})>> watchMembresParFamille() =>
+      customSelect(
+        '''
+        SELECT af.famille_id AS famille_id, $_nomPersonneSelect AS nom
+        FROM adhesion_familles af
+        JOIN personnes pr ON pr.id = af.personne_id
+        WHERE af.fin_effet IS NULL
+        ORDER BY af.famille_id, nom
+        ''',
+        readsFrom: {adhesionFamilles, personnes},
+      ).watch().map(
+        (rows) => [
+          for (final r in rows)
+            (familleId: r.read<int>('famille_id'), nom: r.read<String>('nom')),
+        ],
+      );
+
   /// Effectif au 1er d'un mois (D2) : adhÃ©sions dont l'effet couvre le 1er.
   Stream<int> watchEffectifAu(int familleId, DateTime premierDuMois) =>
       customSelect(
@@ -709,6 +730,17 @@ class AppDatabase extends _$AppDatabase {
     ''',
     variables: [for (var i = 0; i < 5; i++) Variable<int>(sessionId)],
     readsFrom: {adhesionFamilles, adhesionCotisations, sessionMois},
+  ).watchSingle().map((row) => row.read<int>('n'));
+
+  /// Familles **inscrites** d'une session (adhésions de cotisation `active`) :
+  /// garde du verdict S01 « toutes les familles sont à jour » (suivi 6.1) —
+  /// zéro retard ne prouve rien sans population à juger. Complète
+  /// [watchEffectifInscrit] qui compte des têtes, pas des familles.
+  Stream<int> watchFamillesInscrites(int sessionId) => customSelect(
+    "SELECT COUNT(*) AS n FROM adhesion_cotisations "
+    "WHERE session_id = ? AND statut = 'active'",
+    variables: [Variable<int>(sessionId)],
+    readsFrom: {adhesionCotisations},
   ).watchSingle().map((row) => row.read<int>('n'));
 
   /// Dû mensuel S20 : effectif ci-dessus × barème en vigueur **au** mois ouvert

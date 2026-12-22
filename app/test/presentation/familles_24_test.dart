@@ -67,10 +67,10 @@ void main() {
     await creerSession();
     await boot(tester);
 
-    // 1. Écran Familles vide, avec l'appel à créer.
+    // 1. Écran Familles vide, avec l'appel à créer (marbre S02, 6.5).
     container.read(goRouterProvider).go('/familles');
     await tester.pumpAndSettle();
-    expect(find.text(AppTexts.aucuneFamille), findsOneWidget);
+    expect(find.text(AppTexts.aucuneFamilleVide), findsOneWidget);
 
     // 2. Formulaire famille : deux personnes créées à la volée.
     await tester.tap(find.byKey(const Key('bouton-nouvelle-famille')));
