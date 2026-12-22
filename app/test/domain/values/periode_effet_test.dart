@@ -22,6 +22,20 @@ void main() {
       );
     });
 
+    test('1er de mois avec heure → refus (validateur strict, suivi 6.1)', () {
+      expect(
+        () => PeriodeEffet.valide(debutEffet: DateTime(2026, 3, 1, 8)),
+        throwsA(isA<ValidationError>()),
+      );
+      expect(
+        () => PeriodeEffet.valide(
+          debutEffet: DateTime(2026, 3, 1),
+          finEffet: DateTime(2026, 4, 1, 8),
+        ),
+        throwsA(isA<ValidationError>()),
+      );
+    });
+
     test('finEffet exclusive : couvre debut, pas fin', () {
       final p = PeriodeEffet.valide(
         debutEffet: DateTime(2026, 1, 1),

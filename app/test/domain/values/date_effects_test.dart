@@ -34,6 +34,28 @@ void main() {
     });
   });
 
+  group('estPremierDuMois — validateur strict (suivi 6.1)', () {
+    test('minuit pile un 1er : accepté', () {
+      expect(estPremierDuMois(DateTime(2026, 3, 1)), isTrue);
+      expect(estPremierDuMois(DateTime(2026, 12, 1)), isTrue);
+    });
+
+    test('1er avec heure refusé', () {
+      expect(estPremierDuMois(DateTime(2026, 3, 1, 8)), isFalse);
+    });
+
+    test('1er avec minutes, secondes ou nonantes refusé', () {
+      expect(estPremierDuMois(DateTime(2026, 3, 1, 0, 1)), isFalse);
+      expect(estPremierDuMois(DateTime(2026, 3, 1, 0, 0, 1)), isFalse);
+      expect(estPremierDuMois(DateTime(2026, 3, 1, 0, 0, 0, 1)), isFalse);
+      expect(estPremierDuMois(DateTime(2026, 3, 1, 0, 0, 0, 0, 1)), isFalse);
+    });
+
+    test('jour autre que 1er refusé (comportement existant)', () {
+      expect(estPremierDuMois(DateTime(2026, 3, 2)), isFalse);
+    });
+  });
+
   group('periodesChevauchent', () {
     test('adjacentes [01/01..01/02) et [01/02..) : pas de chevauchement', () {
       expect(
