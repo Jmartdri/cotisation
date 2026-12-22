@@ -196,6 +196,8 @@ void main() {
         adhesionId: jean.id!,
         motifFin: MotifFinAdhesion.retrait,
         dateReelle: DateTime(2026, 1, 20),
+        auteur: 1,
+        date: DateTime(2026, 1, 20),
       );
 
       maintenant = DateTime(2026, 2, 1);

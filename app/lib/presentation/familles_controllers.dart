@@ -1,12 +1,23 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../composition/providers.dart';
-import '../data/datasources/database.dart' show TransactionEntry;
+import '../data/datasources/database.dart'
+    show
+        AjustementMois,
+        ChangementsFamille,
+        MoisFamille,
+        PayeurDuMois,
+        TransactionEntry;
 import '../domain/models/adhesion_famille.dart';
 import '../domain/models/famille.dart';
 import '../domain/models/personne.dart';
+import '../domain/models/session.dart';
 import '../domain/services/famille_service.dart';
+import '../domain/services/membership_service.dart' show MembershipService;
+import '../domain/values/date_effects.dart' show premierDuMois;
+import '../domain/values/statuts.dart';
 import 'active_session_provider.dart';
+import 'sessions_controllers.dart' show echeancierProvider;
 
 /// F2 — Familles & Membres : providers réactifs (streams Drift). Une écriture
 /// quelque part met à jour tous les écrans abonnés (DoD 2.4).
@@ -68,3 +79,116 @@ final transactionsFamilleProvider =
       (ref, familleId) =>
           ref.watch(databaseProvider).watchTransactionsByFamille(familleId),
     );
+
+/// S02 (6.5) : membres **actuels** groupés par famille, noms affichés joints.
+/// Alimente la recherche instantanée sur les membres et le comptage des
+/// tuiles — agrégation d'une lecture plate, aucune arithmétique métier.
+final membresParFamilleProvider = StreamProvider<Map<int, List<String>>>(
+  (ref) => ref.watch(databaseProvider).watchMembresParFamille().map((lignes) {
+    final parFamille = <int, List<String>>{};
+    for (final l in lignes) {
+      (parFamille[l.familleId] ??= []).add(l.nom);
+    }
+    return parFamille;
+  }),
+);
+
+/// Session en brouillon la plus récente (reconduction en cours), s'il en
+/// existe une — source du badge « reconduite pour {libellé} » de S02.
+final brouillonRecentProvider = Provider<Session?>((ref) {
+  for (final s in ref.watch(sessionsClasseesProvider)) {
+    if (s.statut == StatutSession.brouillon && s.id != null) return s;
+  }
+  return null;
+});
+
+/// ids des familles `planifiee` du brouillon (état en base, même lecture que
+/// les coches S23) — les tuiles marquées affichent le badge de reconduite.
+final reconduitesBrouillonIdsProvider = StreamProvider<Set<int>>((ref) {
+  final brouillon = ref.watch(brouillonRecentProvider);
+  if (brouillon?.id == null) return Stream.value(const <int>{});
+  return ref
+      .watch(databaseProvider)
+      .watchReconduitesBrouillonIds(brouillon!.id!)
+      .map((ids) => ids.toSet());
+});
+
+/// S04 (6.5) — frise des mois de la FAMILLE : un par mois de la session
+/// courante, dû net/payé/statuts lus (jamais de dû recalculé à l'écran).
+final moisFamilleProvider = StreamProvider.family<List<MoisFamille>, int>((
+  ref,
+  familleId,
+) {
+  final session = ref.watch(sessionCouranteProvider);
+  if (session?.id == null) return Stream.value(const <MoisFamille>[]);
+  return ref.watch(databaseProvider).watchMoisFamille(familleId, session!.id!);
+});
+
+/// S06 (6.5) — versements qui ont payé un mois (date, payeur, part imputée),
+/// clé = id de l'obligation ; tap sur une ligne → feuille S15 (existante).
+final payeursDuMoisProvider = StreamProvider.family<List<PayeurDuMois>, int>(
+  (ref, obligationId) =>
+      ref.watch(databaseProvider).watchPayeursDuMois(obligationId),
+);
+
+/// S06 (6.5) — ajustements d'un mois (montant, motif, date, auteur, remboursement
+/// lié), clé = id de l'obligation.
+final ajustementsMoisProvider =
+    StreamProvider.family<List<AjustementMois>, int>(
+      (ref, obligationId) =>
+          ref.watch(databaseProvider).watchAjustementsDuMois(obligationId),
+    );
+
+/// Effectif actuel de la famille (règle 12 — têtes comptant au 1ᵉʳ du mois
+/// courant, lecture D2) ; alimente le sous-titre « {n} × {tarif} ».
+final effectifFamilleProvider = StreamProvider.family<int, int>((
+  ref,
+  familleId,
+) {
+  final maintenant = ref.watch(horlogeProvider)();
+  return ref
+      .watch(databaseProvider)
+      .watchEffectifAu(familleId, premierDuMois(maintenant));
+});
+
+/// 1ᵉʳ du prochain mois non ouvert de la session (autorité du moteur,
+/// `premierMoisNonOuvert`) ; null si l'échéancier n'est pas chargé ou tous
+/// les mois sont ouverts. Partagé par le bandeau S04, l'en-tête S08 et la
+/// détection d'événement tardif S09/S10.
+final premierMoisNonOuvertProvider = Provider.family<DateTime?, int>(
+  (ref, sessionId) => MembershipService.premierMoisNonOuvert(
+    ref.watch(echeancierProvider(sessionId)).value ?? const [],
+  ),
+);
+
+/// S04 (6.5) — changements à venir de la famille au 1ᵉʳ du prochain mois non
+/// ouvert (même autorité que le moteur : `MembershipService.premierMoisNonOuvert`) ;
+/// null si tous les mois sont ouverts ou si l'échéancier n'est pas chargé.
+final changementsFamilleProvider =
+    StreamProvider.family<ChangementsFamille?, int>((ref, familleId) {
+      final session = ref.watch(sessionCouranteProvider);
+      if (session?.id == null) return Stream.value(null);
+      final premier = ref.watch(premierMoisNonOuvertProvider(session!.id!));
+      if (premier == null) return Stream.value(null);
+      return ref
+          .watch(databaseProvider)
+          .watchChangementsFamilleAu1er(familleId, session.id!, premier);
+    });
+
+/// I3 (revue 6.5) — tarif **appliqué à [date]** dans la session courante :
+/// le barème versionné qui couvre la date, pas le tarif du jour. Les aperçus
+/// S09/S10 calculent avec lui — un barème programmé au 1ᵉʳ prochain est déjà
+/// la vérité du mois où le membre compte. `null` = aucun barème ne couvre la
+/// date ou pas de session (l'écran n'invente jamais un 0).
+final tarifAuProvider = FutureProvider.family<int?, DateTime>((ref, date) {
+  final sessionId = ref.watch(sessionCouranteProvider)?.id;
+  if (sessionId == null) return Future.value();
+  return ref.watch(databaseProvider).tarifAppliqueAu(sessionId, date);
+});
+
+/// Date de sortie lue (départ de la dernière tête, §4.6) ; null si la famille
+/// est active ou si aucune adhésion datée n'existe.
+final dateSortieFamilleProvider = StreamProvider.family<DateTime?, int>(
+  (ref, familleId) =>
+      ref.watch(databaseProvider).watchDateSortieFamille(familleId),
+);

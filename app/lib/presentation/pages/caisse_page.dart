@@ -7,10 +7,10 @@ import '../../core/textes/app_texts.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_dims.dart';
 import '../../core/widgets/amount_text.dart';
+import '../../core/widgets/ledger_row.dart';
 import '../../core/widgets/section_card.dart';
 import '../../data/datasources/database.dart' show TransactionEntry;
 import '../../domain/values/motifs.dart';
-import '../../domain/values/statuts.dart';
 import '../caisse_controllers.dart';
 import '../ecriture_detail_sheet.dart';
 import '../ui_mapper.dart' show libelleMotifDecaissement, messageErreur;
@@ -189,29 +189,15 @@ class CaissePage extends ConsumerWidget {
   }
 
   Widget _ligne(BuildContext context, WidgetRef ref, TransactionEntry t) {
-    final s = AppSemantiques.de(context);
-    final entree = t.type == 'versement';
-    final couleur = t.statut == StatutEcriture.annule
-        ? null
-        : (entree ? s.entree : s.sortie);
     final subtitle = [
       t.familleNom ?? '',
       AppFormats.date(t.date),
       if (t.motif != null) libelleMotifDecaissement(t.motif!),
     ].where((p) => p.isNotEmpty).join(' · ');
-    return ListTile(
-      key: Key('ecriture-${t.type}-${t.id}'),
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(entree ? Icons.call_received : Icons.call_made),
-      title: Text(
-        '${entree ? '+' : '−'}${AppFormats.montant(t.montant.value)}',
-        style: couleur == null ? null : TextStyle(color: couleur),
-      ),
-      subtitle: Text(subtitle),
-      trailing: t.statut == StatutEcriture.annule
-          ? const Text(AppTexts.ecritureAnnulee)
-          : null,
+    return LedgerRow(
+      entree: t,
+      cle: Key('ecriture-${t.type}-${t.id}'),
+      ligneSecondaire: subtitle,
       onTap: () => showEcritureDetailSheet(context, ref, t),
     );
   }

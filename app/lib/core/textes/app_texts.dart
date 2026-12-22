@@ -479,10 +479,24 @@ abstract final class AppTexts {
   static const String faire = 'Faire';
   static const String continuerReconduction = 'Continuer la reconduction';
 
-  /// Bandeau d'échappatoire du filtre `?etat=` (S04) : le filtre survit au
-  /// détour par les onglets, il doit rester visible et réglable.
-  static const String filtreActifRetard = 'Filtré : En retard';
-  static const String filtreActifCredit = 'Filtré : Avec crédit';
+  /// Libellés des chips de filtre S02 (6.5) : elles absorbent la puce-filtre
+  /// 6.1 — `?etat=` pré-sélectionne la chip, plus de bandeau séparé.
+  static const String filtreToutes = 'Toutes';
+  static const String filtreAvecCredit = 'Avec crédit';
+  static const String filtreSorties = 'Sorties';
+
+  // --- S02 — Liste des familles conforme (6.5) --------------------------------
+
+  /// Compteur de l'AppBar : population de la session, pas la liste filtrée.
+  static String compteurFamilles(int n) => '$n familles';
+  static String membresEtTarif(int n, String tarif) =>
+      '$n ${n == 1 ? 'membre' : 'membres'} · $tarif/mois';
+  static String reconduitePour(String libelle) => 'Reconduite pour $libelle';
+  static const String triTooltip = 'Trier';
+  static const String triNom = 'Nom (A → Z)';
+  static const String triResteDuDecroissant = 'Reste dû décroissant';
+  static const String aucuneFamilleVide = 'Aucune famille. Créer la première';
+  static const String aucuneFamilleRecherche = 'Aucune famille ne correspond.';
 
   // --- S27 — Verrouillage (6.3) ----------------------------------------------
 
@@ -537,6 +551,119 @@ abstract final class AppTexts {
   // Légende de la frise de mois (jamais la seule couleur pour distinguer).
   static const String friseOuvert = 'Ouvert';
   static const String friseAVenir = 'À venir';
+
+  // --- S04 hub famille (6.5) : en-tête, frise famille, onglets, actions ------
+
+  // En-tête à trois chiffres (valeurs lues, jamais ressaisies).
+  static const String resteDu = 'Reste dû';
+  static const String parMois = 'Par mois';
+  static String cotisationSousTitre(int tetes, String tarif) =>
+      '$tetes × $tarif';
+
+  // États de la frise des mois d'une famille : chaque pastille porte son
+  // texte ET une légende (la couleur ne porte jamais l'information seule).
+  static const String friseEtatSolde = '✓ soldée';
+  static const String friseEtatPartiel = 'partielle';
+  static const String friseEtatEnAttente = '… en attente';
+  static const String friseEtatAVenir = '┄ à venir';
+  static const String friseEtatAnnule = '✗ annulée';
+
+  // Bandeau des changements à venir (masqué sans mouvement de membres).
+  static String bandeauChangementsFamille(
+    String mois,
+    String delta,
+    String montant,
+  ) => 'Au 1ᵉʳ $mois : $delta → $montant par mois';
+  static String deltaMembres(int entrees, int sorties) {
+    String tete(int n) => n == 1 ? 'membre' : 'membres';
+    if (entrees > 0 && sorties > 0) {
+      return '+$entrees / −$sorties ${tete(entrees + sorties)}';
+    }
+    if (entrees > 0) return '+$entrees ${tete(entrees)}';
+    return '−$sorties ${tete(sorties)}';
+  }
+
+  // Barre d'actions fixe et menu ⋯.
+  static const String boutonMembre = '+ Membre';
+  static const String decaisserUnSecours = 'Décaisser un secours';
+  static const String historiqueDeLaFamille = 'Historique de la famille';
+  static const String rembourser = 'Rembourser';
+
+  // Onglets de la fiche famille (hub S04).
+  static const String ongletMois = 'Mois';
+  static const String ongletMembres = 'Membres';
+  static const String ongletArgent = 'Argent';
+
+  // Famille sortie (A7 : « Réactiver » n'existe pas, O3 non tranché).
+  static String familleSortieLe(String date) => 'Famille sortie le $date';
+  static const String familleSortie = 'Famille sortie';
+  static String creditEnAttenteBandeau(String montant) =>
+      'Crédit $montant en attente';
+
+  // Onglet Mois : mois sans obligation (mois ouvert non facturé).
+  static String moisOuvreLe(String mois) => 'Ouvre le 1ᵉʳ $mois';
+  static String moisDuEtPaye(String du, String paye) => '$du · payé $paye';
+  static String moisManque(String manque) => 'manque $manque';
+
+  // --- S05/S06 fiche des mois d'une famille (6.5) -----------------------------
+
+  // Ligne S05 : sous-titre « {dû net} · {effectif figé} membres » et montant
+  // payé (mini-barre proportionnelle à côté).
+  static String moisEffectif(String du, int effectif) =>
+      '$du · $effectif ${effectif == 1 ? 'membre' : 'membres'}';
+  static String moisPaye(String montant) => 'payé $montant';
+
+  // Feuille S06 : trois chiffres, calcul (effectif et tarif figés),
+  // ajustements, payé par, bouton correction (branché en S07).
+  static const String s06DuNet = 'Dû net';
+  static const String s06Paye = 'Payé';
+  static const String s06Manque = 'Manque';
+  static const String s06Calcul = 'Calcul';
+  static const String s06Ajustements = 'Ajustements';
+  static const String s06PayePar = 'Payé par';
+  static String calculMois(int effectif, String tarif, String du) =>
+      '$effectif × $tarif = $du';
+  static const String voirRemboursement = 'voir le remboursement';
+  static const String corrigerCeMois = 'Corriger ce mois';
+
+  // --- S07 Corriger ou rembourser un mois (6.5) --------------------------------
+
+  // En-tête : « Corriger février » + « Dû net 40 000 Ar · payé 40 000 Ar ».
+  static String corrigerMoisTitre(String mois) => 'Corriger $mois';
+  static String duNetPaye(String du, String paye) => 'Dû net $du · payé $paye';
+  static const String montantARetirer = 'Montant à retirer';
+  static const String motifTitre = 'Motif';
+  static const String motifErreurEffectif = 'Erreur d’effectif';
+  static const String motifErreurTarif = 'Erreur de tarif';
+  static const String motifGesteCommercial = 'Geste commercial';
+  static const String motifLibreLabel = 'Précisez le motif';
+  static const String rembourserLArgent = 'Rembourser l’argent';
+
+  // Aperçu interrupteur éteint (marbre) : une seule phrase, deux effets.
+  static String apercuLiberation(
+    String duAvant,
+    String duApres,
+    String excedent,
+  ) =>
+      'Dû net $duAvant → $duApres. Excédent libéré vers le crédit : $excedent.';
+  static const String moisSerAnnule = 'Le mois sera annulé.';
+
+  // SimulationCard (interrupteur allumé) : crédit lu + arithmétique d'affichage.
+  static const String ligneCreditActuel = 'Crédit actuel';
+  static const String ligneSortieCaisse = 'Sortie de caisse';
+
+  // Garde-fous rendus : O6 (jamais à la hausse) et crédit après libération.
+  static String montantDepasseDuNet(String duNet) =>
+      'Le montant ne peut pas dépasser le dû net ($duNet) : on corrige '
+      'uniquement à la baisse.';
+  static String creditInsuffisantApresLiberation(String disponibles) =>
+      'Crédit insuffisant après libération : $disponibles disponibles.';
+
+  // Libellé du bouton (patron N2) et snacks de succès.
+  static String corrigerBouton(String montant, {bool rembourser = false}) =>
+      rembourser ? 'Corriger et rembourser $montant' : 'Corriger $montant';
+  static const String moisCorrige = 'Mois corrigé.';
+  static const String moisCorrigeRembourse = 'Mois corrigé et remboursé.';
 
   static String reconduitesResume(String libelle, int reconduites, int total) =>
       '$libelle · $reconduites / $total familles reconduites';
@@ -662,6 +789,49 @@ abstract final class AppTexts {
   static const String sortieSansSolde =
       'Aucun arriéré ni crédit : rien à reporter après la sortie.';
 
+  // --- S11/S12 (6.5 T6) : ledger signé et trois cartes ----------------------
+
+  /// Carte 2 de S12 : nombre de mois en retard LUS + manque lu, à recouvrer.
+  static String sortieArrieresMois(int mois, String total) =>
+      '$mois mois, $total — à recouvrer';
+  static const String sortieAucunArriere = 'Aucun arriéré';
+  static const String sortieAucunCredit = 'Aucun crédit en attente';
+  static const String sortieAucunMoisFacture =
+      'Aucun mois facturé pour l’instant';
+  static const String titreDernierMoisDu = 'Dernier mois dû';
+  static const String titreArrieres = 'Arriérés';
+
+  /// Bouton tonal d'alerte de S12 + récap du ConfirmSheet.
+  static const String resilierLaFamille = 'Résilier la famille';
+
+  /// Soudure T5 : le moteur a déjà soldé la famille (transfert qui la vide) —
+  /// la feuille figée rend l'acquis, son bouton n'écrit rien.
+  static const String resiliationDejaSoldee =
+      'La famille est sortie depuis le transfert : rien à réécrire, les '
+      'conséquences sont figées.';
+  static const String enregistrerResiliation = 'Enregistrer la résiliation';
+
+  /// I1 (revue 6.5) : le rôle de la date S12 est expliqué sous le champ — la
+  /// clôture est immédiate, la date ne recule rien, elle estime les
+  /// conséquences (dernier mois dû, arriérés, crédit).
+  static const String resiliationDateExplication =
+      'La clôture prend effet dès aujourd’hui ; cette date estime seulement '
+      'les conséquences ci-dessous.';
+
+  /// Motifs de résiliation S12 (chips — informationnels, la sortie du moteur
+  /// reste tracée sous son motif §4.6).
+  static const String motifResiliationDepart = 'Départ';
+  static const String motifResiliationMenage = 'Déménagement';
+  static const String motifResiliationDeces = 'Décès';
+  static const String motifResiliationFinancier = 'Difficultés financières';
+
+  /// S11 — mention du lien C1 : l'écriture affichée a été ressaisie en
+  /// remplacement d'une écriture annulée (date de l'originale, lue).
+  static String remplaceVersementDu(String date) =>
+      'remplace le versement du $date';
+  static String remplaceDecaissementDu(String date) =>
+      'remplace le décaissement du $date';
+
   /// Boutons-résultat (patron N2 là où aucun montant n'est saisi : le geste
   /// engage une personne, le libellé la reprend — comme « Transférer Jean
   /// vers G » de la spec S10).
@@ -672,6 +842,80 @@ abstract final class AppTexts {
   /// engagé à ce geste — l'effectif est déjà rendu dans l'aperçu et les
   /// chips, le libellé reste stable (décision consignée au rapport 6.4 T7).
   static const String creerLaFamille = 'Créer la famille';
+
+  // --- S08/S09/S10 membres conformes (6.5 T5) --------------------------------
+
+  /// En-tête S08 : « Effectif actuel 3 · au 1ᵉʳ avril 2026 → 4 » — effectif
+  /// actuel lu + effectif projeté au 1ᵉʳ du prochain mois non ouvert (masqué
+  /// sans changement, même source que le bandeau S04).
+  static String effectifEnTeteS08(int actuel, String mois, int projete) =>
+      'Effectif actuel $actuel · au 1ᵉʳ $mois → $projete';
+
+  /// Ligne de membre S08 : « depuis janvier 2026 » (date d'effet lue).
+  static String depuisLe(String moisAnnee) => 'depuis $moisAnnee';
+
+  /// Chips d'événement S08 (marbre) : verte à l'arrivée, ambre au départ,
+  /// toutes deux au 1ᵉʳ du mois d'effet.
+  static String chipMembreArrive(DateTime d) =>
+      'arrive le 1ᵉʳ ${AppFormats.moisSansAnnee(d)}';
+  static String chipMembreQuitte(DateTime d) =>
+      'quitte le 1ᵉʳ ${AppFormats.moisSansAnnee(d)}';
+
+  /// Section repliée S08 : « Anciens membres » (nom, période, motif de départ).
+  static const String anciensMembres = 'Anciens membres';
+  static String periodeDeAMois(String moisDebut, String moisFin) =>
+      'de $moisDebut à $moisFin';
+
+  /// Menu de ligne S08 : la fiche personne (S24) est accessible du membre.
+  static const String modifierLaPersonne = 'Modifier la personne';
+
+  /// S09 ajouter : la personne appartient déjà à une autre famille (règle 10
+  /// — l'ajout échouerait ; le transfert est le bon geste).
+  static String membreDejaDansFamille(String famille) =>
+      'Cette personne est déjà membre de la famille $famille. '
+      'Proposez un transfert plutôt qu\'un ajout.';
+  static const String proposerTransfert = 'Proposer un transfert';
+
+  /// S09 événement tardif (marbre) : « Effet le 1ᵉʳ mai (avril est déjà
+  /// ouvert) » — le mois d'effet normal est ouvert, la régularisation se fit
+  /// par S07 (lien « Corriger {mois ouvert} »).
+  static String impactAjoutMembreTardif(
+    String dateEffet,
+    String moisOuvert,
+    String avant,
+    String apres,
+  ) =>
+      'Effet le $dateEffet ($moisOuvert est déjà ouvert). '
+      'Cotisation : $avant → $apres Ar.';
+
+  /// S09 retirer la dernière tête : le bouton mène à la résiliation (A9 —
+  /// la bascule engagée en 6.4, livrée ici).
+  static const String continuerVersResiliation =
+      'Continuer vers la résiliation';
+
+  /// S10 : double aperçu F/G (une ligne par famille) + mention fixe (D15).
+  static String apercuTransfertFamille(
+    String famille,
+    String avant,
+    String apres,
+    String mois,
+  ) => 'Famille $famille : $avant → $apres Ar au 1ᵉʳ $mois';
+  static const String mentionTransfertSansArgent =
+      'Aucun mouvement d\'argent. Le crédit reste dans chaque famille.';
+  static String transfertTitre(String nom) => 'Transférer $nom';
+  static String transfererNomVers(String nom, String vers) =>
+      'Transférer $nom vers $vers';
+
+  /// S10 dernière tête de F : bandeau + case « Résilier F » cochée par défaut.
+  static String bandeauPlusDeMembre(String famille) =>
+      '$famille n\'aura plus de membre';
+  static String resilierFamilleNom(String famille) => 'Résilier $famille';
+
+  // --- D36 (tranchée 20/12) : interrupteur d'inscription S03 -------------------
+
+  static const String inscrireSessionActive = 'Inscrire à la session active';
+  static const String explicationHorsSession =
+      'Une famille hors session réintègre par la reconduction.';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

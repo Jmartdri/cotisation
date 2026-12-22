@@ -9,6 +9,8 @@ import '../../core/widgets/app_button.dart';
 import '../../core/widgets/impact_preview.dart';
 import '../../domain/models/personne.dart';
 import '../../domain/values/date_effects.dart' show moisSuivant;
+import '../../domain/values/statuts.dart';
+import '../active_session_provider.dart' show sessionCouranteProvider;
 import '../familles_controllers.dart';
 import '../sessions_controllers.dart' show baremeCourantProvider;
 import '../ui_mapper.dart';
@@ -30,6 +32,12 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
   final _choisis = <Personne>{};
   bool _enCours = false;
 
+  /// D36 (tranchée 20/12) : « Inscrire à la session active », activé par
+  /// défaut ; décoché, la famille naît hors session (réintégration par la
+  /// reconduction). Jamais caché : désactivé avec explication quand aucune
+  /// session active n'existe.
+  bool _inscrire = true;
+
   @override
   void dispose() {
     _nom.dispose();
@@ -48,6 +56,11 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
     // — pas de membre ou pas de tarif — aucune ligne à rendre, pas de carte.
     final tarif = ref.watch(baremeCourantProvider)?.montant.value;
     final effet = moisSuivant(ref.watch(horlogeProvider)());
+    // D36 : une session active existe-t-elle ? Sans elle l'interrupteur
+    // reste visible mais désactivé — l'explication se lit, rien ne se cache.
+    final sessionActive =
+        ref.watch(sessionCouranteProvider)?.statut == StatutSession.active;
+    final inscrire = sessionActive && _inscrire;
     return Scaffold(
       appBar: AppBar(title: const Text(AppTexts.nouvelleFamille)),
       body: Form(
@@ -62,6 +75,22 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
               validator: (v) => (v == null || v.trim().isEmpty)
                   ? AppTexts.erreurRequis
                   : null,
+            ),
+            const SizedBox(height: AppSpacing.m),
+            ListTile(
+              key: const Key('interrupteur-inscrire-session'),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: const Text(AppTexts.inscrireSessionActive),
+              subtitle: inscrire
+                  ? null
+                  : const Text(AppTexts.explicationHorsSession),
+              trailing: Switch(
+                value: inscrire,
+                onChanged: sessionActive
+                    ? (v) => setState(() => _inscrire = v)
+                    : null,
+              ),
             ),
             const SizedBox(height: AppSpacing.m),
             TextFormField(
@@ -89,7 +118,7 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
                 label: Text(p.nomComplet),
                 onDeleted: () => setState(() => _choisis.remove(p)),
               ),
-            if (_choisis.isNotEmpty && tarif != null)
+            if (_choisis.isNotEmpty && tarif != null && inscrire)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.m),
                 child: ImpactPreview(
@@ -164,6 +193,9 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final service = ref.read(familleServiceProvider);
+    final inscrire =
+        ref.read(sessionCouranteProvider)?.statut == StatutSession.active &&
+        _inscrire;
     try {
       // Membres « à la volée » : personne d'abord, puis la famille les référence.
       final ids = <int>[];
@@ -172,11 +204,20 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
           p.id ?? await service.creerPersonne(nom: p.nom, prenom: p.prenom),
         );
       }
-      await service.creerFamille(
-        nom: _nom.text.trim(),
-        membres: ids,
-        dateEntree: null, // aujourd'hui : le moteur tranche (règles 4/5).
-      );
+      if (inscrire) {
+        await service.creerFamille(
+          nom: _nom.text.trim(),
+          membres: ids,
+          dateEntree: null, // aujourd'hui : le moteur tranche (règles 4/5).
+        );
+      } else {
+        // D36 : « ne pas inscrire » — la famille naît sans adhésion de
+        // session, ses membres rattachés quand même (règle 5 d'effet).
+        await service.creerFamilleHorsSession(
+          nom: _nom.text.trim(),
+          membres: ids,
+        );
+      }
       navigator.pop(true);
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));

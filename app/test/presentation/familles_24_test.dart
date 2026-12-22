@@ -67,10 +67,10 @@ void main() {
     await creerSession();
     await boot(tester);
 
-    // 1. Écran Familles vide, avec l'appel à créer.
+    // 1. Écran Familles vide, avec l'appel à créer (marbre S02, 6.5).
     container.read(goRouterProvider).go('/familles');
     await tester.pumpAndSettle();
-    expect(find.text(AppTexts.aucuneFamille), findsOneWidget);
+    expect(find.text(AppTexts.aucuneFamilleVide), findsOneWidget);
 
     // 2. Formulaire famille : deux personnes créées à la volée.
     await tester.tap(find.byKey(const Key('bouton-nouvelle-famille')));
@@ -98,16 +98,24 @@ void main() {
       findsNothing,
     ); // pop, pas snackBar
 
-    // 3. Fiche : les 2 membres entrent au 1ᵉʳ avril (règle 5, saisie le 15/03).
+    // 3. Fiche : les 2 membres entrent au 1ᵉʳ avril (règle 5, saisie le 15/03)
+    // — marbre S08 (6.5) : la ligne porte la chip verte « arrive le … ».
     await tester.tap(find.text('Rakoto').first);
     await tester.pumpAndSettle();
-    final effetAvril = AppTexts.membreComptera(DateTime(2025, 4, 1));
+    // Hub S04 (6.5) : les membres sont dans l'onglet Membres (les onglets
+    // non visibles ne sont pas construits).
+    await tester.tap(find.byKey(const Key('onglet-membres')));
+    await tester.pumpAndSettle();
+    final arriveAvril = AppTexts.chipMembreArrive(DateTime(2025, 4, 1));
     expect(find.text('Rana'), findsOneWidget);
     expect(find.text('Bina'), findsOneWidget);
-    expect(find.text(effetAvril), findsNWidgets(2));
+    expect(find.text(arriveAvril), findsNWidgets(2));
 
     // 4. Ajout d'un troisième membre (création à la volée depuis la fiche,
     // puis confirmation — le tap choisit, le bouton écrit, tâche 7 de 6.4).
+    // Hub S04 (6.5) : l'ajout s'ouvre depuis la barre d'actions (« + Membre »).
+    await tester.tap(find.byKey(const Key('bouton-ajouter-membre')));
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('champ-ajouter-membre')),
       'Vojo',
@@ -126,10 +134,11 @@ void main() {
     // passer avant de compter les membres (sinon il en reste un quatrième).
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    expect(find.text(effetAvril), findsNWidgets(3));
+    expect(find.text(arriveAvril), findsNWidgets(3));
 
     // 5. Retrait motivé de Bina : la feuille rend l'effet (tâche 7) puis le
-    // bouton « Retirer Bina » écrit — Bina devient « ne compte plus ».
+    // bouton « Retirer Bina » écrit — Bina porte la chip ambre « quitte le »
+    // (elle compte encore ce mois-ci, marbre S08).
     await _menuMembre(tester, 'Bina');
     await tester.tap(find.text(AppTexts.retirerMembre));
     await tester.pumpAndSettle();
@@ -139,7 +148,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(AppTexts.membreRetire), findsOneWidget);
     expect(
-      find.text(AppTexts.membreNeComptePlusLe(DateTime(2025, 4, 1))),
+      find.text(AppTexts.chipMembreQuitte(DateTime(2025, 4, 1))),
       findsOneWidget,
     );
     // Laisser le SnackBar disparaître : la file Material met le suivant en
@@ -148,7 +157,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // 6. Transfert de Rana vers une autre famille (créée par le moteur pour
-    // que l'écran n'ait qu'à choisir la destination).
+    // que l'écran n'ait qu'à choisir la destination), puis confirmation sur
+    // la feuille S10 (double aperçu F/G, 6.5).
     final annuaire = container.read(familleServiceProvider);
     final p = await annuaire.creerPersonne(nom: 'X');
     final raso = await annuaire.creerFamille(
@@ -165,11 +175,13 @@ void main() {
       find.byKey(Key('destination-transfert-${raso.famille.id}')),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bouton-confirmer-transfert')));
+    await tester.pumpAndSettle();
     expect(find.text(AppTexts.membreTransfere), findsOneWidget);
-    // Chez Rakoto, le départ de Rana est tracé (« ne compte plus », D19) :
-    // deux lignes fermées désormais (Bina retirée + Rana transférée).
+    // Chez Rakoto, le départ de Rana est tracé (chip ambre, D19) : deux
+    // lignes en partance désormais (Bina retirée + Rana transférée).
     expect(
-      find.text(AppTexts.membreNeComptePlusLe(DateTime(2025, 4, 1))),
+      find.text(AppTexts.chipMembreQuitte(DateTime(2025, 4, 1))),
       findsNWidgets(2),
     );
   });

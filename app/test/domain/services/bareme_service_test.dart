@@ -43,6 +43,9 @@ class FakeSessionRepository implements SessionRepository {
   Future<int> nbAdhesionsDe(int sessionId) async => 0;
 
   @override
+  Future<T> transaction<T>(Future<T> Function() action) => action();
+
+  @override
   Future<void> supprimerBrouillon(int sessionId) async =>
       sessions.remove(sessionId);
 

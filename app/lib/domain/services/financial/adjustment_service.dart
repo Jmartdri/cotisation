@@ -100,6 +100,15 @@ PlanLiberation planifierLiberation({
   return PlanLiberation(aAnnuler: aAnnuler, recree: recree, excedent: aLiberer);
 }
 
+/// Résultat de `corrigerMois` (S07) : la baisse est toujours tracée ; le
+/// décaissement n'existe que si l'argent a été remboursé (règle 26).
+class ResultatCorrection {
+  const ResultatCorrection({required this.ajustement, this.decaissement});
+
+  final AjustementObligation ajustement;
+  final Decaissement? decaissement;
+}
+
 /// Ajustement d'obligation (tâche 4.3, D34, règles 25–26) : seule exception
 /// au dû figé, **uniquement à la baisse**. Un seul mécanisme couvre la
 /// régularisation (règle 7) et le remboursement de cotisation (règle 26).
@@ -155,19 +164,7 @@ class AdjustmentService {
       // Règle 31 : la régularisation se trace dans la transaction même, en
       // objet inconnu du filtre (« Ajustement » retombe sur « autre ») car
       // elle touche l'obligation, pas une écriture de caisse.
-      await _journal.journaliser(
-        JournalAudit.tracer(
-          objet: 'Ajustement',
-          objetId: obligation.id,
-          operation: OperationAudit.modification,
-          auteur: auteur,
-          date: dateOnly(ajustement.date),
-          champ: 'du net',
-          valeurAvant: '${obligation.duNet} Ar',
-          valeurApres: '${obligation.duNet - montant.value} Ar',
-          motif: motif,
-        ),
-      );
+      await _journaliserAjustement(obligation, ajustement);
       return AjustementObligation(
         id: id,
         obligationId: ajustement.obligationId,
@@ -178,6 +175,108 @@ class AdjustmentService {
         statut: ajustement.statut,
       );
     });
+  }
+
+  /// S07 (6.5) — « Corriger ce mois » : **baisse seule** (O6), le trop-payé
+  /// libéré repart en crédit, ou ressort en décaissement
+  /// `rembourseCotisation` si `rembourser` — dans la **même transaction**
+  /// que l'ajustement (règle 26). Comme `regulariser`, la libération reprend
+  /// les lettres de la seule obligation : **aucun rejeu FIFO** de la famille
+  /// n'a lieu (O7) ; l'excédent va au crédit, jamais sur une autre obligation.
+  Future<ResultatCorrection> corrigerMois({
+    required int obligationId,
+    required Montant montantRetire,
+    required String motif,
+    required bool rembourser,
+    required int auteur,
+    required DateTime date,
+  }) async {
+    final obligation = await _require(obligationId);
+    // Valide avant toute écriture : 0 < montant ≤ dû net courant (O6), motif
+    // obligatoire — les montants en cause sont dans le message de refus.
+    final ajustement = _nouvelAjustement(
+      obligation,
+      montantRetire,
+      motif,
+      auteur,
+      date,
+    );
+    if (!rembourser) {
+      return ResultatCorrection(
+        ajustement: await regulariser(
+          obligationId: obligationId,
+          montant: montantRetire,
+          motif: motif,
+          auteur: auteur,
+          date: date,
+        ),
+      );
+    }
+    // Une sortie d'argent touche au crédit famille : gestionnaire seul (5.2).
+    final auteurs = _auteurs;
+    if (auteurs != null) {
+      GardeRole.exigerGestionnaire(await auteurs.courant);
+    }
+    final credit = await _caisse.soldeFamille(obligation.familleId);
+    final simulation = _simuler(obligation, montantRetire.value, credit);
+    if (!simulation.estPossible) {
+      throw InsufficientCreditError(
+        'Crédit insuffisant après libération : '
+        '${simulation.creditApresLiberation} Ar disponibles pour un '
+        'remboursement de ${montantRetire.value} Ar (règle 26).',
+        plafond: simulation.creditApresLiberation,
+      );
+    }
+    await _guarderArrieres(obligation);
+    late int ajustementId;
+    final decaissement = await _ajustements.transaction(() async {
+      // Ordre interne imposé : l'ajustement d'abord (il libère l'excédent
+      // vers le crédit), le décaissement ensuite puise dans ce crédit —
+      // le tout avant commit, donc insécable (rollback = rien en base).
+      ajustementId = await _ajustements.insererAjustement(ajustement);
+      await _libererExcedent(obligation, montantRetire.value);
+      await _journaliserAjustement(obligation, ajustement);
+      final sortie = await _decaissements.inserer(
+        Decaissement.payer(
+          sessionId: obligation.sessionId,
+          familleId: obligation.familleId,
+          montant: montantRetire,
+          motif: MotifDecaissement.rembourseCotisation,
+          date: date,
+          traitePar: auteur,
+        ),
+      );
+      await _ajustements.lierDecaissement(
+        ajustementId: ajustementId,
+        decaissementId: sortie.id!,
+      );
+      await _journal.journaliser(
+        JournalAudit.tracer(
+          objet: 'Decaissement',
+          objetId: sortie.id!,
+          operation: OperationAudit.creation,
+          auteur: auteur,
+          date: dateOnly(date),
+          motif:
+              'Remboursement de cotisation (correction S07) : '
+              '${montantRetire.value} Ar (obligation ${obligation.id})',
+        ),
+      );
+      return sortie;
+    });
+    return ResultatCorrection(
+      ajustement: AjustementObligation(
+        id: ajustementId,
+        obligationId: ajustement.obligationId,
+        montant: ajustement.montant,
+        motif: ajustement.motif,
+        date: ajustement.date,
+        auteur: ajustement.auteur,
+        statut: ajustement.statut,
+        decaissementId: decaissement.id,
+      ),
+      decaissement: decaissement,
+    );
   }
 
   /// Simulation S18/S07 avant validation (ne fait aucune écriture).
@@ -266,6 +365,26 @@ class AdjustmentService {
     });
   }
 
+  /// Règle 31 : l'ajustement se trace dans la transaction même, en objet
+  /// inconnu du filtre (« Ajustement » retombe sur « autre ») car il touche
+  /// l'obligation, pas une écriture de caisse.
+  Future<void> _journaliserAjustement(
+    ObligationAjustable obligation,
+    AjustementObligation ajustement,
+  ) => _journal.journaliser(
+    JournalAudit.tracer(
+      objet: 'Ajustement',
+      objetId: obligation.id,
+      operation: OperationAudit.modification,
+      auteur: ajustement.auteur,
+      date: dateOnly(ajustement.date),
+      champ: 'du net',
+      valeurAvant: '${obligation.duNet} Ar',
+      valeurApres: '${obligation.duNet - ajustement.montant.value} Ar',
+      motif: ajustement.motif,
+    ),
+  );
+
   Future<ObligationAjustable> _require(int obligationId) async {
     final obligation = await _ajustements.obligationAjustable(obligationId);
     if (obligation == null) {
@@ -295,6 +414,7 @@ class AdjustmentService {
   }
 
   /// Uniquement à la baisse : `0 < montant ≤ dû net` (hausse refusée, O6).
+  /// Le message de refus porte les deux montants en cause (S07).
   void _valider(Montant montant, ObligationAjustable obligation) {
     if (!montant.isPositive) {
       throw ValidationError(
@@ -304,8 +424,8 @@ class AdjustmentService {
     }
     if (montant.value > obligation.duNet) {
       throw ValidationError(
-        'Un ajustement ne peut pas dépasser le dû net (${obligation.duNet} '
-        'Ar) — jamais à la hausse (O6).',
+        'Le montant demandé (${montant.value} Ar) dépasse le dû net '
+        '(${obligation.duNet} Ar) — jamais à la hausse (O6).',
       );
     }
   }

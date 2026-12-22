@@ -2,6 +2,7 @@
 import 'package:cotisation/domain/models/adhesion_cotisation.dart';
 import 'package:cotisation/domain/models/adhesion_famille.dart';
 import 'package:cotisation/domain/models/famille.dart';
+import 'package:cotisation/domain/models/journal_audit.dart';
 import 'package:cotisation/domain/models/personne.dart';
 import 'package:cotisation/domain/models/session_mois.dart';
 import 'package:cotisation/domain/services/membership_service.dart';
@@ -28,6 +29,10 @@ Personne _personne(int id) => Personne(id: id, nom: 'N$id');
 
 /// Effet des membres fondateurs : dès le 1er janvier de la session.
 final _effetFamille = DateTime(2026, 1, 1);
+
+/// Date de la commande (l'écriture se trace à cette date, engagement M1) —
+/// l'horloge du service est à l'identique.
+final _maintenant = DateTime(2026, 6, 15);
 
 void main() {
   late FakeFamilleRepository familles;
@@ -88,6 +93,8 @@ void main() {
         familleId: 10,
         personneId: 22,
         dateReelle: DateTime(2026, 3, 15),
+        auteur: 1,
+        date: _maintenant,
       );
       expect(a.periode.debutEffet, DateTime(2026, 4, 1));
       expect(a.compteAu(DateTime(2026, 3, 1)), isFalse);
@@ -101,6 +108,8 @@ void main() {
           familleId: 11,
           personneId: 20,
           dateReelle: DateTime(2026, 3, 15),
+          auteur: 1,
+          date: _maintenant,
         ),
         throwsA(isA<OverlapError>()),
       );
@@ -110,7 +119,12 @@ void main() {
     test('famille sortie -> erreur explicite O3, rien n\'est ecrit', () async {
       setUpFamille(statutFamille: StatutFamille.sortie);
       await expectLater(
-        service.ajouterMembre(familleId: 10, personneId: 22),
+        service.ajouterMembre(
+          familleId: 10,
+          personneId: 22,
+          auteur: 1,
+          date: _maintenant,
+        ),
         throwsA(
           isA<IllegalTransitionError>().having(
             (e) => e.message,
@@ -136,6 +150,8 @@ void main() {
           familleId: 10,
           personneId: 22,
           dateReelle: DateTime(2026, 1, 15),
+          auteur: 1,
+          date: _maintenant,
         );
         // max(01/02, 01/03) = 01/03 — aucun mois ouvert n'est reecrit.
         expect(a.periode.debutEffet, DateTime(2026, 3, 1));
@@ -151,6 +167,8 @@ void main() {
         adhesionId: 20,
         motifFin: MotifFinAdhesion.retrait,
         dateReelle: DateTime(2026, 1, 20),
+        auteur: 1,
+        date: _maintenant,
       );
       expect(r.familleSortie, isFalse);
       final a = familles.membres[20]!;
@@ -167,11 +185,15 @@ void main() {
           familleId: 10,
           personneId: 22,
           dateReelle: DateTime(2026, 3, 5),
+          auteur: 1,
+          date: _maintenant,
         );
         await service.retirerMembre(
           adhesionId: entree.id!,
           motifFin: MotifFinAdhesion.retrait,
           dateReelle: DateTime(2026, 3, 25),
+          auteur: 1,
+          date: _maintenant,
         );
         final a = familles.membres[entree.id!]!;
         expect(a.periode.finEffet, a.periode.debutEffet);
@@ -187,11 +209,15 @@ void main() {
         adhesionId: 20,
         motifFin: MotifFinAdhesion.retrait,
         dateReelle: DateTime(2026, 1, 20),
+        auteur: 1,
+        date: _maintenant,
       );
       final r = await service.retirerMembre(
         adhesionId: 21,
         motifFin: MotifFinAdhesion.retrait,
         dateReelle: DateTime(2026, 1, 25),
+        auteur: 1,
+        date: _maintenant,
       );
       expect(r.familleSortie, isTrue);
       expect(r.creditEnAttente, isTrue);
@@ -213,6 +239,8 @@ void main() {
           familleDeId: 10,
           familleVersId: 11,
           dateReelle: DateTime(2026, 3, 15),
+          auteur: 1,
+          date: _maintenant,
         );
         expect(r.finChezF.periode.finEffet, DateTime(2026, 4, 1));
         expect(r.debutChezG.periode.debutEffet, DateTime(2026, 4, 1));
@@ -237,6 +265,8 @@ void main() {
           personneId: 22,
           familleDeId: 10,
           familleVersId: 11,
+          auteur: 1,
+          date: _maintenant,
         ),
         throwsA(isA<ValidationError>()),
       );
@@ -248,12 +278,16 @@ void main() {
         adhesionId: 21,
         motifFin: MotifFinAdhesion.retrait,
         dateReelle: DateTime(2026, 2, 10),
+        auteur: 1,
+        date: _maintenant,
       );
       await service.transfererMembre(
         personneId: 20,
         familleDeId: 10,
         familleVersId: 11,
         dateReelle: DateTime(2026, 3, 15),
+        auteur: 1,
+        date: _maintenant,
       );
       expect(familles.familles[10]!.statut, StatutFamille.sortie);
       expect(familles.familles[11]!.statut, StatutFamille.active);
@@ -268,6 +302,8 @@ void main() {
             personneId: 20,
             familleDeId: 11,
             familleVersId: 10,
+            auteur: 1,
+            date: _maintenant,
           ),
           throwsA(isA<ValidationError>()),
         );
@@ -276,6 +312,8 @@ void main() {
             personneId: 20,
             familleDeId: 10,
             familleVersId: 10,
+            auteur: 1,
+            date: _maintenant,
           ),
           throwsA(isA<ValidationError>()),
         );
@@ -293,6 +331,8 @@ void main() {
           familleId: 10,
           personneId: 22,
           dateReelle: DateTime(2026, 3, 15),
+          auteur: 1,
+          date: _maintenant,
         );
         expect(await service.effectifAu(10, DateTime(2026, 3, 1)), 2);
         expect(await service.effectifAu(10, DateTime(2026, 4, 1)), 3);
@@ -304,22 +344,138 @@ void main() {
       () async {
         setUpFamille();
         await expectLater(
-          service.ajouterMembre(familleId: 999, personneId: 22),
+          service.ajouterMembre(
+            familleId: 999,
+            personneId: 22,
+            auteur: 1,
+            date: _maintenant,
+          ),
           throwsA(isA<ValidationError>()),
         );
         await expectLater(
-          service.ajouterMembre(familleId: 10, personneId: 99),
+          service.ajouterMembre(
+            familleId: 10,
+            personneId: 99,
+            auteur: 1,
+            date: _maintenant,
+          ),
           throwsA(isA<ValidationError>()),
         );
         await expectLater(
           service.retirerMembre(
             adhesionId: 999,
             motifFin: MotifFinAdhesion.retrait,
+            auteur: 1,
+            date: _maintenant,
           ),
           throwsA(isA<ValidationError>()),
         );
         expect(await service.watchMembresActifs(10).first, hasLength(2));
       },
     );
+  });
+
+  group('Trace journal des mouvements (engagement M1, règle 31)', () {
+    test(
+      'ajouter : ligne Adhesion création, résumé avec effet, auteur et date',
+      () async {
+        setUpFamille();
+        await service.ajouterMembre(
+          familleId: 10,
+          personneId: 22,
+          dateReelle: DateTime(2026, 3, 15),
+          auteur: 7,
+          date: _maintenant,
+        );
+        final ligne = familles.journal.singleWhere(
+          (j) => j.objet == 'Adhesion',
+        );
+        expect(ligne.operation, OperationAudit.creation);
+        expect(ligne.motif, 'N22 rejoint F (effet avril 2026)');
+        expect(ligne.auteur, 7);
+        expect(ligne.date, _maintenant); // normalisée au jour civil
+      },
+    );
+
+    test(
+      'retirer : ligne Adhesion modification, motif et effet dans le résumé',
+      () async {
+        setUpFamille();
+        await service.retirerMembre(
+          adhesionId: 20,
+          motifFin: MotifFinAdhesion.retrait,
+          dateReelle: DateTime(2026, 1, 20),
+          auteur: 3,
+          date: _maintenant,
+        );
+        final ligne = familles.journal.singleWhere(
+          (j) => j.objet == 'Adhesion',
+        );
+        expect(ligne.objetId, 20);
+        expect(ligne.operation, OperationAudit.modification);
+        expect(ligne.motif, 'N20 quitte F (motif retrait, effet février 2026)');
+        expect(ligne.auteur, 3);
+      },
+    );
+
+    test('transférer : UNE seule ligne (l\'événement est unique)', () async {
+      setUpFamille();
+      await service.transfererMembre(
+        personneId: 20,
+        familleDeId: 10,
+        familleVersId: 11,
+        dateReelle: DateTime(2026, 3, 15),
+        auteur: 1,
+        date: _maintenant,
+      );
+      final ligne = familles.journal.single;
+      expect(ligne.objet, 'Adhesion');
+      expect(ligne.motif, 'N20 transféré de F vers G (effet avril 2026)');
+    });
+
+    test('dernier membre : la ligne adhesion s\'ajoute à la ligne famille '
+        '(objets distincts, §4.6 intact — pas de double traçage)', () async {
+      setUpFamille();
+      await service.retirerMembre(
+        adhesionId: 20,
+        motifFin: MotifFinAdhesion.retrait,
+        dateReelle: DateTime(2026, 1, 20),
+        auteur: 1,
+        date: _maintenant,
+      );
+      await service.retirerMembre(
+        adhesionId: 21,
+        motifFin: MotifFinAdhesion.retrait,
+        dateReelle: DateTime(2026, 1, 25),
+        auteur: 1,
+        date: _maintenant,
+      );
+      expect(
+        familles.journal.where((j) => j.objet == 'Adhesion'),
+        hasLength(2),
+      );
+      final famille = familles.journal
+          .where((j) => j.objet == 'Famille')
+          .single;
+      expect(famille.motif, contains('§4.6'));
+    });
+
+    test('crash après le point d\'audit : ni adhesion en base, ni ligne '
+        '(l\'audit vit dans la transaction, engagement M1)', () async {
+      setUpFamille();
+      familles.lacherApresJournaliser = true;
+      await expectLater(
+        service.ajouterMembre(
+          familleId: 10,
+          personneId: 22,
+          dateReelle: DateTime(2026, 3, 15),
+          auteur: 1,
+          date: _maintenant,
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(familles.membres, hasLength(2));
+      expect(familles.journal, isEmpty);
+    });
   });
 }

@@ -9,6 +9,8 @@ import '../repositories/famille_repository.dart';
 import '../repositories/session_repository.dart';
 import '../values/date_effects.dart';
 import '../values/horloge.dart';
+import '../values/motifs.dart';
+import '../values/periode_effet.dart';
 import '../values/statuts.dart';
 
 /// Vue de consultation d'une famille : elle reste complète à jamais (D19).
@@ -91,6 +93,30 @@ class FamilleService {
 
       final creee = famille.copyWith(id: familleId);
       return FamilleCreee(famille: creee, adhesion: adhesion);
+    });
+  }
+
+  /// D36 (tranchée 20/12) — création **hors session** : ni adhésion de
+  /// session, ni cotisation ; la famille garde ses membres (règle 5
+  /// d'effet) et sa réintégration passe par la reconduction. Aucun contrôle
+  /// de session : c'est précisément le geste « ne pas inscrire ».
+  Future<Famille> creerFamilleHorsSession({
+    required String nom,
+    required List<int> membres,
+    DateTime? dateEntree,
+  }) async {
+    final entree = dateEntree ?? horloge();
+    final famille = Famille.creer(nom: nom, dateCreation: dateOnly(entree));
+    return _familles.transaction(() async {
+      final familleId = await _familles.insererFamille(famille);
+      for (final personneId in membres) {
+        await _ajouterMembre(
+          familleId: familleId,
+          personneId: personneId,
+          entree: entree,
+        );
+      }
+      return famille.copyWith(id: familleId);
     });
   }
 
@@ -231,24 +257,78 @@ class FamilleService {
   }
 
   /// §4.6 : départ du dernier membre → statut sortie, jamais une suppression.
-  Future<Famille> marquerFamilleSortie(int familleId) async {
+  ///
+  /// [motif] (S12) : le libellé choisi à l'écran est porté par la ligne
+  /// d'audit existante (champ `motif` de `JournalAudit.tracer`, texte libre —
+  /// aucune migration). Optionnel et tolérant : absent, il garde le motif
+  /// générique §4.6.
+  ///
+  /// B1 (revue 6.5) : la clôture **solde ses adhésions ouvertes** dans la
+  /// même transaction. Sans ça, l'index unique `ux_adhesion_famille_en_cours`
+  /// restait accroché aux membres d'une famille sortie — impasse définitive :
+  /// plus aucune adhésion nouvelle acceptée, et `retirerMembre`/
+  /// `transfererMembre` refusent la famille sortie. L'événement restant
+  /// unique, la ligne d'audit est **une seule** ligne « Famille », son
+  /// résumé portant le compte des clôtures (pas une ligne par adhésion).
+  Future<Famille> marquerFamilleSortie(int familleId, {String? motif}) async {
     final courante = await _familleOuErreur(familleId);
     final sortie = courante.marquerSortie();
-    await _familles.majFamille(sortie);
-    await _journaliser(
-      JournalAudit.tracer(
-        objet: 'Famille',
-        objetId: familleId,
-        operation: OperationAudit.modification,
-        auteur: auteur,
-        date: dateOnly(horloge()),
-        champ: 'statut',
-        valeurAvant: courante.statut.name,
-        valeurApres: sortie.statut.name,
-        motif: 'Départ du dernier membre',
+    final reelle = dateOnly(horloge());
+    return _familles.transaction(() async {
+      final ouvertes = (await _familles.membresDeFamille(
+        familleId,
+      )).where((a) => a.estEnCours).toList();
+      for (final a in ouvertes) {
+        await _familles.majAdhesionFamille(_clorePourSortie(a, reelle));
+      }
+      await _familles.majFamille(sortie);
+      final motifPropre = motif?.trim();
+      final libelle = motifPropre == null || motifPropre.isEmpty
+          ? 'Départ du dernier membre'
+          : motifPropre;
+      await _journaliser(
+        JournalAudit.tracer(
+          objet: 'Famille',
+          objetId: familleId,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: dateOnly(horloge()),
+          champ: 'statut',
+          valeurAvant: courante.statut.name,
+          valeurApres: sortie.statut.name,
+          motif: ouvertes.isEmpty
+              ? libelle
+              : '$libelle — ${ouvertes.length} adhésion(s) clôturée(s)',
+        ),
+      );
+      return sortie;
+    });
+  }
+
+  /// Clôture d'une adhésion ouverte par la sortie de sa famille : `fin_effet`
+  /// reste **un 1ᵉʳ de mois exclusif** (README §2 — jamais une date en plein
+  /// mois), au 1ᵉʳ du mois suivant la date réelle : le membre compte encore
+  /// pour le mois de la résiliation, dû en entier (règle 6, comme la carte
+  /// S12). Une adhésion à effet futur se clôt à son propre effet (période
+  /// vide, jamais comptée). Motif `retrait` : l'enum ne connaît pas la
+  /// résiliation — « transfert » mentirait (aucune adhésion nouvelle), la
+  /// raison FR de la clôture vit dans la ligne d'audit « Famille ».
+  AdhesionFamille _clorePourSortie(AdhesionFamille a, DateTime reelle) {
+    final finEffet = moisSuivant(reelle).isBefore(a.periode.debutEffet)
+        ? a.periode.debutEffet
+        : moisSuivant(reelle);
+    return AdhesionFamille(
+      id: a.id,
+      personneId: a.personneId,
+      familleId: a.familleId,
+      debut: a.debut,
+      periode: PeriodeEffet(
+        debutEffet: a.periode.debutEffet,
+        finEffet: finEffet,
       ),
+      fin: reelle.isBefore(a.debut) ? a.debut : reelle,
+      motifFin: MotifFinAdhesion.retrait,
     );
-    return sortie;
   }
 
   /// Consultation : famille + toutes ses adhésions + tous ses membres.

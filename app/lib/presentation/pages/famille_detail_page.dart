@@ -5,30 +5,41 @@ import 'package:go_router/go_router.dart';
 import '../../composition/providers.dart';
 import '../../core/format/app_formats.dart';
 import '../../core/textes/app_texts.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_dims.dart';
-import '../../core/widgets/amount_text.dart';
+import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/impact_preview.dart';
-import '../../core/widgets/section_card.dart';
+import '../../core/widgets/ledger_row.dart';
+import '../../core/widgets/month_strip.dart';
 import '../../core/widgets/status_chip.dart';
 import '../../data/datasources/database.dart'
-    show RetardFamille, TransactionEntry;
-import '../../domain/models/adhesion_famille.dart';
+    show MoisFamille, TransactionEntry;
 import '../../domain/models/famille.dart';
 import '../../domain/services/membership_service.dart' show MembershipService;
 import '../../domain/values/date_effects.dart' show moisSuivant, premierDuMois;
 import '../../domain/values/motifs.dart';
 import '../../domain/values/statuts.dart';
 import '../active_session_provider.dart' show sessionCouranteProvider;
+import '../auth_controller.dart' show auteurIdCourant;
+import '../caisse_controllers.dart' show TypeEcriture;
+import '../corriger_mois_feuille.dart';
 import '../ecriture_detail_sheet.dart';
 import '../familles_controllers.dart';
+import '../mois_detail_feuille.dart';
+import '../ouverture_mois_controllers.dart' show StatutObligationUi;
+import '../personnes_controllers.dart' show familleActuelleProvider;
+import '../resiliation_feuille.dart';
 import '../sessions_controllers.dart'
     show baremeCourantProvider, echeancierProvider;
 import '../ui_mapper.dart';
 import '../versement_controllers.dart' show retardsFamillesProvider;
 
-/// Fiche famille (2.4) : entête (nom, statut, crédit), membres avec effet au
-/// mois suivant visualisé, mouvements (ajouter / retirer / transférer),
-/// marquer sortie, accès dues et transactions. Consultation éternelle (D19).
+/// S04 — Fiche famille en HUB (6.5) : en-tête à trois chiffres (lectures
+/// seules), frise des mois de la famille, bandeau de changements à venir,
+/// onglets Mois · Membres · Argent, barre d'actions fixe (Versement ·
+/// + Membre · ⋯). Famille sortie : en-tête grisé, bandeaux date et crédit
+/// en attente, « + Membre » masqué, Versement conservé (recouvrement).
+/// Consultation éternelle (D19).
 class FamilleDetailPage extends ConsumerWidget {
   const FamilleDetailPage({required this.familleId, super.key});
 
@@ -37,169 +48,151 @@ class FamilleDetailPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final detail = ref.watch(familleDetailProvider(familleId));
-    final membres = ref.watch(membresAvecNomProvider(familleId));
-    final credit = ref.watch(soldeFamilleProvider(familleId));
     return detail.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text(messageErreur(e))),
-      data: (d) => ListView(
-        padding: const EdgeInsets.all(AppSpacing.m),
-        children: [
-          _entete(context, ref, d.famille, credit),
-          SectionCard(
-            titre: AppTexts.membresFamille,
-            enfant: membres.when(
-              loading: () => const LinearProgressIndicator(),
-              error: (e, _) => Text(messageErreur(e)),
-              data: (lignes) => _membres(context, ref, d.famille, lignes),
-            ),
-          ),
-          SectionCard(
-            titre: AppTexts.ajouterMembre,
-            enfant: _AjoutMembre(familleId: familleId),
-          ),
-          SectionCard(
-            titre: AppTexts.duesDeLaFamille,
-            enfant: ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(AppTexts.duesDeLaFamille),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/familles/$familleId/obligations'),
-            ),
-          ),
-          SectionCard(
-            titre: AppTexts.mouvementsCaisse,
-            enfant: _mouvements(context, ref),
-          ),
-        ],
+      // Loading → rien (contrat 6.5 : jamais de spinner sous pumpAndSettle).
+      loading: () => const Scaffold(body: SizedBox.shrink()),
+      error: (e, _) => Scaffold(
+        appBar: AppBar(title: const Text(AppTexts.familles)),
+        body: Center(child: Text(messageErreur(e))),
       ),
+      data: (d) => _hub(context, ref, d.famille),
     );
   }
 
-  /// Journal des écritures (S15) : tap = feuille de détail ; plus les deux
-  /// commandes de caisse qui partent de la famille (F1 encaisser, F4 sortir).
-  Widget _mouvements(BuildContext context, WidgetRef ref) {
-    return Column(
-      children: [
-        Wrap(
-          spacing: AppSpacing.s,
+  Widget _hub(BuildContext context, WidgetRef ref, Famille famille) {
+    final sortie = !famille.estActive;
+    final credit = ref.watch(soldeFamilleProvider(familleId));
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(
           children: [
-            TextButton.icon(
-              key: const Key('nouveau-versement-depuis-famille'),
-              icon: const Icon(Icons.call_received),
-              label: const Text(AppTexts.nouveauVersement),
-              onPressed: () =>
-                  context.push('/versement/nouveau?familleId=$familleId'),
+            Expanded(
+              child: Text(
+                famille.nom,
+                style: sortie
+                    ? const TextStyle(
+                        color: Colors.grey,
+                        fontWeight: FontWeight.w500,
+                      )
+                    : null,
+              ),
             ),
-            TextButton.icon(
-              key: const Key('nouveau-decaissement'),
-              icon: const Icon(Icons.call_made),
-              label: const Text(AppTexts.nouveauDecaissement),
-              onPressed: () =>
-                  context.push('/decaissement/nouveau?familleId=$familleId'),
+            FamilleStatusChip(statutFamilleUi(famille.statut)),
+          ],
+        ),
+      ),
+      body: DefaultTabController(
+        length: 3,
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(AppSpacing.m),
+                children: [
+                  _entete(context, ref, famille, credit),
+                  if (sortie) _bandeauSortie(context, ref),
+                  if (sortie) _bandeauCreditSortie(context, credit),
+                  _friseFamille(context, ref),
+                  _bandeauChangements(context, ref),
+                ],
+              ),
+            ),
+            TabBar(
+              tabs: const [
+                Tab(key: Key('onglet-mois'), text: AppTexts.ongletMois),
+                Tab(key: Key('onglet-membres'), text: AppTexts.ongletMembres),
+                Tab(key: Key('onglet-argent'), text: AppTexts.ongletArgent),
+              ],
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _ongletMois(context, ref),
+                  _ongletMembres(context, ref, famille),
+                  _ongletArgent(context, ref),
+                ],
+              ),
             ),
           ],
         ),
-        ref
-            .watch(transactionsFamilleProvider(familleId))
-            .when(
-              loading: () => const LinearProgressIndicator(minHeight: 2),
-              error: (e, _) => Text(messageErreur(e)),
-              data: (lignes) => lignes.isEmpty
-                  ? Text(AppTexts.aucunMouvement)
-                  : Column(
-                      children: [
-                        for (final t in lignes)
-                          ListTile(
-                            key: Key('mouvement-${t.type}-${t.id}'),
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(
-                              t.type == 'versement'
-                                  ? Icons.call_received
-                                  : Icons.call_made,
-                            ),
-                            title: Text(
-                              '${t.type == 'versement' ? '+' : '−'}'
-                              '${AppFormats.montant(t.montant.value)}',
-                            ),
-                            subtitle: Text(_ligneSecondaire(t)),
-                            trailing: t.statut == StatutEcriture.annule
-                                ? const Text(AppTexts.ecritureAnnulee)
-                                : null,
-                            onTap: () =>
-                                showEcritureDetailSheet(context, ref, t),
-                          ),
-                      ],
-                    ),
-            ),
-      ],
+      ),
+      bottomNavigationBar: _barreActions(context, ref, famille, credit),
     );
   }
 
-  String _ligneSecondaire(TransactionEntry t) {
-    final partes = <String>[
-      AppFormats.date(t.date),
-      if (t.type == 'decaissement' && t.motif != null)
-        libelleMotifDecaissement(t.motif!),
-    ];
-    return partes.join(' · ');
-  }
+  // ------------------------------------------------------------- en-tête S04
 
+  /// Trois chiffres lus (D29/D34, aucune arithmétique d'écran) : reste dû
+  /// (ambre si > 0), crédit (bleu si > 0), cotisation mensuelle avec le
+  /// sous-titre « {n} × {tarif} » (effectif actuel — règle 12).
   Widget _entete(
     BuildContext context,
     WidgetRef ref,
     Famille famille,
     AsyncValue<int> credit,
   ) {
+    final sortie = !famille.estActive;
+    final s = AppSemantiques.de(context);
+    final solde = credit.value;
+    final retards = ref.watch(retardsFamillesProvider);
+    final resteDu = retards.hasValue
+        ? retards.requireValue
+              .where((r) => r.familleId == familleId)
+              .fold<int>(0, (t, r) => t + r.manque.value)
+        : null;
+    final effectif = ref.watch(effectifFamilleProvider(familleId));
+    final tarif = ref.watch(baremeCourantProvider)?.montant.value;
+    final mensuel = effectif.hasValue && tarif != null
+        ? effectif.requireValue * tarif
+        : null;
     return Card(
+      // Famille sortie : en-tête grisé (marbre A7), plus que le passé.
+      color: sortie
+          ? Theme.of(context).colorScheme.surfaceContainerHighest
+          : null,
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.m),
         child: Column(
+          key: const Key('entete-trois-chiffres'),
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text(AppFormats.date(famille.dateCreation)),
+            const SizedBox(height: AppSpacing.s),
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    famille.nom,
-                    style: Theme.of(context).textTheme.titleLarge,
+                  child: _chiffre(
+                    contexte: context,
+                    titre: AppTexts.resteDu,
+                    valeur: resteDu == null
+                        ? null
+                        : AppFormats.montant(resteDu),
+                    couleur: (resteDu ?? 0) > 0 ? s.attention : null,
                   ),
                 ),
-                FamilleStatusChip(statutFamilleUi(famille.statut)),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(AppFormats.date(famille.dateCreation)),
-            const SizedBox(height: AppSpacing.xs),
-            Row(
-              children: [
-                Text(AppTexts.credit),
-                const SizedBox(width: AppSpacing.s),
-                credit.when(
-                  loading: () => const Text(AppTexts.montantVide),
-                  error: (e, _) => Text(messageErreur(e)),
-                  data: (c) => AmountText(c, solde: true),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.s),
-            Wrap(
-              spacing: AppSpacing.s,
-              children: [
-                TextButton.icon(
-                  key: const Key('renommer-famille'),
-                  icon: const Icon(Icons.drive_file_rename_outline),
-                  label: const Text(AppTexts.renommer),
-                  onPressed: () => _renommer(context, ref, famille),
-                ),
-                if (famille.estActive)
-                  TextButton.icon(
-                    key: const Key('marquer-sortie'),
-                    icon: const Icon(Icons.logout),
-                    label: const Text(AppTexts.marquerSortie),
-                    onPressed: () => _marquerSortie(context, ref, famille),
+                Expanded(
+                  child: _chiffre(
+                    contexte: context,
+                    titre: AppTexts.credit,
+                    valeur: solde == null ? null : AppFormats.montant(solde),
+                    couleur: (solde ?? 0) > 0 ? s.info : null,
                   ),
+                ),
+                Expanded(
+                  child: _chiffre(
+                    contexte: context,
+                    titre: AppTexts.parMois,
+                    valeur: mensuel == null
+                        ? null
+                        : AppFormats.montant(mensuel),
+                    sousTitre: effectif.hasValue && tarif != null
+                        ? AppTexts.cotisationSousTitre(
+                            effectif.requireValue,
+                            _sansUnite(AppFormats.montant(tarif)),
+                          )
+                        : null,
+                  ),
+                ),
               ],
             ),
           ],
@@ -208,36 +201,654 @@ class FamilleDetailPage extends ConsumerWidget {
     );
   }
 
-  Widget _membres(
+  Widget _chiffre({
+    required BuildContext contexte,
+    required String titre,
+    String? valeur,
+    Color? couleur,
+    String? sousTitre,
+  }) {
+    final theme = Theme.of(contexte);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(titre, style: theme.textTheme.labelMedium),
+        Text(
+          valeur ?? AppTexts.montantVide,
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: couleur,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        if (sousTitre != null)
+          Text(sousTitre, style: theme.textTheme.bodySmall),
+      ],
+    );
+  }
+
+  // -------------------------------------------------- frise des mois famille
+
+  /// Une pastille par mois de la session (états lus — voir `watchMoisFamille`) ;
+  /// le tap pousse S06 (branché T3), les mois non facturés restent inertes.
+  Widget _friseFamille(BuildContext context, WidgetRef ref) {
+    final lignes = ref.watch(moisFamilleProvider(familleId));
+    return lignes.when(
+      loading: () => const SizedBox.shrink(),
+      error: (e, _) => Text(messageErreur(e)),
+      data: (mois) {
+        if (mois.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+          child: MonthStrip.etats(
+            key: const Key('month-strip-famille'),
+            puces: [for (final m in mois) _puce(context, ref, m)],
+          ),
+        );
+      },
+    );
+  }
+
+  PuceMois _puce(BuildContext context, WidgetRef ref, MoisFamille l) {
+    final etat = !l.facturee
+        ? (l.statutMois == StatutSessionMois.aVenir
+              ? EtatPuceMois.aVenir
+              : EtatPuceMois.enAttente)
+        : l.annulee
+        ? EtatPuceMois.annule
+        : l.manque <= 0
+        ? EtatPuceMois.solde
+        : l.paye > 0
+        ? EtatPuceMois.partiel
+        : EtatPuceMois.enAttente;
+    return PuceMois(
+      etiquette: AppTexts.moisCourt[l.debut.month - 1],
+      tooltip: AppFormats.mois(l.debut),
+      etat: etat,
+      complement: etat == EtatPuceMois.partiel
+          ? AppFormats.montant(l.manque)
+          : null,
+      // Tap → S06 (feuille détail du mois, T3) ; un mois non facturé (à
+      // venir) n'a rien à détailler — pastille inerte, jamais un crash.
+      onTap: l.facturee
+          ? () => showMoisDetailSheet(context, ref, l, familleId: familleId)
+          : null,
+    );
+  }
+
+  // ------------------------------------------------ bandeaux (sortie, futur)
+
+  /// Bandeau « Famille sortie le {date} » — date LUE (départ de la dernière
+  /// tête, §4.6) ; « Réactiver » n'existe pas (O3 non tranché, A7).
+  Widget _bandeauSortie(BuildContext context, WidgetRef ref) {
+    final date = ref.watch(dateSortieFamilleProvider(familleId));
+    final texte = date.value != null
+        ? AppTexts.familleSortieLe(AppFormats.date(date.value!))
+        : AppTexts.familleSortie;
+    return _bandeau(
+      cle: const Key('bandeau-sortie'),
+      icone: Icons.logout,
+      couleur: AppSemantiques.de(context).sortie,
+      texte: texte,
+    );
+  }
+
+  /// Bandeau bleu « Crédit {m} en attente » + bouton Rembourser (S18,
+  /// motif `rembourse_credit`) — le crédit d'une famille sortie s'éteint,
+  /// il doit rester remboursable (jamais perdu).
+  Widget _bandeauCreditSortie(BuildContext context, AsyncValue<int> credit) {
+    final c = credit.value;
+    if (c == null || c <= 0) return const SizedBox.shrink();
+    final s = AppSemantiques.de(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: Container(
+        key: const Key('bandeau-credit-sortie'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s,
+          vertical: AppSpacing.xs,
+        ),
+        decoration: BoxDecoration(
+          color: s.info.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(AppRadius.m),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.savings_outlined, size: AppSizes.icone, color: s.info),
+            const SizedBox(width: AppSpacing.s),
+            Expanded(
+              child: Text(
+                AppTexts.creditEnAttenteBandeau(AppFormats.montant(c)),
+              ),
+            ),
+            FilledButton.tonal(
+              key: const Key('bouton-rembourser-credit'),
+              onPressed: () => context.push(
+                '/decaissement/nouveau?familleId=$familleId'
+                '&motif=rembourseCredit',
+              ),
+              child: const Text(AppTexts.rembourser),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Bandeau des changements à venir (masqué sans mouvement de membres) :
+  /// « Au 1ᵉʳ {mois} : {±n} membres → {nouveau mensuel} par mois » — effectif
+  /// et tarif projetus LUS (`watchChangementsFamilleAu1er`).
+  Widget _bandeauChangements(BuildContext context, WidgetRef ref) {
+    final changements = ref.watch(changementsFamilleProvider(familleId));
+    final c = changements.value;
+    if (c == null || c.vide) return const SizedBox.shrink();
+    final session = ref.watch(sessionCouranteProvider);
+    if (session?.id == null) return const SizedBox.shrink();
+    final premier = MembershipService.premierMoisNonOuvert(
+      ref.watch(echeancierProvider(session!.id!)).value ?? const [],
+    );
+    if (premier == null) return const SizedBox.shrink();
+    return _bandeau(
+      cle: const Key('bandeau-changements'),
+      icone: Icons.info_outline,
+      couleur: AppSemantiques.de(context).info,
+      texte: AppTexts.bandeauChangementsFamille(
+        AppFormats.mois(premier),
+        AppTexts.deltaMembres(c.entrees, c.sorties),
+        AppFormats.montant(c.duApres),
+      ),
+    );
+  }
+
+  Widget _bandeau({
+    required Key cle,
+    required IconData icone,
+    required Color couleur,
+    required String texte,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: Row(
+        key: cle,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icone, size: AppSizes.icone, color: couleur),
+          const SizedBox(width: AppSpacing.s),
+          Expanded(child: Text(texte)),
+        ],
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------- les onglets
+
+  /// Onglet Mois (S05) : les mois de la session pour cette famille, **du plus
+  /// récent à l'ancien** — sous-titre « {dû net} · {effectif figé} membres »,
+  /// payé avec mini-barre proportionnelle, `StatusPill` ; à venir = ligne
+  /// pointillée non cliquable ; annulé = libellé barré. Tap → S06.
+  Widget _ongletMois(BuildContext context, WidgetRef ref) {
+    final lignes = ref.watch(moisFamilleProvider(familleId));
+    return lignes.when(
+      loading: () => const SizedBox.shrink(),
+      error: (e, _) => Center(child: Text(messageErreur(e))),
+      data: (mois) => ListView(
+        padding: const EdgeInsets.all(AppSpacing.m),
+        children: [
+          for (final l in mois.reversed)
+            if (l.facturee)
+              _ligneMois(context, ref, l)
+            else if (l.statutMois == StatutSessionMois.aVenir)
+              _ligneAVenir(context, l)
+            else
+              ListTile(
+                key: Key('ligne-mois-${l.sessionMoisId}'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                title: Text(AppFormats.mois(l.debut)),
+                subtitle: Text(AppTexts.obligationEnAttente),
+                trailing: const ObligationStatusChip(
+                  StatutObligationUi.enAttente,
+                ),
+                // Mois ouvert non encore facturé : rien à détailler.
+                onTap: null,
+              ),
+        ],
+      ),
+    );
+  }
+
+  /// Ligne d'un mois facturé : valeurs lues (`watchMoisFamille`), annulée
+  /// barrée, tap → feuille S06.
+  Widget _ligneMois(BuildContext context, WidgetRef ref, MoisFamille l) {
+    return ListTile(
+      key: Key('ligne-mois-${l.sessionMoisId}'),
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: Text(
+        AppFormats.mois(l.debut),
+        style: l.annulee
+            ? const TextStyle(decoration: TextDecoration.lineThrough)
+            : null,
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            AppTexts.moisEffectif(AppFormats.montant(l.duNet), l.effectif ?? 0),
+          ),
+          if (!l.annulee)
+            Row(
+              children: [
+                Text(AppTexts.moisPaye(AppFormats.montant(l.paye))),
+                const SizedBox(width: AppSpacing.s),
+                Expanded(
+                  child: SizedBox(
+                    height: 6,
+                    child: LinearProgressIndicator(
+                      key: Key('mini-barre-${l.sessionMoisId}'),
+                      value: l.duNet > 0
+                          ? (l.paye / l.duNet).clamp(0.0, 1.0)
+                          : 1.0,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+      trailing: ObligationStatusChip(_statutObligationUi(l)),
+      onTap: () => showMoisDetailSheet(context, ref, l, familleId: familleId),
+    );
+  }
+
+  /// Ligne d'un mois **à venir** (marbre S05) : pointillée, texte « Ouvre le
+  /// 1ᵉʳ {mois} », **non cliquable** — il n'existe encore rien à détailler.
+  Widget _ligneAVenir(BuildContext context, MoisFamille l) {
+    return Padding(
+      key: Key('ligne-mois-${l.sessionMoisId}'),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  AppFormats.mois(l.debut),
+                  style: const TextStyle(color: Colors.grey),
+                ),
+              ),
+              const Text('┄', style: TextStyle(color: Colors.grey)),
+            ],
+          ),
+          Text(AppTexts.moisOuvreLe(AppFormats.mois(l.debut))),
+          const SizedBox(height: AppSpacing.xs),
+          SizedBox(
+            height: 3,
+            child: CustomPaint(
+              key: Key('pointille-mois-${l.sessionMoisId}'),
+              painter: _TraceurPointilles(
+                AppSemantiques.de(context).info.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  StatutObligationUi _statutObligationUi(MoisFamille l) {
+    if (l.annulee) return StatutObligationUi.annulee;
+    if (l.manque <= 0) return StatutObligationUi.solde;
+    return l.paye > 0
+        ? StatutObligationUi.partiel
+        : StatutObligationUi.enAttente;
+  }
+
+  /// Onglet Membres (S08) : en-tête « Effectif actuel … · au 1ᵉʳ {mois} »
+  /// (mêmes valeurs LUES que le bandeau S04, masqué sans changement), lignes
+  /// avec initiale, « depuis {mois année} » et chips d'événement (verte à
+  /// l'arrivée, ambre au départ), menu retirer / transférer / fiche personne,
+  /// et section repliée « Anciens membres » (nom, période, motif — D19).
+  Widget _ongletMembres(BuildContext context, WidgetRef ref, Famille famille) {
+    final membres = ref.watch(membresAvecNomProvider(familleId));
+    final premier = _premierDuMoisCourant(ref);
+    return membres.when(
+      loading: () => const SizedBox.shrink(),
+      error: (e, _) => Center(child: Text(messageErreur(e))),
+      data: (lignes) {
+        // Une seule lecture rend présent et passé : l'adhésion dont la fin
+        // d'effet est atteinte descend dans « Anciens membres » ; celle qui
+        // part à effet futur reste en liste avec sa chip ambre.
+        final anciens = lignes.where((l) => !_estPresente(l, premier)).toList();
+        final liste = lignes.where((l) => !anciens.contains(l)).toList();
+        return ListView(
+          padding: const EdgeInsets.all(AppSpacing.m),
+          children: [
+            _enTeteEffectif(context, ref),
+            if (liste.isEmpty) Text(AppTexts.aucunePersonne),
+            for (final l in liste)
+              _ligneMembre(context, ref, famille, l, premier),
+            if (anciens.isNotEmpty) _anciensMembres(anciens),
+          ],
+        );
+      },
+    );
+  }
+
+  /// En-tête S08 : effectif actuel lu + effectif projeté au 1ᵉʳ du prochain
+  /// mois non ouvert (`watchChangementsFamilleAu1er`, même source que le
+  /// bandeau S04) ; la ligne entière disparaît sans changement.
+  Widget _enTeteEffectif(BuildContext context, WidgetRef ref) {
+    final changements = ref.watch(changementsFamilleProvider(familleId)).value;
+    final session = ref.watch(sessionCouranteProvider);
+    final moisCible = session?.id == null
+        ? null
+        : ref.watch(premierMoisNonOuvertProvider(session!.id!));
+    if (changements == null || changements.vide || moisCible == null) {
+      return const SizedBox.shrink();
+    }
+    final effectif = ref.watch(effectifFamilleProvider(familleId)).value;
+    if (effectif == null) return const SizedBox.shrink();
+    return Padding(
+      key: const Key('entete-effectif-s08'),
+      padding: const EdgeInsets.only(bottom: AppSpacing.s),
+      child: Text(
+        AppTexts.effectifEnTeteS08(
+          effectif,
+          AppFormats.mois(moisCible),
+          changements.effectifApres,
+        ),
+        style: Theme.of(context).textTheme.titleSmall,
+      ),
+    );
+  }
+
+  /// Ligne de membre S08 : pastille d'initiale, nom, « depuis » (date d'effet
+  /// lue) et chip d'événement quand la ligne bouge au prochain mois.
+  Widget _ligneMembre(
     BuildContext context,
     WidgetRef ref,
     Famille famille,
-    List<MembreAvecNom> lignes,
+    MembreAvecNom l,
+    DateTime premier,
   ) {
-    if (lignes.isEmpty) return Text(AppTexts.aucunePersonne);
-    final premier = _premierDuMoisCourant(ref);
-    return Column(
+    final a = l.adhesion;
+    final arrive = a.estEnCours && !a.compteAu(premier);
+    // En liste principale avec une fin d'effet = départ à effet futur (il
+    // compte encore ce mois-ci) ; le menu se tait, il est déjà parti.
+    final quitte = a.periode.finEffet != null;
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: CircleAvatar(
+        radius: 16,
+        child: Text(l.nom.isEmpty ? '?' : l.nom.characters.first.toUpperCase()),
+      ),
+      title: Text(l.nom),
+      subtitle: Text(AppTexts.depuisLe(AppFormats.mois(a.periode.debutEffet))),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (arrive)
+            _chipEvenement(
+              adhesionId: a.id!,
+              effet: a.periode.debutEffet,
+              arrivee: true,
+            ),
+          if (quitte)
+            _chipEvenement(
+              adhesionId: a.id!,
+              effet: a.periode.finEffet!,
+              arrivee: false,
+            ),
+          if (a.estEnCours && famille.estActive)
+            _actionsMembre(context, ref, famille, l),
+        ],
+      ),
+    );
+  }
+
+  /// Chip d'événement S08 : verte « arrive le 1ᵉʳ {mois} », ambre « quitte le
+  /// 1ᵉʳ {mois} » (couleurs sémantiques, même logique que les pastilles).
+  Widget _chipEvenement({
+    required int adhesionId,
+    required DateTime effet,
+    required bool arrivee,
+  }) {
+    return Builder(
+      builder: (context) {
+        final s = AppSemantiques.de(context);
+        final couleur = arrivee ? s.entree : s.attention;
+        return Chip(
+          key: Key('chip-${arrivee ? 'arrive' : 'quitte'}-$adhesionId'),
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          backgroundColor: couleur.withValues(alpha: 0.15),
+          side: BorderSide(color: couleur.withValues(alpha: 0.4)),
+          avatar: Icon(
+            arrivee ? Icons.login : Icons.logout,
+            size: AppSizes.icone,
+            color: couleur,
+          ),
+          label: Text(
+            arrivee
+                ? AppTexts.chipMembreArrive(effet)
+                : AppTexts.chipMembreQuitte(effet),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Section repliée « Anciens membres » : adhésions closes, nom + période +
+  /// motif (le passé reste consultable, jamais effacé — D19).
+  Widget _anciensMembres(List<MembreAvecNom> anciens) {
+    return ExpansionTile(
+      key: const Key('section-anciens-membres'),
+      title: Text(AppTexts.anciensMembres),
       children: [
-        for (final l in lignes)
+        for (final l in anciens)
           ListTile(
+            key: Key('ancien-membre-${l.adhesion.id}'),
             dense: true,
             contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.person_outline),
             title: Text(l.nom),
-            subtitle: Text(_statutMembre(l.adhesion, premier)),
-            trailing: l.adhesion.estEnCours && famille.estActive
-                ? _actionsMembre(context, ref, famille, l)
-                : null,
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  AppTexts.periodeDeAMois(
+                    AppFormats.mois(l.adhesion.periode.debutEffet),
+                    AppFormats.mois(l.adhesion.periode.finEffet!),
+                  ),
+                ),
+                if (l.adhesion.motifFin != null)
+                  Text(libelleMotifFinAdhesion(l.adhesion.motifFin!)),
+              ],
+            ),
           ),
       ],
     );
   }
 
-  String _statutMembre(AdhesionFamille a, DateTime premier) {
-    if (a.compteAu(premier)) return AppTexts.compteCeMois;
-    if (!a.estEnCours && a.periode.finEffet != null) {
-      return AppTexts.membreNeComptePlusLe(a.periode.finEffet!);
-    }
-    return AppTexts.membreComptera(a.periode.debutEffet);
+  /// Onglet Argent : S11 (6.5 T6) — bloc Crédit en tête (masqué si 0),
+  /// segmenté Tout · Versements · Décaissements, `LedgerRow` signée (même
+  /// composant que la caisse S17), annulée grisée barrée, ressaisie portant
+  /// la mention « remplace le versement du … ». Tap → feuille S15 (existante).
+  Widget _ongletArgent(BuildContext context, WidgetRef ref) {
+    return _OngletArgent(familleId: familleId);
+  }
+
+  // ------------------------------------------------- barre d'actions fixe
+
+  /// [ Versement ] [ + Membre ] [ ⋯ ] — sortie : + Membre masqué, Versement
+  /// conservé (recouvrement d'arriérés, A7).
+  Widget _barreActions(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+    AsyncValue<int> credit,
+  ) {
+    return Material(
+      elevation: 8,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.s),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  key: const Key('bouton-versement'),
+                  // Ce geste est aussi la reprise de saisie après un refus
+                  // (S16) : un key pour le retrouver.
+                  icon: const Icon(Icons.call_received),
+                  label: const Text(AppTexts.versement),
+                  onPressed: () =>
+                      context.push('/versement/nouveau?familleId=$familleId'),
+                ),
+              ),
+              if (famille.estActive) ...[
+                const SizedBox(width: AppSpacing.s),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('bouton-ajouter-membre'),
+                    icon: const Icon(Icons.person_add_alt),
+                    label: const Text(AppTexts.boutonMembre),
+                    onPressed: () => _feuilleAjoutMembre(context, ref, famille),
+                  ),
+                ),
+              ],
+              const SizedBox(width: AppSpacing.s),
+              _menuFamille(context, ref, famille, credit),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// S09 (feuille) : l'ajout de membre 6.4 (recherche → tap = choisir →
+  /// aperçu lu → bouton qui écrit) est lancé depuis la barre d'actions.
+  void _feuilleAjoutMembre(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: AppSpacing.m,
+            right: AppSpacing.m,
+            top: AppSpacing.s,
+            bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+          ),
+          child: SingleChildScrollView(
+            child: _AjoutMembre(
+              familleId: familleId,
+              onProposerTransfert: (nom, personneId, familleActuelle) {
+                // La feuille d'ajout s'efface, S10 prérempli la remplace :
+                // membre = le candidat, destination = la famille courante.
+                Navigator.of(context).pop();
+                _feuilleTransfert(
+                  context,
+                  ref,
+                  nom: nom,
+                  personneId: personneId,
+                  familleDe: familleActuelle,
+                  familleVers: famille,
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Menu ⋯ : Rembourser le crédit (S18 — MASQUÉ si crédit = 0) · Décaisser
+  /// un secours (S18) · Modifier le nom (feuille tracée existante) · Résilier
+  /// (S12, comportement actuel conservé) · Historique de la famille (S25
+  /// filtré).
+  Widget _menuFamille(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+    AsyncValue<int> credit,
+  ) {
+    final aDuCredit = (credit.value ?? 0) > 0;
+    return PopupMenuButton<String>(
+      key: const Key('menu-plus-famille'),
+      tooltip: AppTexts.historique,
+      icon: const Icon(Icons.more_vert),
+      onSelected: (v) => switch (v) {
+        'rembourser' => context.push(
+          '/decaissement/nouveau?familleId=$familleId&motif=rembourseCredit',
+        ),
+        'secours' => context.push('/decaissement/nouveau?familleId=$familleId'),
+        'renommer' => _renommer(context, ref, famille),
+        'sortie' => _marquerSortie(context, ref, famille),
+        'historique' => context.push('/plus/audit?familleId=$familleId'),
+        _ => null,
+      },
+      itemBuilder: (context) => [
+        if (aDuCredit)
+          const PopupMenuItem(
+            key: Key('menu-rembourser-credit'),
+            value: 'rembourser',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.savings_outlined),
+              title: Text(AppTexts.motifRembourseCredit),
+            ),
+          ),
+        const PopupMenuItem(
+          key: Key('menu-decaisser-secours'),
+          value: 'secours',
+          child: ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.volunteer_activism_outlined),
+            title: Text(AppTexts.decaisserUnSecours),
+          ),
+        ),
+        const PopupMenuItem(
+          key: Key('renommer-famille'),
+          value: 'renommer',
+          child: ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.drive_file_rename_outline),
+            title: Text(AppTexts.renommer),
+          ),
+        ),
+        if (famille.estActive)
+          const PopupMenuItem(
+            key: Key('marquer-sortie'),
+            value: 'sortie',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.logout),
+              title: Text(AppTexts.marquerSortie),
+            ),
+          ),
+        const PopupMenuItem(
+          key: Key('menu-historique-famille'),
+          value: 'historique',
+          child: ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.receipt_long_outlined),
+            title: Text(AppTexts.historiqueDeLaFamille),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _actionsMembre(
@@ -250,9 +861,13 @@ class FamilleDetailPage extends ConsumerWidget {
       key: Key('actions-membre-${l.adhesion.id}'),
       onSelected: (v) {
         if (v == 'retirer') {
-          _retirer(context, ref, l);
+          _retirer(context, ref, famille, l);
         } else if (v == 'transfert') {
           _transfere(context, ref, famille, l);
+        } else if (v == 'fiche') {
+          // S24 : la fiche personne est la source de son identité ; l'accès
+          // passe par le membre, l'écriture reste tracée là-bas.
+          context.push('/plus/personnes/${l.adhesion.personneId}');
         }
       },
       itemBuilder: (context) => [
@@ -272,6 +887,15 @@ class FamilleDetailPage extends ConsumerWidget {
             title: const Text(AppTexts.transfertMembre),
           ),
         ),
+        const PopupMenuItem(
+          key: Key('menu-modifier-personne'),
+          value: 'fiche',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.badge_outlined),
+            title: Text(AppTexts.modifierLaPersonne),
+          ),
+        ),
       ],
     );
   }
@@ -281,39 +905,27 @@ class FamilleDetailPage extends ConsumerWidget {
     return DateTime(maintenant.year, maintenant.month);
   }
 
-  // --- Aperçus d'impact 6.4 (lectures réelles, aucune dette ressaisie) -------
-
-  /// Conséquences S12 (README) : le mois courant est dû en entier ; les
-  /// arriérés viennent de la lecture des retards, le crédit du solde famille.
-  List<String> _lignesSortie(WidgetRef ref, int familleId) {
-    final lignes = <String>[
-      AppTexts.sortieDernierMoisDu(
-        AppFormats.mois(premierDuMois(ref.watch(horlogeProvider)())),
-      ),
-    ];
-    final arriere =
-        (ref.watch(retardsFamillesProvider).value ?? const <RetardFamille>[])
-            .where((r) => r.familleId == familleId)
-            .fold<int>(0, (t, r) => t + r.manque.value);
-    if (arriere > 0) {
-      lignes.add(AppTexts.sortieArrieres(AppFormats.montant(arriere)));
-    }
-    final credit = ref.watch(soldeFamilleProvider(familleId)).value;
-    if (credit != null && credit > 0) {
-      lignes.add(AppTexts.sortieCredit(AppFormats.montant(credit)));
-    }
-    if (arriere == 0 && (credit ?? 0) == 0) {
-      lignes.add(AppTexts.sortieSansSolde);
-    }
-    return lignes;
+  /// Mois d'effet qu'un mouvement choisi aujourd'hui produira : 1ᵉʳ du mois
+  /// suivant, glissant au premier mois non ouvert (mêmes lectures que le
+  /// moteur, comme `_AjoutMembre._moisEffet`).
+  DateTime _effetMembre(WidgetRef ref) {
+    final plancher = moisSuivant(ref.read(horlogeProvider)());
+    final session = ref.read(sessionCouranteProvider);
+    if (session?.id == null) return plancher;
+    final nonOuvert = ref.read(premierMoisNonOuvertProvider(session!.id!));
+    return nonOuvert != null && nonOuvert.isAfter(plancher)
+        ? nonOuvert
+        : plancher;
   }
+
+  // --- Aperçus d'impact 6.4 (lectures réelles, aucune dette ressaisie) -------
 
   /// Effet d'un retrait (règle 6, celle de `retirerMembre`) : le membre
   /// compte encore ce mois-ci ; du mensuel avant/après = têtes lues × tarif
-  /// courant. Dernier membre → la famille sera résiliée (§4.6).
+  /// du mois d'effet (I3). Dernier membre → la famille sera résiliée (§4.6).
   List<String> _lignesRetrait(WidgetRef ref, MembreAvecNom l) {
-    final tarif = ref.watch(baremeCourantProvider)?.montant.value ?? 0;
     final maintenant = ref.watch(horlogeProvider)();
+    final tarif = _tarifAu(ref, moisSuivant(maintenant)) ?? 0;
     final premier = premierDuMois(maintenant);
     final membres = ref.watch(membresAvecNomProvider(l.adhesion.familleId));
     final compte = membres.value == null
@@ -363,65 +975,42 @@ class FamilleDetailPage extends ConsumerWidget {
     }
   }
 
-  /// S12 — La confirmation rend ce que la sortie IMPLIQUE (README : dernier
-  /// mois dû, arriérés à recouvrer, crédit en attente), recalculée en direct
-  /// depuis les lectures réelles — jamais une dette ressaisie à la main.
+  /// S12 — ouvrir la feuille de résiliation : les trois cartes de
+  /// conséquences y sont recalculées en direct (jamais une dette ressaisie à
+  /// la main) et le ConfirmSheet précède l'écriture du moteur.
   Future<void> _marquerSortie(
     BuildContext context,
     WidgetRef ref,
-    Famille famille,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final service = ref.read(familleServiceProvider);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text(AppTexts.marquerSortie),
-        content: Consumer(
-          builder: (context, ref, _) =>
-              ImpactPreview(lignes: _lignesSortie(ref, famille.id!)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text(AppTexts.annuler),
-          ),
-          FilledButton(
-            key: const Key('bouton-confirmer'),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text(AppTexts.marquerSortie),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    try {
-      await service.marquerFamilleSortie(famille.id!);
-      messenger.showSnackBar(
-        const SnackBar(content: Text(AppTexts.familleSortieMarquee)),
-      );
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
-    }
-  }
+    Famille famille, {
+    String? motif,
+  }) => showResiliationSheet(context, ref, famille, motifRecueilli: motif);
 
   /// S09 retirer — la feuille de retrait rend l'effet du départ (le membre
   /// compte encore ce mois-ci, plus à partir du 1ᵉʳ suivant — règle 6, celle
   /// de `retirerMembre`/`ResultatSortie`) AU-DESSUS du bouton, et n'apparaît
   /// qu'une fois le motif choisi (formulaire incomplet → pas d'aperçu).
+  /// Dernière tête (marbre 6.5) : le bouton devient « Continuer vers la
+  /// résiliation » — le retrait seul n'écrit rien, la résiliation conclut.
   Future<void> _retirer(
     BuildContext context,
     WidgetRef ref,
+    Famille famille,
     MembreAvecNom l,
   ) async {
     final messenger = ScaffoldMessenger.of(context);
     final service = ref.read(membershipServiceProvider);
-    final motif = await _feuilleRetrait(context, l);
-    if (motif == null) return;
+    final choix = await _feuilleRetrait(context, ref, l);
+    if (choix == null || !context.mounted) return;
+    if (choix is _SuiteRetrait) {
+      await _marquerSortie(context, ref, famille, motif: choix.libelleMotif);
+      return;
+    }
     try {
       final r = await service.retirerMembre(
         adhesionId: l.adhesion.id!,
-        motifFin: motif,
+        motifFin: choix as MotifFinAdhesion,
+        auteur: auteurIdCourant(ref),
+        date: ref.read(horlogeProvider)(),
       );
       messenger.showSnackBar(
         SnackBar(
@@ -437,65 +1026,95 @@ class FamilleDetailPage extends ConsumerWidget {
     }
   }
 
-  Future<MotifFinAdhesion?> _feuilleRetrait(
+  /// Retourne le [MotifFinAdhesion] choisi, [_SuiteRetrait.resilier] quand
+  /// le dernier membre bascule vers S12, ou null (annulé).
+  Future<Object?> _feuilleRetrait(
     BuildContext context,
+    WidgetRef ref,
     MembreAvecNom l,
   ) {
     MotifFinAdhesion? choisi;
-    return showDialog<MotifFinAdhesion>(
+    return showDialog<Object>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, rejoue) => AlertDialog(
-          title: const Text(AppTexts.retirerMembre),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(l.nom),
-              const SizedBox(height: AppSpacing.s),
-              Wrap(
-                spacing: AppSpacing.xs,
+      builder: (dialogContext) => Consumer(
+        builder: (context, ref, _) {
+          final derniereTete = _estDerniereTete(ref, l);
+          return StatefulBuilder(
+            builder: (context, rejoue) => AlertDialog(
+              title: const Text(AppTexts.retirerMembre),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final (motif, libelle) in const [
-                    (MotifFinAdhesion.retrait, AppTexts.motifRetrait),
-                    (MotifFinAdhesion.autre, AppTexts.motifAutre),
-                  ])
-                    FilterChip(
-                      key: Key('motif-${motif.name}'),
-                      label: Text(libelle),
-                      selected: choisi == motif,
-                      onSelected: (_) => rejoue(() => choisi = motif),
+                  Text(l.nom),
+                  const SizedBox(height: AppSpacing.s),
+                  Wrap(
+                    spacing: AppSpacing.xs,
+                    children: [
+                      for (final (motif, libelle) in const [
+                        (MotifFinAdhesion.retrait, AppTexts.motifRetrait),
+                        (MotifFinAdhesion.autre, AppTexts.motifAutre),
+                      ])
+                        FilterChip(
+                          key: Key('motif-${motif.name}'),
+                          label: Text(libelle),
+                          selected: choisi == motif,
+                          onSelected: (_) => rejoue(() => choisi = motif),
+                        ),
+                    ],
+                  ),
+                  if (choisi != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.s),
+                      child: ImpactPreview(lignes: _lignesRetrait(ref, l)),
                     ),
                 ],
               ),
-              if (choisi != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.s),
-                  child: Consumer(
-                    builder: (context, ref, _) =>
-                        ImpactPreview(lignes: _lignesRetrait(ref, l)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text(AppTexts.annuler),
+                ),
+                FilledButton(
+                  key: const Key('bouton-confirmer-retrait'),
+                  onPressed: choisi == null
+                      ? null
+                      : () => Navigator.pop(
+                          dialogContext,
+                          derniereTete
+                              ? _SuiteRetrait(libelleMotifFinAdhesion(choisi!))
+                              : (choisi as Object),
+                        ),
+                  child: Text(
+                    derniereTete
+                        ? AppTexts.continuerVersResiliation
+                        : AppTexts.retirerMembreNom(l.nom),
                   ),
                 ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text(AppTexts.annuler),
+              ],
             ),
-            FilledButton(
-              key: const Key('bouton-confirmer-retrait'),
-              onPressed: choisi == null
-                  ? null
-                  : () => Navigator.pop(dialogContext, choisi),
-              child: Text(AppTexts.retirerMembreNom(l.nom)),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 
+  /// Le membre est-il la dernière tête **encore présente** de sa famille
+  /// (une fin d'effet atteinte = déjà partie) ? Même définition que la liste
+  /// S08 — une seule autorité pour le basculement S12.
+  bool _estDerniereTete(WidgetRef ref, MembreAvecNom l) {
+    final premier = premierDuMois(ref.watch(horlogeProvider)());
+    final membres =
+        ref.watch(membresAvecNomProvider(l.adhesion.familleId)).value ??
+        const <MembreAvecNom>[];
+    return _tetesPresentes(membres, premier) <= 1;
+  }
+
+  /// S10 — Transférer : destination (dialog existant) puis **feuille S10** :
+  /// double aperçu F/G lu (« Famille {F} : {avant} → {après} Ar au 1ᵉʳ
+  /// {mois} »), mention fixe « aucun mouvement d'argent » (D15), bouton
+  /// nominatif. Dernier membre de F : bandeau + case « Résilier F » cochée,
+  /// la résiliation s'enchaîne après le transfert.
   Future<void> _transfere(
     BuildContext context,
     WidgetRef ref,
@@ -503,7 +1122,6 @@ class FamilleDetailPage extends ConsumerWidget {
     MembreAvecNom l,
   ) async {
     final messenger = ScaffoldMessenger.of(context);
-    final service = ref.read(membershipServiceProvider);
     // `future` et non `value` : la liste peut ne pas encore être chargée si
     // seule cette fiche est ouverte (personne n'écoute le flux en amont).
     final List<Famille> familles;
@@ -538,18 +1156,166 @@ class FamilleDetailPage extends ConsumerWidget {
       ),
     );
     if (vers == null) return;
+    if (!context.mounted) return;
+    await _feuilleTransfert(
+      context,
+      ref,
+      nom: l.nom,
+      personneId: l.adhesion.personneId,
+      familleDe: famille,
+      familleVers: vers,
+    );
+  }
+
+  /// Feuille S10 (aussi bien le geste direct que le transfert prérempli de
+  /// S09) : l'écriture n'arrive qu'au bouton.
+  Future<void> _feuilleTransfert(
+    BuildContext context,
+    WidgetRef ref, {
+    required String nom,
+    required int personneId,
+    required Famille familleDe,
+    required Famille familleVers,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final effet = _effetMembre(ref);
+    final tarif = await _tarifAuLu(ref, effet) ?? 0;
+    final premier = premierDuMois(ref.read(horlogeProvider)());
+    // Les têtes sont LUES : la famille concernée (destination, ou famille
+    // actuelle du candidat côté S09) n'a peut-être aucun auditeur — on
+    // attend ses lignes avant de peindre, jamais de zéro inventé.
+    final List<MembreAvecNom> lignesDe;
+    final List<MembreAvecNom> lignesVers;
+    try {
+      lignesDe = await ref.read(membresAvecNomProvider(familleDe.id!).future);
+      lignesVers = await ref.read(
+        membresAvecNomProvider(familleVers.id!).future,
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+      return;
+    }
+    final tetesDe = _effectifCourant(lignesDe, premier);
+    final tetesVers = _effectifCourant(lignesVers, premier);
+    final derniereTete = _tetesPresentes(lignesDe, premier) <= 1;
+    var resilier = derniereTete;
+    if (!context.mounted) return;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: StatefulBuilder(
+          builder: (context, rejoue) => Padding(
+            padding: const EdgeInsets.all(AppSpacing.m),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  AppTexts.transfertTitre(nom),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: AppSpacing.s),
+                ImpactPreview(
+                  lignes: [
+                    AppTexts.apercuTransfertFamille(
+                      familleDe.nom,
+                      _sansUnite(AppFormats.montant(tetesDe * tarif)),
+                      _sansUnite(AppFormats.montant((tetesDe - 1) * tarif)),
+                      AppFormats.mois(effet),
+                    ),
+                    AppTexts.apercuTransfertFamille(
+                      familleVers.nom,
+                      _sansUnite(AppFormats.montant(tetesVers * tarif)),
+                      _sansUnite(AppFormats.montant((tetesVers + 1) * tarif)),
+                      AppFormats.mois(effet),
+                    ),
+                    AppTexts.mentionTransfertSansArgent,
+                  ],
+                ),
+                if (derniereTete) ...[
+                  const SizedBox(height: AppSpacing.s),
+                  Card(
+                    key: const Key('bandeau-transfert-derniere-tete'),
+                    color: AppSemantiques.de(
+                      context,
+                    ).attention.withValues(alpha: 0.12),
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpacing.s),
+                      child: Text(AppTexts.bandeauPlusDeMembre(familleDe.nom)),
+                    ),
+                  ),
+                  CheckboxListTile(
+                    key: const Key('case-resilier-famille'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    value: resilier,
+                    onChanged: (v) => rejoue(() => resilier = v ?? false),
+                    title: Text(AppTexts.resilierFamilleNom(familleDe.nom)),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.s),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const Key('bouton-confirmer-transfert'),
+                    onPressed: () => Navigator.pop(sheetContext, true),
+                    child: Text(
+                      AppTexts.transfererNomVers(nom, familleVers.nom),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok != true) return;
+    final service = ref.read(membershipServiceProvider);
     try {
       await service.transfererMembre(
-        personneId: l.adhesion.personneId,
-        familleDeId: famille.id!,
-        familleVersId: vers.id!,
+        personneId: personneId,
+        familleDeId: familleDe.id!,
+        familleVersId: familleVers.id!,
+        auteur: auteurIdCourant(ref),
+        date: ref.read(horlogeProvider)(),
       );
       messenger.showSnackBar(
         const SnackBar(content: Text(AppTexts.membreTransfere)),
       );
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+      return;
     }
+    if (!context.mounted) return;
+    if (resilier) {
+      await _resilierApresTransfert(context, ref, familleDe, messenger);
+    }
+  }
+
+  /// Enchaînement S10 demandé par la case « Résilier F » (soudure T5) : le
+  /// S12 de F prérempli prend la main, jamais une résiliation aveugle. Le
+  /// moteur a déjà soldé F en le vidant (§4.6) — la feuille s'ouvre alors en
+  /// mode figé (conséquences rendues, rien réécrit, aucune exception) ; si F
+  /// survivait (cas défensif), le S12 normal écrit après confirmation.
+  Future<void> _resilierApresTransfert(
+    BuildContext context,
+    WidgetRef ref,
+    Famille familleDe,
+    ScaffoldMessengerState messenger,
+  ) async {
+    final fraiche = await ref
+        .read(familleRepositoryProvider)
+        .familleParId(familleDe.id!);
+    if (fraiche == null) return;
+    if (!context.mounted) return;
+    await showResiliationSheet(
+      context,
+      ref,
+      fraiche,
+      dejaSortie: !fraiche.estActive,
+    );
   }
 }
 
@@ -557,11 +1323,17 @@ class FamilleDetailPage extends ConsumerWidget {
 /// l'`ImpactPreview` du mois d'effet choisi par le moteur (règles 5/7 —
 /// `MembershipService.ajouterMembre` : 1ᵉʳ du mois suivant, glissant au
 /// premier mois non ouvert) se peint AU-DESSUS du bouton, qui reprend la
-/// personne engagée. Rien n'est écrit avant le bouton.
+/// personne engagée. Rien n'est écrit avant le bouton. Une fois écrit, la
+/// feuille se referme (l'ajout est dans la liste des membres, plus bas).
 class _AjoutMembre extends ConsumerStatefulWidget {
-  const _AjoutMembre({required this.familleId});
+  const _AjoutMembre({required this.familleId, this.onProposerTransfert});
 
   final int familleId;
+
+  /// Personne déjà membre d'une autre famille (S09 → S10) : la feuille
+  /// d'ajout s'efface et le transfert prérempli prend le relais.
+  final void Function(String nom, int personneId, Famille familleActuelle)?
+  onProposerTransfert;
 
   @override
   ConsumerState<_AjoutMembre> createState() => _AjoutMembreState();
@@ -571,6 +1343,7 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
   final _recherche = TextEditingController();
   int? _choisiId;
   String? _choisiNom;
+  Famille? _choisiAilleurs;
   bool _enCours = false;
 
   @override
@@ -597,15 +1370,31 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
   @override
   Widget build(BuildContext context) {
     final terme = _recherche.text.trim();
-    final tarif = ref.watch(baremeCourantProvider)?.montant.value;
     final effet = _moisEffet(ref);
+    // I3 : l'aperçu calcule au tarif du mois d'effet, pas au tarif du jour.
+    final tarif = effet == null ? null : _tarifAu(ref, effet);
     final membres = ref.watch(membresAvecNomProvider(widget.familleId));
     final compte = membres.value == null
         ? null
         : _effectifCourant(membres.value!, _premierCourant());
-    // Aperçu = formulaire complet : personne choisie + lectures disponibles.
+    // Événement tardif (marbre S09) : le mois d'effet normal (1ᵉʳ suivant)
+    // est déjà ouvert → l'effet glisse et la régularisation se fit par S07.
+    final plancher = moisSuivant(ref.watch(horlogeProvider)());
+    final tardif = effet != null && effet.isAfter(plancher);
+    final ligneOuverte = tardif
+        ? (ref.watch(moisFamilleProvider(widget.familleId)).value ??
+                  const <MoisFamille>[])
+              .where((l) => l.debut == plancher)
+              .firstOrNull
+        : null;
+    // Aperçu = formulaire complet : personne choisie (pas déjà membre
+    // ailleurs) + lectures disponibles.
     final apercu =
-        _choisiId != null && tarif != null && effet != null && compte != null;
+        _choisiId != null &&
+        _choisiAilleurs == null &&
+        tarif != null &&
+        effet != null &&
+        compte != null;
     return Column(
       children: [
         TextField(
@@ -626,16 +1415,34 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
                 data: (personnes) => Column(
                   children: [
                     for (final p in personnes)
-                      ListTile(
-                        key: Key('ajouter-personne-${p.id}'),
-                        dense: true,
-                        leading: const Icon(Icons.person_add_alt),
-                        title: Text(p.nomComplet),
-                        onTap: () => setState(() {
-                          _choisiId = p.id;
-                          _choisiNom = p.nomComplet;
-                          _recherche.clear();
-                        }),
+                      Builder(
+                        builder: (context) {
+                          // Règle 10 : le candidat porte sa famille actuelle
+                          // sous son nom — l'ajout d'un membre déjà ailleurs
+                          // est le mauvais geste, le transfert est le bon.
+                          final familleP = ref
+                              .watch(familleActuelleProvider(p.id!))
+                              .value;
+                          return ListTile(
+                            key: Key('ajouter-personne-${p.id}'),
+                            dense: true,
+                            leading: const Icon(Icons.person_add_alt),
+                            title: Text(p.nomComplet),
+                            subtitle: familleP == null
+                                ? null
+                                : Text(familleP.nom),
+                            onTap: () => setState(() {
+                              _choisiId = p.id;
+                              _choisiNom = p.nomComplet;
+                              _choisiAilleurs =
+                                  familleP != null &&
+                                      familleP.id != widget.familleId
+                                  ? familleP
+                                  : null;
+                              _recherche.clear();
+                            }),
+                          );
+                        },
                       ),
                     if (personnes.isEmpty)
                       ListTile(
@@ -648,16 +1455,70 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
                   ],
                 ),
               ),
-        if (apercu)
+        if (_choisiAilleurs != null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
-            child: ImpactPreview(
-              lignes: [
-                AppTexts.impactAjoutMembre(
-                  AppTexts.effetLe(effet),
-                  _sansUnite(AppFormats.montant(compte * tarif)),
-                  _sansUnite(AppFormats.montant((compte + 1) * tarif)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(AppTexts.membreDejaDansFamille(_choisiAilleurs!.nom)),
+                const SizedBox(height: AppSpacing.s),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    key: const Key('bouton-proposer-transfert'),
+                    icon: const Icon(Icons.swap_horiz),
+                    label: const Text(AppTexts.proposerTransfert),
+                    onPressed: () => widget.onProposerTransfert?.call(
+                      _choisiNom!,
+                      _choisiId!,
+                      _choisiAilleurs!,
+                    ),
+                  ),
                 ),
+              ],
+            ),
+          )
+        else if (apercu)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ImpactPreview(
+                  lignes: [
+                    if (tardif)
+                      AppTexts.impactAjoutMembreTardif(
+                        AppTexts.effetLe(effet),
+                        AppFormats.mois(plancher),
+                        _sansUnite(AppFormats.montant(compte * tarif)),
+                        _sansUnite(AppFormats.montant((compte + 1) * tarif)),
+                      )
+                    else
+                      AppTexts.impactAjoutMembre(
+                        AppTexts.effetLe(effet),
+                        _sansUnite(AppFormats.montant(compte * tarif)),
+                        _sansUnite(AppFormats.montant((compte + 1) * tarif)),
+                      ),
+                  ],
+                ),
+                if (ligneOuverte != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const Key('lien-corriger-mois-ouvert'),
+                      icon: const Icon(Icons.edit_calendar_outlined),
+                      label: Text(
+                        AppTexts.corrigerMoisTitre(AppFormats.mois(plancher)),
+                      ),
+                      onPressed: () => showCorrigerMoisSheet(
+                        context,
+                        ref,
+                        familleId: widget.familleId,
+                        ligne: ligneOuverte,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -665,7 +1526,9 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
           width: double.infinity,
           child: FilledButton(
             key: const Key('bouton-confirmer-ajouter-membre'),
-            onPressed: _choisiId != null && !_enCours ? _ajouter : null,
+            onPressed: _choisiId != null && !_enCours && _choisiAilleurs == null
+                ? _ajouter
+                : null,
             child: Text(
               _choisiNom == null
                   ? AppTexts.ajouterMembre
@@ -693,6 +1556,7 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
     setState(() {
       _choisiId = id;
       _choisiNom = nom;
+      _choisiAilleurs = null;
       _recherche.clear();
     });
   }
@@ -707,13 +1571,19 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
       final a = await service.ajouterMembre(
         familleId: widget.familleId,
         personneId: personneId,
+        auteur: auteurIdCourant(ref),
+        date: ref.read(horlogeProvider)(),
       );
       _recherche.clear();
       setState(() {
         _choisiId = null;
         _choisiNom = null;
+        _choisiAilleurs = null;
         _enCours = false;
       });
+      // L'écriture est faite : la feuille se referme, le membre rejoint la
+      // liste (l'ajout à la chaîne repasse par « + Membre »).
+      if (mounted) Navigator.of(context).pop();
       messenger.showSnackBar(
         SnackBar(content: Text(AppTexts.membreComptera(a.periode.debutEffet))),
       );
@@ -724,14 +1594,216 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
   }
 }
 
+/// Sentinelle de la feuille de retrait : le dernier membre ne se retire pas,
+/// il bascule vers la résiliation (rien n'est écrit avant S12). I2 (revue
+/// 6.5) : elle porte le libellé FR du motif choisi — sinon le geste de
+/// l'opérateur serait jeté entre S09 et S12.
+class _SuiteRetrait {
+  const _SuiteRetrait(this.libelleMotif);
+
+  final String libelleMotif;
+}
+
 /// Têtes comptant pour le mois dont le 1ᵉʳ est [premier] (définition D2 du
 /// moteur, sur les adhésions lues).
 int _effectifCourant(List<MembreAvecNom> lignes, DateTime premier) =>
     lignes.where((l) => l.adhesion.compteAu(premier)).length;
 
+/// Tête encore présente au 1ᵉʳ [premier] : jamais partie (fin d'effet
+/// atteinte = déjà partie, elle descend en « Anciens membres »).
+bool _estPresente(MembreAvecNom l, DateTime premier) {
+  final fin = l.adhesion.periode.finEffet;
+  return fin == null || fin.isAfter(premier);
+}
+
+/// Têtes encore présentes (liste S08, cas du dernier membre S12).
+int _tetesPresentes(List<MembreAvecNom> lignes, DateTime premier) =>
+    lignes.where((l) => _estPresente(l, premier)).length;
+
 /// « 16 000 » sans le suffixe Ar (une ligne d'aperçu ne porte l'unité
 /// qu'une fois).
 String _sansUnite(String montant) => montant.replaceFirst(' Ar', '');
+
+/// I3 (revue 6.5) — tarif des aperçus S09/S10 : le tarif **du mois d'effet**
+/// (barème versionné couvrant la date, `tarifAuProvider`), le tarif courant
+/// ne servant que de repli quand aucune version ne couvre la date. Un barème
+/// programmé au 1ᵉʳ prochain est déjà la vérité du mois où le membre compte.
+int? _tarifAu(WidgetRef ref, DateTime effet) =>
+    ref.watch(tarifAuProvider(effet)).value ??
+    ref.watch(baremeCourantProvider)?.montant.value;
+
+/// Variante lue (après `await`) de [_tarifAu], pour les feuilles construites
+/// avant affichage.
+Future<int?> _tarifAuLu(WidgetRef ref, DateTime effet) async =>
+    (await ref.read(tarifAuProvider(effet).future)) ??
+    ref.read(baremeCourantProvider)?.montant.value;
+
+/// Tirets horizontaux (marbre S05) : le mois à venir se reconnaît à sa forme,
+/// pas seulement à son texte.
+class _TraceurPointilles extends CustomPainter {
+  const _TraceurPointilles(this.couleur);
+
+  final Color couleur;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final trait = Paint()
+      ..color = couleur
+      ..strokeWidth = 1.5;
+    const tiret = 6.0;
+    const espace = 4.0;
+    final y = size.height / 2;
+    for (var x = 0.0; x < size.width; x += tiret + espace) {
+      final fin = x + tiret < size.width ? x + tiret : size.width;
+      canvas.drawLine(Offset(x, y), Offset(fin, y), trait);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TraceurPointilles ancien) => ancien.couleur != couleur;
+}
+
+/// S11 (6.5 T6) — onglet Argent : bloc Crédit en tête (masqué si crédit 0,
+/// bouton « Rembourser » vers S18 `rembourse_credit`), contrôle segmenté
+/// Tout · Versements · Décaissements, ledger signé via `LedgerRow` (le même
+/// composant que la caisse S17 — une seule écriture restreinte à la famille).
+class _OngletArgent extends ConsumerStatefulWidget {
+  const _OngletArgent({required this.familleId});
+
+  final int familleId;
+
+  @override
+  ConsumerState<_OngletArgent> createState() => _OngletArgentState();
+}
+
+class _OngletArgentState extends ConsumerState<_OngletArgent> {
+  TypeEcriture _filtre = TypeEcriture.tout;
+
+  bool _passe(TransactionEntry t) => switch (_filtre) {
+    TypeEcriture.tout => true,
+    TypeEcriture.versements => t.type == 'versement',
+    TypeEcriture.decaissements => t.type == 'decaissement',
+  };
+
+  /// Libellé S11 : date · (payeur en entrée, motif en sortie).
+  String _libelle(TransactionEntry t) {
+    final partes = <String>[
+      AppFormats.date(t.date),
+      if (t.type == 'decaissement' && t.motif != null)
+        libelleMotifDecaissement(t.motif!),
+      if (t.type == 'versement') t.payeurNom ?? AppTexts.payeur,
+    ];
+    return partes.join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final credit = ref.watch(soldeFamilleProvider(widget.familleId)).value ?? 0;
+    final lignes = ref.watch(transactionsFamilleProvider(widget.familleId));
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.m),
+      children: [
+        if (credit > 0) _blocCredit(context, credit),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<TypeEcriture>(
+            key: const Key('segment-argent-s11'),
+            segments: const [
+              ButtonSegment(
+                value: TypeEcriture.tout,
+                label: Text(AppTexts.filtreTout),
+              ),
+              ButtonSegment(
+                value: TypeEcriture.versements,
+                label: Text(AppTexts.filtreVersements),
+              ),
+              ButtonSegment(
+                value: TypeEcriture.decaissements,
+                label: Text(AppTexts.filtreDecaissements),
+              ),
+            ],
+            selected: {_filtre},
+            onSelectionChanged: (v) => setState(() => _filtre = v.first),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s),
+        ...lignes.when(
+          loading: () => const <Widget>[SizedBox.shrink()],
+          error: (e, _) => <Widget>[Text(messageErreur(e))],
+          data: (transactions) {
+            final visibles = transactions.where(_passe).toList();
+            if (visibles.isEmpty) {
+              return <Widget>[
+                EmptyState(
+                  key: const Key('etat-vide-argent'),
+                  message: AppTexts.aucunMouvement,
+                ),
+              ];
+            }
+            return <Widget>[
+              for (final t in visibles)
+                LedgerRow(
+                  entree: t,
+                  cle: Key('mouvement-${t.type}-${t.id}'),
+                  ligneSecondaire: _libelle(t),
+                  onTap: () => showEcritureDetailSheet(context, ref, t),
+                ),
+            ];
+          },
+        ),
+      ],
+    );
+  }
+
+  /// Bloc Crédit en tête : montant + « Rembourser » (S18, motif
+  /// `rembourseCredit`). Jamais masqué quand il y a de l'argent à rendre.
+  Widget _blocCredit(BuildContext context, int credit) {
+    final s = AppSemantiques.de(context);
+    return Container(
+      key: const Key('bloc-credit-s11'),
+      margin: const EdgeInsets.only(bottom: AppSpacing.s),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.s,
+        vertical: AppSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: s.info.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadius.m),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.savings_outlined, size: AppSizes.icone, color: s.info),
+          const SizedBox(width: AppSpacing.s),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  AppTexts.credit,
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+                Text(
+                  AppFormats.montant(credit),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleMedium?.copyWith(color: s.info),
+                ),
+              ],
+            ),
+          ),
+          FilledButton.tonal(
+            key: const Key('bouton-rembourser-s11'),
+            onPressed: () => context.push(
+              '/decaissement/nouveau?familleId=${widget.familleId}'
+              '&motif=rembourseCredit',
+            ),
+            child: const Text(AppTexts.rembourser),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 Future<String?> _saisieNom(
   BuildContext context, {
@@ -771,7 +1843,7 @@ Future<String?> _saisieNom(
         FilledButton(
           key: const Key('bouton-confirmer-renommage'),
           onPressed: () => Navigator.pop(context, controller.text),
-          child: const Text(AppTexts.confirmerValidationSession),
+          child: const Text(AppTexts.valider),
         ),
       ],
     ),

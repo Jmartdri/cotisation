@@ -427,20 +427,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Comportement voulu : la liste reste filtrée, mais le filtre est
-      // VISIBLE (puce) et réglable (tap = sortie du filtre).
+      // Comportement voulu (6.5) : la liste reste filtrée et le filtre est
+      // VISIBLE — la chip « En retard » est sélectionnée (les chips S02 ont
+      // absorbé la puce-filtre 6.1, plus de bandeau séparé) — et RÉGLABLE.
       final page = find.byType(FamillesPage);
-      final puce = find.descendant(
-        of: page,
-        matching: find.byKey(const Key('puce-filtre-actif')),
-      );
-      expect(puce, findsOneWidget);
+      expect(find.byKey(const Key('puce-filtre-actif')), findsNothing);
       expect(
-        find.descendant(
-          of: page,
-          matching: find.text(AppTexts.filtreActifRetard),
-        ),
-        findsOneWidget,
+        tester
+            .widget<ChoiceChip>(find.byKey(const Key('chip-filtre-retard')))
+            .selected,
+        isTrue,
       );
       expect(
         find.descendant(of: page, matching: find.text('RetardA')),
@@ -451,11 +447,17 @@ void main() {
         findsNothing,
       );
 
-      // Échappatoire : tap sur la puce → toutes les familles, plus de puce.
-      await tester.tap(puce);
+      // Échappatoire : chip « Toutes » → toutes les familles, et c'est elle
+      // qui porte désormais la sélection.
+      await tester.tap(find.byKey(const Key('chip-filtre-toutes')));
       await tester.pumpAndSettle();
 
-      expect(puce, findsNothing);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.byKey(const Key('chip-filtre-toutes')))
+            .selected,
+        isTrue,
+      );
       expect(
         find.descendant(of: page, matching: find.text('RetardA')),
         findsOneWidget,
@@ -483,6 +485,23 @@ void main() {
 
       expect(find.byKey(const Key('bloc-en-retard')), findsOneWidget);
       expect(find.text(AppTexts.toutesFamillesAJour), findsOneWidget);
+      await coquePropre(tester, container, db);
+    },
+  );
+
+  testWidgets(
+    'mois ouvert sans aucune famille inscrite : pas de verdict « à jour »',
+    (tester) async {
+      // Suivi 6.1 (6.5) : on ne déclare personne à jour quand il n'y a
+      // personne à juger — mois ouvert, zéro inscription, zéro retard.
+      final s = await sessionActive();
+      await moisOuvert(s, DateTime(2026, 12, 1));
+      await bareme(s, 10000);
+
+      await boot(tester);
+
+      expect(find.text(AppTexts.toutesFamillesAJour), findsNothing);
+      expect(tester.takeException(), isNull);
       await coquePropre(tester, container, db);
     },
   );

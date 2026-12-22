@@ -276,4 +276,36 @@ void main() {
       },
     );
   });
+
+  // --- tarifAppliqueAu (I3, revue 6.5) -------------------------------------------
+
+  group('tarifAppliqueAu', () {
+    test(
+      'passage de témoin : la version EN VIGUEUR à la date, pas la courante',
+      () async {
+        final s = await insertionSession();
+        await insertionBareme(
+          s,
+          10000,
+          dateFin: DateTime(2026, 3, 31),
+          actif: false,
+        );
+        await insertionBareme(s, 12000, dateDebut: DateTime(2026, 4, 1));
+
+        expect(await db.tarifAppliqueAu(s, DateTime(2026, 3, 15)), 10000);
+        expect(await db.tarifAppliqueAu(s, DateTime(2026, 4, 1)), 12000);
+        // Programmé à venir, date_fin NULL : couvre tout à partir de son effet.
+        expect(await db.tarifAppliqueAu(s, DateTime(2026, 9, 1)), 12000);
+      },
+    );
+
+    test(
+      'date antérieure à tout barème → null (absent, jamais un faux 0)',
+      () async {
+        final s = await insertionSession();
+        await insertionBareme(s, 12000, dateDebut: DateTime(2026, 4, 1));
+        expect(await db.tarifAppliqueAu(s, DateTime(2026, 3, 1)), isNull);
+      },
+    );
+  });
 }

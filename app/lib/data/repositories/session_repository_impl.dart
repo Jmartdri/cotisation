@@ -222,6 +222,10 @@ class SessionRepositoryImpl implements SessionRepository {
   )..where((t) => t.sessionId.equals(sessionId))).get()).length;
 
   @override
+  Future<T> transaction<T>(Future<T> Function() action) =>
+      _db.transaction(action);
+
+  @override
   Future<void> supprimerBrouillon(int sessionId) => _db.transaction(() async {
     // Ordre imposé par les FK restrict ; les triggers n'autorisent ces
     // DELETE que tant que la session est brouillon.

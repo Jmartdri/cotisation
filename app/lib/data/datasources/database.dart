@@ -672,6 +672,27 @@ class AppDatabase extends _$AppDatabase {
         },
       );
 
+  /// S02 (6.5) : membres **actuels** (`fin_effet` non atteinte) de toutes les
+  /// familles, nom affiché joint (« prénom nom »). Alimente la recherche
+  /// instantanée sur les membres et le comptage des tuiles ; le groupage par
+  /// famille est présentation (volume borné par la population).
+  Stream<List<({int familleId, String nom})>> watchMembresParFamille() =>
+      customSelect(
+        '''
+        SELECT af.famille_id AS famille_id, $_nomPersonneSelect AS nom
+        FROM adhesion_familles af
+        JOIN personnes pr ON pr.id = af.personne_id
+        WHERE af.fin_effet IS NULL
+        ORDER BY af.famille_id, nom
+        ''',
+        readsFrom: {adhesionFamilles, personnes},
+      ).watch().map(
+        (rows) => [
+          for (final r in rows)
+            (familleId: r.read<int>('famille_id'), nom: r.read<String>('nom')),
+        ],
+      );
+
   /// Effectif au 1er d'un mois (D2) : adhÃ©sions dont l'effet couvre le 1er.
   Stream<int> watchEffectifAu(int familleId, DateTime premierDuMois) =>
       customSelect(
@@ -709,6 +730,17 @@ class AppDatabase extends _$AppDatabase {
     ''',
     variables: [for (var i = 0; i < 5; i++) Variable<int>(sessionId)],
     readsFrom: {adhesionFamilles, adhesionCotisations, sessionMois},
+  ).watchSingle().map((row) => row.read<int>('n'));
+
+  /// Familles **inscrites** d'une session (adhésions de cotisation `active`) :
+  /// garde du verdict S01 « toutes les familles sont à jour » (suivi 6.1) —
+  /// zéro retard ne prouve rien sans population à juger. Complète
+  /// [watchEffectifInscrit] qui compte des têtes, pas des familles.
+  Stream<int> watchFamillesInscrites(int sessionId) => customSelect(
+    "SELECT COUNT(*) AS n FROM adhesion_cotisations "
+    "WHERE session_id = ? AND statut = 'active'",
+    variables: [Variable<int>(sessionId)],
+    readsFrom: {adhesionCotisations},
   ).watchSingle().map((row) => row.read<int>('n'));
 
   /// Dû mensuel S20 : effectif ci-dessus × barème en vigueur **au** mois ouvert
@@ -803,6 +835,173 @@ class AppDatabase extends _$AppDatabase {
         (rows) => rows.map(ObligationDetail.fromRow).toList(growable: false),
       );
 
+  /// S04 (6.5) — frise des mois d'UNE famille : un par mois de la session
+  /// (joint `session_mois` pour les mois sans obligation = non facturés),
+  /// dû net / payé lus de la vue `obligation_detail` (le dû net n'est jamais
+  /// stocké, D34). Si un mois porte une obligation annulée ET une valide, la
+  /// valide est retenue (annulées ensuite, plus ancienne id écrasée).
+  /// Prolongée en T3 (S05/S06) : effectif **figé** de l'obligation, dû
+  /// d'origine et tarif **figé** — la FK `bareme_id` (colonne rendue immuable
+  /// par trigger, D31) désigne le barème appliqué à l'ouverture, jamais le
+  /// barème du jour.
+  Stream<List<MoisFamille>> watchMoisFamille(int familleId, int sessionId) =>
+      customSelect(
+        '''
+        SELECT sm.id AS session_mois_id, sm.debut AS debut,
+               sm.sequence AS sequence, sm.statut AS statut_mois,
+               od.id AS obligation_id,
+               od.statut AS statut_obligation,
+               COALESCE(od.montant_due - od.total_ajustements, 0) AS du_net,
+               COALESCE(od.montant_paye, 0) AS paye,
+               od.effectif AS effectif,
+               od.montant_due AS du_origine,
+               (SELECT b.montant FROM baremes b
+                 WHERE b.id = od.bareme_id) AS tarif
+        FROM session_mois sm
+        LEFT JOIN obligation_detail od
+          ON od.session_mois_id = sm.id AND od.famille_id = ?
+         AND od.id = (
+           SELECT o2.id FROM obligation_detail o2
+           WHERE o2.session_mois_id = sm.id AND o2.famille_id = ?
+           ORDER BY (o2.statut = 'annulee') ASC, o2.id DESC LIMIT 1
+         )
+        WHERE sm.session_id = ?
+        ORDER BY sm.sequence ASC
+        ''',
+        variables: [
+          Variable<int>(familleId),
+          Variable<int>(familleId),
+          Variable<int>(sessionId),
+        ],
+        readsFrom: {
+          sessionMois,
+          obligationMensuelles,
+          adhesionCotisations,
+          ajustementsObligations,
+          baremes,
+        },
+      ).watch().map(
+        (rows) => rows.map(MoisFamille.fromRow).toList(growable: false),
+      );
+
+  /// S06 (6.5) — « Payé par » d'un mois : les versements valides imputés à
+  /// cette obligation (date, payeur, part imputée), chronologiques. Une
+  /// imputation annulée (contre-passation) ou un versement annulé ne paient
+  /// plus rien — exclus.
+  Stream<List<PayeurDuMois>> watchPayeursDuMois(int obligationId) =>
+      customSelect(
+        '''SELECT im.montant AS part, ve.id AS versement_id,
+                  ve.famille_id AS famille_id, ve.date AS date,
+                  $_nomPersonneSelect AS payeur
+         FROM imputations im
+         JOIN versements ve ON ve.id = im.versement_id
+         JOIN personnes pr ON pr.id = ve.payeur_personne_id
+         WHERE im.obligation_id = ? AND im.statut = 'valide'
+           AND ve.statut = 'valide'
+         ORDER BY ve.date ASC, ve.id ASC''',
+        variables: [Variable<int>(obligationId)],
+        readsFrom: {imputations, versements, personnes},
+      ).watch().map(
+        (rows) => rows.map(PayeurDuMois.fromRow).toList(growable: false),
+      );
+
+  /// S06 (6.5) — ajustements d'une obligation (toujours à la baisse, D34) :
+  /// montant, motif, date, auteur nommé, et remboursement éventuellement lié
+  /// (lien vers la feuille S15 du décaissement). Annulés exclus.
+  Stream<List<AjustementMois>> watchAjustementsDuMois(int obligationId) =>
+      customSelect(
+        '''SELECT a.id AS ajustement_id, a.montant, a.motif, a.date,
+                  COALESCE(u.nom, '—') AS auteur, a.decaissement_id,
+                  dc.montant AS decaissement_montant,
+                  dc.date AS decaissement_date,
+                  dc.statut AS decaissement_statut,
+                  dc.famille_id AS decaissement_famille
+           FROM ajustements_obligations a
+           LEFT JOIN utilisateurs u ON u.id = a.auteur
+           LEFT JOIN decaissements dc ON dc.id = a.decaissement_id
+           WHERE a.obligation_id = ? AND a.statut = 'valide'
+           ORDER BY a.date ASC, a.id ASC''',
+        variables: [Variable<int>(obligationId)],
+        readsFrom: {ajustementsObligations, utilisateurs, decaissements},
+      ).watch().map(
+        (rows) => rows.map(AjustementMois.fromRow).toList(growable: false),
+      );
+
+  /// S04 (6.5) — changements à venir d'UNE famille au `premierProchain`
+  /// (1ᵉʳ du prochain mois non ouvert) : adhésions prenant effet / finissant
+  /// à cette date, et mensuel projeté = effectif à cette date × barème en
+  /// vigueur à cette date (barème futur déjà enregistré retenu, D9). Même
+  /// forme SQL que `watchChangementsAu1erProchain`, restreinte à la famille.
+  Stream<ChangementsFamille> watchChangementsFamilleAu1er(
+    int familleId,
+    int sessionId,
+    DateTime premierProchain,
+  ) => customSelect(
+    '''
+    SELECT
+      (SELECT COUNT(*) FROM adhesion_familles
+         WHERE famille_id = ? AND debut_effet = ?) AS entrees,
+      (SELECT COUNT(*) FROM adhesion_familles
+         WHERE famille_id = ? AND fin_effet = ?) AS sorties,
+      (SELECT COUNT(*) FROM adhesion_familles
+         WHERE famille_id = ? AND debut_effet <= ?
+           AND (fin_effet IS NULL OR fin_effet > ?)) AS effectif_apres,
+      (SELECT COUNT(*) FROM adhesion_familles
+         WHERE famille_id = ? AND debut_effet <= ?
+           AND (fin_effet IS NULL OR fin_effet > ?))
+      * COALESCE((SELECT montant FROM baremes
+                  WHERE session_id = ?
+                    AND date_debut <= ?
+                    AND (date_fin IS NULL OR date_fin >= ?)
+                  ORDER BY date_debut DESC LIMIT 1), 0) AS du_apres
+    ''',
+    variables: [
+      Variable<int>(familleId),
+      Variable<DateTime>(premierProchain),
+      Variable<int>(familleId),
+      Variable<DateTime>(premierProchain),
+      Variable<int>(familleId),
+      Variable<DateTime>(premierProchain),
+      Variable<DateTime>(premierProchain),
+      Variable<int>(familleId),
+      Variable<DateTime>(premierProchain),
+      Variable<DateTime>(premierProchain),
+      Variable<int>(sessionId),
+      Variable<DateTime>(premierProchain),
+      Variable<DateTime>(premierProchain),
+    ],
+    readsFrom: {adhesionFamilles, baremes},
+  ).watchSingle().map(ChangementsFamille.fromRow);
+
+  /// I3 (revue 6.5) — tarif **appliqué à [date]** dans [sessionId] : le barème
+  /// en vigueur à cette date, choisi parmi les versions (D9 : `date_debut`
+  /// ≤ date ≤ `date_fin`, dernière version en `date_debut` — même autorité
+  /// SQL que `watchChangementsFamilleAu1er`, barème futur déjà enregistré
+  /// retenu). `null` = aucun barème ne couvre la date (l'écran n'invente
+  /// jamais un 0). Alimente les aperçus S09/S10 au tarif du **mois d'effet**,
+  /// pas au tarif du jour.
+  Future<int?> tarifAppliqueAu(int sessionId, DateTime date) => customSelect(
+    '''SELECT montant FROM baremes
+       WHERE session_id = ? AND date_debut <= ?
+         AND (date_fin IS NULL OR date_fin >= ?)
+       ORDER BY date_debut DESC LIMIT 1''',
+    variables: [
+      Variable<int>(sessionId),
+      Variable<DateTime>(date),
+      Variable<DateTime>(date),
+    ],
+    readsFrom: {baremes},
+  ).get().then((rows) => rows.isEmpty ? null : rows.first.read<int>('montant'));
+
+  /// Date de sortie lue d'une famille = effet du départ de sa dernière tête
+  /// (§4.6 : la famille sort quand le dernier membre part) ; null si aucune
+  /// adhésion datée (famille semée sortie de main en main).
+  Stream<DateTime?> watchDateSortieFamille(int familleId) => customSelect(
+    'SELECT MAX(fin_effet) AS fin FROM adhesion_familles WHERE famille_id = ?',
+    variables: [Variable<int>(familleId)],
+    readsFrom: {adhesionFamilles},
+  ).watchSingle().map((row) => row.read<DateTime?>('fin'));
+
   /// Timeline des entrÃ©es/sorties d'une famille, date dÃ©croissante.
   /// Due du mois par famille (obligations non annulées) avec le nom de la
   /// famille — l'écran de détail du mois (3.2).
@@ -852,11 +1051,33 @@ class AppDatabase extends _$AppDatabase {
     readsFrom: {obligationMensuelles, familles, ajustementsObligations},
   ).watch().map((rows) => rows.map(ObligationFamille.fromRow).toList());
 
+  /// Ledger d'une famille (S11) :payeur joint en entrée, lien `remplace` et
+  /// date de l'écriture remplacée (mention « remplace le versement du … »).
+  /// La vue `transactions_famille` (schéma v5, figée) ne porte ni le payeur
+  /// ni la date d'origine — la requête la double ici sans toucher au schéma.
   Stream<List<TransactionEntry>> watchTransactionsByFamille(int familleId) =>
       customSelect(
-        'SELECT * FROM transactions_famille WHERE famille_id = ? ORDER BY date DESC, id DESC',
+        '''
+        SELECT base.*
+        FROM (
+          SELECT 'versement' AS type, v.id AS id, v.famille_id AS famille_id,
+                 v.montant, v.date, v.statut, NULL AS motif, v.remplace_id,
+                 $_nomPersonneSelect AS payeur, r.date AS remplace_date
+          FROM versements v
+          LEFT JOIN personnes pr ON pr.id = v.payeur_personne_id
+          LEFT JOIN versements r ON r.id = v.remplace_id
+          UNION ALL
+          SELECT 'decaissement', d.id, d.famille_id,
+                 d.montant, d.date, d.statut, d.motif, d.remplace_id,
+                 NULL, rd.date
+          FROM decaissements d
+          LEFT JOIN decaissements rd ON rd.id = d.remplace_id
+        ) base
+        WHERE base.famille_id = ?
+        ORDER BY base.date DESC, base.id DESC
+        ''',
         variables: [Variable<int>(familleId)],
-        readsFrom: {versements, decaissements},
+        readsFrom: {versements, decaissements, personnes},
       ).watch().map(
         (rows) => rows.map(TransactionEntry.fromRow).toList(growable: false),
       );
@@ -865,11 +1086,26 @@ class AppDatabase extends _$AppDatabase {
   /// famille ; la page filtre la période et les motifs, jamais le SQL.
   Stream<List<TransactionEntry>> watchTransactionsGlobales() =>
       customSelect(
-        '''SELECT tf.*, f.nom AS famille_nom
-       FROM transactions_famille tf
-       JOIN familles f ON f.id = tf.famille_id
-       ORDER BY tf.date DESC, tf.id DESC''',
-        readsFrom: {versements, decaissements, familles},
+        '''
+        SELECT base.*, f.nom AS famille_nom
+        FROM (
+          SELECT 'versement' AS type, v.id AS id, v.famille_id AS famille_id,
+                 v.montant, v.date, v.statut, NULL AS motif, v.remplace_id,
+                 $_nomPersonneSelect AS payeur, r.date AS remplace_date
+          FROM versements v
+          LEFT JOIN personnes pr ON pr.id = v.payeur_personne_id
+          LEFT JOIN versements r ON r.id = v.remplace_id
+          UNION ALL
+          SELECT 'decaissement', d.id, d.famille_id,
+                 d.montant, d.date, d.statut, d.motif, d.remplace_id,
+                 NULL, rd.date
+          FROM decaissements d
+          LEFT JOIN decaissements rd ON rd.id = d.remplace_id
+        ) base
+        JOIN familles f ON f.id = base.famille_id
+        ORDER BY base.date DESC, base.id DESC
+        ''',
+        readsFrom: {versements, decaissements, personnes, familles},
       ).watch().map(
         (rows) => rows.map(TransactionEntry.fromRow).toList(growable: false),
       );
@@ -1287,7 +1523,170 @@ class ObligationDetail {
   );
 }
 
-/// Ligne de la vue `transactions_famille`.
+/// Ligne de la frise S04 : un mois de la session vu par une famille
+/// (`watchMoisFamille`). Dû net et payé viennent de `obligation_detail` ;
+/// `obligationId` null = mois non encore facturé à cette famille. Effectif,
+/// dû d'origine et tarif sont **figés sur l'obligation** (T3 — S05/S06) :
+/// le tarif lu est celui de la FK `bareme_id` du mois, pas le barème actif.
+class MoisFamille {
+  const MoisFamille({
+    required this.sessionMoisId,
+    required this.debut,
+    required this.sequence,
+    required this.statutMois,
+    required this.duNet,
+    required this.paye,
+    this.obligationId,
+    this.statutObligation,
+    this.effectif,
+    this.duOrigine,
+    this.tarifApplique,
+  });
+
+  final int sessionMoisId;
+  final DateTime debut;
+  final int sequence;
+  final StatutSessionMois statutMois;
+  final int duNet;
+  final int paye;
+  final int? obligationId;
+  final StatutObligation? statutObligation;
+  final int? effectif;
+  final int? duOrigine;
+  final int? tarifApplique;
+
+  bool get annulee => statutObligation == StatutObligation.annulee;
+  bool get facturee => obligationId != null;
+  int get manque {
+    final m = duNet - paye;
+    return m > 0 ? m : 0;
+  }
+
+  factory MoisFamille.fromRow(QueryRow row) => MoisFamille(
+    sessionMoisId: row.read<int>('session_mois_id'),
+    debut: row.read<DateTime>('debut'),
+    sequence: row.read<int>('sequence'),
+    statutMois: const StatutSessionMoisConverter().fromSql(
+      row.read<String>('statut_mois'),
+    ),
+    duNet: row.read<int>('du_net'),
+    paye: row.read<int>('paye'),
+    obligationId: row.read<int?>('obligation_id'),
+    statutObligation: row.read<String?>('statut_obligation') == null
+        ? null
+        : const StatutObligationConverter().fromSql(
+            row.read<String>('statut_obligation'),
+          ),
+    effectif: row.read<int?>('effectif'),
+    duOrigine: row.read<int?>('du_origine'),
+    tarifApplique: row.read<int?>('tarif'),
+  );
+}
+
+/// Ligne « Payé par » de S06 (`watchPayeursDuMois`) : un versement qui a
+/// payé ce mois, à hauteur de sa part imputée.
+class PayeurDuMois {
+  const PayeurDuMois({
+    required this.versementId,
+    required this.familleId,
+    required this.date,
+    required this.payeurNom,
+    required this.part,
+  });
+
+  final int versementId;
+  final int familleId;
+  final DateTime date;
+  final String payeurNom;
+  final int part;
+
+  factory PayeurDuMois.fromRow(QueryRow row) => PayeurDuMois(
+    versementId: row.read<int>('versement_id'),
+    familleId: row.read<int>('famille_id'),
+    date: row.read<DateTime>('date'),
+    payeurNom: row.read<String>('payeur'),
+    part: row.read<int>('part'),
+  );
+}
+
+/// Ligne « Ajustements » de S06 (`watchAjustementsDuMois`) : baisse lue sur
+/// l'obligation, auteur nommé, et remboursement lié s'il existe (S15).
+class AjustementMois {
+  const AjustementMois({
+    required this.id,
+    required this.montant,
+    required this.motif,
+    required this.date,
+    required this.auteurNom,
+    this.decaissementId,
+    this.decaissementMontant,
+    this.decaissementDate,
+    this.decaissementStatut,
+    this.decaissementFamilleId,
+  });
+
+  final int id;
+  final int montant;
+  final String motif;
+  final DateTime date;
+  final String auteurNom;
+  final int? decaissementId;
+  final int? decaissementMontant;
+  final DateTime? decaissementDate;
+  final StatutEcriture? decaissementStatut;
+  final int? decaissementFamilleId;
+
+  factory AjustementMois.fromRow(QueryRow row) => AjustementMois(
+    id: row.read<int>('ajustement_id'),
+    montant: row.read<int>('montant'),
+    motif: row.read<String>('motif'),
+    date: row.read<DateTime>('date'),
+    auteurNom: row.read<String>('auteur'),
+    decaissementId: row.read<int?>('decaissement_id'),
+    decaissementMontant: row.read<int?>('decaissement_montant'),
+    decaissementDate: row.read<DateTime?>('decaissement_date'),
+    decaissementStatut: row.read<String?>('decaissement_statut') == null
+        ? null
+        : const StatutEcritureConverter().fromSql(
+            row.read<String>('decaissement_statut'),
+          ),
+    decaissementFamilleId: row.read<int?>('decaissement_famille'),
+  );
+}
+
+/// Ligne des changements à venir d'une famille au 1ᵉʳ du prochain mois non
+/// ouvert (`watchChangementsFamilleAu1er`) — valeurs lues, le mensuel projeté
+/// est calculé en SQL (effectif × barème en vigueur à cette date).
+class ChangementsFamille {
+  const ChangementsFamille({
+    required this.entrees,
+    required this.sorties,
+    required this.effectifApres,
+    required this.duApres,
+  });
+
+  final int entrees;
+  final int sorties;
+
+  /// Effectif projeté à `premierProchain` (têtes dont l'effet couvre ce
+  /// 1ᵉʳ) — lu, jamais recompté à l'écran (en-tête S08).
+  final int effectifApres;
+  final int duApres;
+
+  /// Vrai quand aucun mouvement : le bandeau S04 est alors masqué.
+  bool get vide => entrees == 0 && sorties == 0;
+
+  factory ChangementsFamille.fromRow(QueryRow row) => ChangementsFamille(
+    entrees: row.read<int>('entrees'),
+    sorties: row.read<int>('sorties'),
+    effectifApres: row.read<int>('effectif_apres'),
+    duApres: row.read<int>('du_apres'),
+  );
+}
+
+/// Ligne du ledger (S11/S17) — lecture `watchTransactionsByFamille` /
+/// `watchTransactionsGlobales` (mêmes colonnes que la vue `transactions_famille`,
+/// enrichies du payeur et du lien de remplace).
 class TransactionEntry {
   const TransactionEntry({
     required this.type,
@@ -1298,6 +1697,9 @@ class TransactionEntry {
     required this.statut,
     this.motif,
     this.familleNom,
+    this.payeurNom,
+    this.remplaceId,
+    this.remplaceDate,
   });
 
   /// 'versement' | 'decaissement'.
@@ -1312,6 +1714,15 @@ class TransactionEntry {
   /// Présent seulement sur le journal global (S17).
   final String? familleNom;
 
+  /// Libellé d'une entrée (S11) : le payeur de l'écriture.
+  final String? payeurNom;
+
+  /// Lien C1 : écriture annulée que celle-ci remplace (ressaisie).
+  final int? remplaceId;
+
+  /// Date de l'écriture remplacée (mention « remplace le versement du … »).
+  final DateTime? remplaceDate;
+
   factory TransactionEntry.fromRow(QueryRow row) => TransactionEntry(
     type: row.read<String>('type'),
     id: row.read<int>('id'),
@@ -1324,6 +1735,15 @@ class TransactionEntry {
         : const MotifDecaissementConverter().fromSql(row.read('motif')),
     familleNom: row.data.containsKey('famille_nom')
         ? row.read<String>('famille_nom')
+        : null,
+    payeurNom: row.data.containsKey('payeur')
+        ? row.read<String?>('payeur')
+        : null,
+    remplaceId: row.data.containsKey('remplace_id')
+        ? row.read<int?>('remplace_id')
+        : null,
+    remplaceDate: row.data.containsKey('remplace_date')
+        ? row.read<DateTime?>('remplace_date')
         : null,
   );
 }

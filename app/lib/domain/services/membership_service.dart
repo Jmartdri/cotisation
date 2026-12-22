@@ -2,6 +2,7 @@ import '../errors.dart';
 import '../models/adhesion_famille.dart';
 import '../models/famille.dart';
 import '../models/journal_audit.dart';
+import '../models/personne.dart';
 import '../models/session_mois.dart';
 import '../repositories/famille_repository.dart';
 import '../repositories/session_repository.dart';
@@ -50,21 +51,24 @@ class MembershipService {
   /// Horloge injectée (le domaine ne lit jamais l'heure seul).
   final Horloge horloge;
 
-  /// O1 provisoire : opérateur local unique (cf. FamilleService).
-  int auteur = 1;
-
   /// `AddMember` — le membre compte à partir du 1er du mois suivant son
   /// entrée (règle 5), ou du premier mois non ouvert si l'événement est saisi
   /// en retard (règle 7).
+  ///
+  /// Règle 31 (engagement M1) : le geste se trace dans la **transaction même**
+  /// — un crash après l'écriture roule et la ligne avec (ni adhésion, ni
+  /// ligne). [auteur]/[date] = auteur de commande et horloge de l'appelant.
   Future<AdhesionFamille> ajouterMembre({
     required int familleId,
     required int personneId,
     DateTime? dateReelle,
+    required int auteur,
+    required DateTime date,
   }) async {
     final reelle = dateOnly(dateReelle ?? horloge());
     final famille = await _familleOuErreur(familleId);
     _familleActive(famille);
-    await _personneOuErreur(personneId);
+    final personne = await _personneOuErreur(personneId);
 
     return _familles.transaction(() async {
       await _verifierAucuneAdhesionEnCours(personneId);
@@ -78,6 +82,20 @@ class MembershipService {
           ? adhesion
           : adhesion.copyWithPeriode(PeriodeEffet(debutEffet: effet));
       final id = await _familles.insererAdhesionFamille(gardee);
+      await _familles.journaliser(
+        JournalAudit.tracer(
+          objet: 'Adhesion',
+          objetId: id,
+          operation: OperationAudit.creation,
+          auteur: auteur,
+          date: dateOnly(date),
+          champ: 'famille',
+          valeurApres: famille.nom,
+          motif:
+              '${personne.nomComplet} rejoint ${famille.nom} '
+              '(effet ${libelleMoisFr(effet)})',
+        ),
+      );
       return gardee.copyWith(id: id);
     });
   }
@@ -92,14 +110,36 @@ class MembershipService {
     required int adhesionId,
     required MotifFinAdhesion motifFin,
     DateTime? dateReelle,
+    required int auteur,
+    required DateTime date,
   }) async {
     final reelle = dateOnly(dateReelle ?? horloge());
     final adhesion = await _adhesionOuErreur(adhesionId);
     final familleId = adhesion.familleId;
+    final famille = await _familleOuErreur(familleId);
+    final personne = await _personneOuErreur(adhesion.personneId);
 
     return _familles.transaction(() async {
       final cloturee = adhesion.cloturer(finReelle: reelle, motif: motifFin);
       await _familles.majAdhesionFamille(cloturee);
+      // Règle 31 (M1) : ligne adhésion dans la transaction même. Quand
+      // c'était le dernier membre, la ligne Famille de `_sortieDeLaFamille`
+      // s'y AJOUTE : deux objets différents, pas un double traçage.
+      await _familles.journaliser(
+        JournalAudit.tracer(
+          objet: 'Adhesion',
+          objetId: adhesionId,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: dateOnly(date),
+          champ: 'famille',
+          valeurAvant: famille.nom,
+          motif:
+              '${personne.nomComplet} quitte ${famille.nom} '
+              '(motif ${motifFin.name}, '
+              'effet ${libelleMoisFr(cloturee.periode.finEffet!)})',
+        ),
+      );
 
       final restants = (await _familles.membresDeFamille(
         familleId,
@@ -110,7 +150,7 @@ class MembershipService {
           creditEnAttente: false,
         );
       }
-      await _sortieDeLaFamille(familleId, reelle);
+      await _sortieDeLaFamille(familleId, reelle, auteur);
       // Le crédit exact (qui dépend des obligations 3.x) arrive plus tard ;
       // le signal « en attente » est posé ici.
       return const ResultatSortie(familleSortie: true, creditEnAttente: true);
@@ -125,12 +165,17 @@ class MembershipService {
     required int familleDeId,
     required int familleVersId,
     DateTime? dateReelle,
+    required int auteur,
+    required DateTime date,
   }) async {
     final reelle = dateOnly(dateReelle ?? horloge());
     if (familleDeId == familleVersId) {
       throw ValidationError('Transfert vers la même famille.');
     }
-    await _familleOuErreur(familleVersId).then(_familleActive);
+    final familleVers = await _familleOuErreur(familleVersId);
+    _familleActive(familleVers);
+    final familleDe = await _familleOuErreur(familleDeId);
+    final personne = await _personneOuErreur(personneId);
 
     return _familles.transaction(() async {
       final courante = await _familles.adhesionFamilleEnCours(personneId);
@@ -165,6 +210,24 @@ class MembershipService {
 
       await _familles.majAdhesionFamille(cloturee);
       final idG = await _familles.insererAdhesionFamille(versG);
+      // Règle 31 (M1) : l'événement est UNIQUE → une seule ligne, rattachée à
+      // l'adhésion créée chez G (la double écriture F/G d'un même mouvement ne
+      // trace pas deux fois ; deux transferts tracent deux lignes).
+      await _familles.journaliser(
+        JournalAudit.tracer(
+          objet: 'Adhesion',
+          objetId: idG,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: dateOnly(date),
+          champ: 'famille',
+          valeurAvant: familleDe.nom,
+          valeurApres: familleVers.nom,
+          motif:
+              '${personne.nomComplet} transféré de ${familleDe.nom} '
+              'vers ${familleVers.nom} (effet ${libelleMoisFr(effet)})',
+        ),
+      );
 
       // Le départ de F peut vider F : règle 10, « quand le dernier membre
       // sort → Sortie de la famille », y compris par transfert. F cotise
@@ -174,7 +237,7 @@ class MembershipService {
         familleDeId,
       )).where((a) => a.estEnCours).length;
       if (restants == 0) {
-        await _sortieDeLaFamille(familleDeId, reelle);
+        await _sortieDeLaFamille(familleDeId, reelle, auteur);
       }
 
       return ResultatTransfert(
@@ -222,7 +285,11 @@ class MembershipService {
   /// + `AdhesionCotisation` en `sortieFamille`, `fin_effet` = 1er du mois
   /// suivant la date réelle. Obligations ouvertes restantes dues ; crédit > 0
   /// → « en attente » (affiché par l'appelant).
-  Future<void> _sortieDeLaFamille(int familleId, DateTime dateReelle) async {
+  Future<void> _sortieDeLaFamille(
+    int familleId,
+    DateTime dateReelle,
+    int auteur,
+  ) async {
     final famille = await _familleOuErreur(familleId);
     await _familles.majFamille(famille.marquerSortie());
 
@@ -276,9 +343,10 @@ class MembershipService {
     return f;
   }
 
-  Future<void> _personneOuErreur(int id) async {
+  Future<Personne> _personneOuErreur(int id) async {
     final p = await _familles.personneParId(id);
     if (p == null) throw ValidationError('Personne introuvable (id: $id).');
+    return p;
   }
 
   Future<AdhesionFamille> _adhesionOuErreur(int id) async {

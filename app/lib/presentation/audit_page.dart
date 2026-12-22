@@ -12,11 +12,33 @@ import 'versement_controllers.dart' show famillesNommeesProvider;
 /// S25 — Journal d'audit (README_UI) : qui a changé quoi. Filtres objet /
 /// période / famille composables, liste réactive, tap → feuille détail en
 /// lecture seule stricte (aucune écriture ne part jamais d'ici).
-class AuditPage extends ConsumerWidget {
-  const AuditPage({super.key});
+class AuditPage extends ConsumerStatefulWidget {
+  const AuditPage({this.familleId, super.key});
+
+  /// Filtre famille pré-appliqué (hub S04 → « Historique de la famille ») ;
+  /// null = toutes les familles, comportement d'origine.
+  final int? familleId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AuditPage> createState() => _AuditPageState();
+}
+
+class _AuditPageState extends ConsumerState<AuditPage> {
+  @override
+  void initState() {
+    super.initState();
+    // Le filtre est un notifier global : l'appliquer APRÈS le premier build
+    // (pas pendant initState, qui noierait le notify dans le build).
+    final id = widget.familleId;
+    if (id != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(filtreAuditProvider.notifier).setFamille(id);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final lignes = ref.watch(lignesAuditProvider);
     return Scaffold(
       appBar: AppBar(title: const Text(AppTexts.journalAudit)),
