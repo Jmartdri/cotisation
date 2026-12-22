@@ -102,8 +102,15 @@ void main() {
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
       montantBareme: Montant.positif(10000),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10000));
+    await sessions.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10000),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
     final annuaire = c.read(familleServiceProvider);
     final awa = await annuaire.creerPersonne(nom: 'Awa');
     await annuaire.creerFamille(

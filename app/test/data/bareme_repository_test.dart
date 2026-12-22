@@ -1,4 +1,5 @@
-﻿import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/datasources/database.dart';
+import '../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
 import 'package:cotisation/domain/models/bareme.dart';
@@ -11,16 +12,29 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Flux complet service barème → dépôt → SQLite : gardes D9 réelles.
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal;
+
   late AppDatabase db;
   late BaremeService service;
   late SessionService sessions;
   late SessionRepositoryImpl sessionRepo;
 
   setUp(() {
+    journal = FakeJournalAuditWriter();
+
     db = AppDatabase.forTesting(NativeDatabase.memory());
     sessionRepo = SessionRepositoryImpl(db);
-    sessions = SessionService(sessionRepo, baremes: BaremeRepositoryImpl(db));
-    service = BaremeService(sessionRepo, BaremeRepositoryImpl(db));
+    sessions = SessionService(
+      sessionRepo,
+      baremes: BaremeRepositoryImpl(db),
+      journal: journal,
+    );
+    service = BaremeService(
+      sessionRepo,
+      BaremeRepositoryImpl(db),
+      journal: journal,
+    );
   });
   tearDown(() => db.close());
 
@@ -30,6 +44,8 @@ void main() {
       dateDebut: DateTime(2026, 1, 1),
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
     // Ces tests SQL construisent eux-mêmes leurs lignes : ils valident la
     // session par le dépôt, sans barème (le prérequis de démarrage est testé
@@ -47,6 +63,8 @@ void main() {
       dateDebut: DateTime(2026, 1, 1),
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
     // §4.1 : le barème initial se pose au brouillon, puis la session est
     // validée — ensuite le prix n'évolue plus que par passage de témoin.
@@ -54,14 +72,22 @@ void main() {
       brouillon.id!,
       montant: Montant.positif(10),
       dateDebut: DateTime(2026, 1, 1),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await sessions.validerSession(brouillon.id!);
+    await sessions.validerSession(
+      brouillon.id!,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
     final id = brouillon.id!;
 
     final nouveau = await service.changerMontant(
       id,
       montant: Montant.positif(12),
       dateDebut: DateTime(2026, 3, 1),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
 
     expect(
@@ -214,16 +240,22 @@ void main() {
         dateDebut: DateTime(2026, 1, 1),
         dateFin: DateTime(2026, 12, 31),
         nbMois: 12,
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
       final b1 = await service.definirBaremeBrouillon(
         s.id!,
         montant: Montant.positif(10),
         dateDebut: DateTime(2026, 1, 1),
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
       final b2 = await service.definirBaremeBrouillon(
         s.id!,
         montant: Montant.positif(11),
         dateDebut: DateTime(2026, 1, 1),
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
       expect(b2.id, b1.id);
       expect(await service.historique(s.id!), hasLength(1));
@@ -237,6 +269,8 @@ void main() {
         4242,
         montant: Montant.positif(10),
         dateDebut: DateTime(2026, 1, 1),
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       ),
       throwsA(isA<Object>()),
     );

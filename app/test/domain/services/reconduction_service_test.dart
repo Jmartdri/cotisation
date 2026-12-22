@@ -1,6 +1,7 @@
 import 'package:cotisation/domain/errors.dart';
 import 'package:cotisation/domain/models/adhesion_cotisation.dart';
 import 'package:cotisation/domain/models/famille.dart';
+import 'package:cotisation/domain/models/journal_audit.dart';
 import 'package:cotisation/domain/models/session.dart';
 import 'package:cotisation/domain/services/reconduction_service.dart';
 import 'package:cotisation/domain/values/statuts.dart';
@@ -223,5 +224,45 @@ void main() {
       final listees = await service.watchFamillesActives(1).first;
       expect(listees.map((f) => f.id), [10, 12]);
     });
+  });
+
+  group('Trace journal (règle 31, 6.4)', () {
+    test('reconduireFamille : une ligne Adhesion creation nommant famille '
+        'et session', () async {
+      await service.reconduireFamille(familleId: 10, nouvelleSessionId: 2);
+      final ligne = familles.journal.singleWhere((j) => j.objet == 'Adhesion');
+      expect(ligne.operation, OperationAudit.creation);
+      expect(ligne.auteur, service.auteur);
+      expect(ligne.motif, contains('F10'));
+      expect(ligne.motif, contains('S2 2027'));
+    });
+
+    test('reconduireEnBloc : une ligne par famille reconduite', () async {
+      await service.reconduireEnBloc(
+        nouvelleSessionId: 2,
+        familleIds: [10, 11, 12],
+      );
+      final lignes = familles.journal.where((j) => j.objet == 'Adhesion');
+      expect(lignes, hasLength(3));
+    });
+
+    test(
+      'activerAdhesionsPlanifiees : ligne statut planifiee → active',
+      () async {
+        await service.reconduireFamille(familleId: 10, nouvelleSessionId: 2);
+        sessions.premierMoisDe = {2: DateTime(2027, 1, 1)};
+        final service2 = ReconductionService(
+          familles,
+          sessions,
+          horloge: () => DateTime(2027, 1, 1),
+        );
+        await service2.activerAdhesionsPlanifiees(2);
+        final ligne = familles.journal.singleWhere(
+          (j) => j.champ == 'statut' && j.valeurApres == 'active',
+        );
+        expect(ligne.objet, 'Adhesion');
+        expect(ligne.valeurAvant, 'planifiee');
+      },
+    );
   });
 }

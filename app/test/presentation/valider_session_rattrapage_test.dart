@@ -51,6 +51,8 @@ void main() {
         dateFin: DateTime(2026, 12, 31),
         nbMois: 12,
         montantBareme: Montant.positif(10000),
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
       await boot(tester);
 

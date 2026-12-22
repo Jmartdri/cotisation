@@ -1,4 +1,5 @@
-﻿import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/datasources/database.dart';
+import '../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/encaissement_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
@@ -23,6 +24,9 @@ DateTime _horloge() => _maintenant;
 /// base : une obligation en mois **non ouvert** ne peut naître que par
 /// écriture directe — et ne doit quand même jamais être lettrée (règle 16).
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal = FakeJournalAuditWriter();
+
   late AppDatabase db;
   late SessionService sessions;
   late BaremeRepositoryImpl baremes;
@@ -38,15 +42,22 @@ void main() {
     final familles = FamilleRepositoryImpl(db);
     baremes = BaremeRepositoryImpl(db);
     cash = EncaissementRepositoryImpl(db);
-    sessions = SessionService(sessionRepo, baremes: baremes);
+    sessions = SessionService(sessionRepo, baremes: baremes, journal: journal);
     final annuaire = FamilleService(sessionRepo, familles, horloge: _horloge);
     final s = await sessions.creerSession(
       libelle: 'S1',
       dateDebut: DateTime(2025, 10, 1),
       dateFin: DateTime(2026, 3, 31),
       nbMois: 6,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10));
+    await sessions.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
     sessionId = s.id!;
     final p = await annuaire.creerPersonne(nom: 'Awa');
     final creee = await annuaire.creerFamille(
@@ -84,8 +95,11 @@ void main() {
     db.sessionMois,
   )..where((t) => t.debut.equals(debut))).getSingle()).id;
 
-  VersementService caisse() =>
-      VersementService(encaissements: cash, horloge: _horloge);
+  VersementService caisse() => VersementService(
+    encaissements: cash,
+    horloge: _horloge,
+    journal: journal,
+  );
 
   test('règle 16 SQL : obligation en mois aVenir, jamais lettrée', () async {
     final fevrier = await idDuMois(DateTime(2026, 2, 1));
@@ -147,14 +161,25 @@ void main() {
       // Arriéré dans S1 (février ouvert, non payé), dette neuve dans S2
       // (avril) : le FIFO est **inter-sessions**, ordre = mois le plus ancien.
       final fevrierId = await moisOuvertAvecDette(DateTime(2026, 2, 1));
-      await sessions.cloturerSession(sessionId);
+      await sessions.cloturerSession(
+        sessionId,
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
+      );
       final s2 = await sessions.creerSession(
         libelle: 'S2',
         dateDebut: DateTime(2026, 4, 1),
         dateFin: DateTime(2026, 9, 30),
         nbMois: 6,
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
-      await sessions.validerSession(s2.id!, montantBareme: Montant.positif(10));
+      await sessions.validerSession(
+        s2.id!,
+        montantBareme: Montant.positif(10),
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
+      );
       final avrilId = await moisOuvertAvecDette(DateTime(2026, 4, 1));
 
       _maintenant = DateTime(2026, 4, 10);

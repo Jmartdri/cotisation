@@ -89,8 +89,15 @@ void main() {
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
       montantBareme: Montant.positif(10000),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10000));
+    await sessions.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10000),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
   }
 
   Future<void> tracer({
@@ -232,7 +239,9 @@ void main() {
       date: DateTime(2027, 1, 1),
     );
     await boot(tester);
-    expect(find.byKey(const Key('ligne-audit-3')), findsOneWidget);
+    // Règle 31 : la session validée a elle-même écrit 3 lignes (création,
+    // tarif, statut) — les lignes Famille testées portent les ids 4 à 6.
+    expect(find.byKey(const Key('ligne-audit-6')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('filtre-periode-session')));
     await tester.pumpAndSettle();
@@ -240,9 +249,9 @@ void main() {
     // La borne est le dernier jour civil à la seconde près : le premier
     // minuit de la session et la dernière seconde du 31/12 restent, le
     // minuit du 01/01/2027 (lendemain de la fin) tombe.
-    expect(find.byKey(const Key('ligne-audit-1')), findsOneWidget);
-    expect(find.byKey(const Key('ligne-audit-2')), findsOneWidget);
-    expect(find.byKey(const Key('ligne-audit-3')), findsNothing);
+    expect(find.byKey(const Key('ligne-audit-4')), findsOneWidget);
+    expect(find.byKey(const Key('ligne-audit-5')), findsOneWidget);
+    expect(find.byKey(const Key('ligne-audit-6')), findsNothing);
   });
 
   testWidgets('filtre famille : les personnes du passé de la famille restent', (
@@ -435,5 +444,34 @@ void main() {
 
     // Le watch réactif pousse la nouvelle ligne : aucun rechargement manuel.
     expect(find.text('nom : Rakoto → Rakotoarivelo'), findsOneWidget);
+  });
+
+  testWidgets('règle 31 : le filtre objet propose « Session » et ne garde que '
+      'les écritures de session', (tester) async {
+    await session();
+    final alice = await utilisateur('Alice');
+    await tracer(
+      objet: 'Famille',
+      objetId: 1,
+      auteur: alice,
+      date: DateTime(2026, 12, 20),
+    );
+    await boot(tester);
+
+    // Le chip existe parmi les objets filtrables (liste élargie en 6.4).
+    expect(find.byKey(const Key('filtre-objet-session')), findsOneWidget);
+    expect(find.text(AppTexts.auditObjetSession), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('filtre-objet-session')));
+    await tester.pumpAndSettle();
+
+    // Les deux écritures de la session (création + validation) restent, la
+    // ligne Famille tombe. Le résumé de la création est le motif lisible.
+    expect(
+      find.text('Session « Session 2026 » créée (12 mois)'),
+      findsOneWidget,
+    );
+    expect(find.text('statut : brouillon → active'), findsOneWidget);
+    expect(find.byKey(const Key('ligne-audit-4')), findsNothing);
   });
 }

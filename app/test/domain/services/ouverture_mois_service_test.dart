@@ -2,6 +2,7 @@ import 'package:cotisation/domain/models/adhesion_cotisation.dart';
 import 'package:cotisation/domain/models/adhesion_famille.dart';
 import 'package:cotisation/domain/models/bareme.dart';
 import 'package:cotisation/domain/models/famille.dart';
+import 'package:cotisation/domain/models/journal_audit.dart';
 import 'package:cotisation/domain/models/obligation_mensuelle.dart';
 import 'package:cotisation/domain/models/session.dart';
 import 'package:cotisation/domain/models/session_mois.dart';
@@ -349,5 +350,19 @@ void main() {
       ).effectifAu(99, DateTime(2026, 10, 1)),
       0,
     );
+  });
+
+  test('règle 31 : une ligne Mois par mois ouvert, résumé lisible signé par '
+      'l’automate', () async {
+    final r = await service(DateTime(2026, 12, 3)).openMonth();
+    expect(r.moisOuverts, hasLength(3));
+    final lignes = familles.journal.where((j) => j.objet == 'Mois').toList();
+    expect(lignes, hasLength(3));
+    // Rattrapage sans utilisateur connecté : l’automate signe comme
+    // l’opérateur local (O1 documenté sur le service).
+    expect(lignes.every((l) => l.auteur == 1), isTrue);
+    expect(lignes.first.operation, OperationAudit.creation);
+    expect(lignes.first.motif, 'mois de octobre 2026 ouvert : 1 cotisation');
+    expect(lignes.last.motif, 'mois de décembre 2026 ouvert : 1 cotisation');
   });
 }

@@ -1,4 +1,5 @@
-﻿import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/datasources/database.dart';
+import '../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
@@ -15,6 +16,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// ux_adhesion_famille_en_cours (règle 10) et la Sortie de la famille (§4.6)
 /// jouent vraiment.
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal = FakeJournalAuditWriter();
+
   late AppDatabase db;
   late FamilleRepositoryImpl familles;
   late FamilleService annuaire;
@@ -29,6 +33,7 @@ void main() {
     final sessions = SessionService(
       sessionRepo,
       baremes: BaremeRepositoryImpl(db),
+      journal: journal,
     );
     annuaire = FamilleService(sessionRepo, familles, horloge: horloge);
     mouvements = MembershipService(familles, sessionRepo, horloge: horloge);
@@ -37,8 +42,15 @@ void main() {
       dateDebut: DateTime(2026, 1, 1),
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10000));
+    await sessions.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10000),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
   });
   tearDown(() => db.close());
 

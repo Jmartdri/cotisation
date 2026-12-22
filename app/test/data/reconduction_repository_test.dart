@@ -1,4 +1,5 @@
-﻿import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/datasources/database.dart';
+import '../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
 import 'package:cotisation/data/repositories/session_repository_impl.dart';
@@ -14,6 +15,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// (D10, jamais deux actives) et triggers de non-chevauchement de sessions
 /// jouent vraiment.
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal = FakeJournalAuditWriter();
+
   late AppDatabase db;
   late FamilleRepositoryImpl familles;
   late FamilleService annuaire;
@@ -24,7 +28,11 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     final sessionRepo = SessionRepositoryImpl(db);
     familles = FamilleRepositoryImpl(db);
-    sessions = SessionService(sessionRepo, baremes: BaremeRepositoryImpl(db));
+    sessions = SessionService(
+      sessionRepo,
+      baremes: BaremeRepositoryImpl(db),
+      journal: journal,
+    );
     annuaire = FamilleService(sessionRepo, familles, horloge: _horloge);
     reconduction = ReconductionService(
       familles,
@@ -36,8 +44,15 @@ void main() {
       dateDebut: DateTime(2026, 1, 1),
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10000));
+    await sessions.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10000),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
   });
   tearDown(() => db.close());
 
@@ -51,6 +66,8 @@ void main() {
         dateDebut: DateTime(2027, 1, 1),
         dateFin: DateTime(2027, 12, 31),
         nbMois: 12,
+        auteur: 1,
+        date: DateTime(2026, 1, 1),
       );
 
       await reconduction.reconduireEnBloc(

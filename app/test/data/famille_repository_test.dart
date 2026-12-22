@@ -1,4 +1,5 @@
-﻿import 'package:cotisation/data/datasources/database.dart';
+import 'package:cotisation/data/datasources/database.dart';
+import '../domain/services/fake_journal_writer.dart';
 import 'package:cotisation/data/repositories/bareme_repository_impl.dart';
 import 'package:cotisation/data/repositories/famille_repository_impl.dart';
 import 'package:cotisation/data/repositories/journal_audit_repository_impl.dart';
@@ -17,15 +18,23 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Flux complet service annuaire → dépôt → SQLite : gardes D10 / D19 réelles.
 void main() {
+  /// Journal de test (règle 31) : les assertions relisent ici.
+  late FakeJournalAuditWriter journal;
+
   late AppDatabase db;
   late FamilleService service;
   late SessionService sessions;
   DateTime horloge() => DateTime(2026, 1, 15);
 
   setUp(() async {
+    journal = FakeJournalAuditWriter();
     db = AppDatabase.forTesting(NativeDatabase.memory());
     final sessionRepo = SessionRepositoryImpl(db);
-    sessions = SessionService(sessionRepo, baremes: BaremeRepositoryImpl(db));
+    sessions = SessionService(
+      sessionRepo,
+      baremes: BaremeRepositoryImpl(db),
+      journal: journal,
+    );
     service = FamilleService(
       sessionRepo,
       FamilleRepositoryImpl(db),
@@ -36,8 +45,15 @@ void main() {
       dateDebut: DateTime(2026, 1, 1),
       dateFin: DateTime(2026, 12, 31),
       nbMois: 12,
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
     );
-    await sessions.validerSession(s.id!, montantBareme: Montant.positif(10000));
+    await sessions.validerSession(
+      s.id!,
+      montantBareme: Montant.positif(10000),
+      auteur: 1,
+      date: DateTime(2026, 1, 1),
+    );
   });
   tearDown(() => db.close());
 

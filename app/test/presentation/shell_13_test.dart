@@ -39,6 +39,8 @@ void main() {
           dateDebut: DateTime(2026, 1, 1),
           dateFin: DateTime(2026, 12, 31),
           nbMois: 12,
+          auteur: 1,
+          date: DateTime(2026, 1, 1),
         );
   }
 
