@@ -1,6 +1,5 @@
 import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
-import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/statuts.dart';
@@ -11,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'coque_test_helper.dart';
 
 /// Régression (19/12/2026) : valider une session déclenche le rattrapage de
 /// l'automate **immédiatement** — parcours rapporté : session 2026 (janv →
@@ -25,10 +26,9 @@ void main() {
     await PreferencesStore.initialiser();
     db = AppDatabase.forTesting(NativeDatabase.memory());
     container = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
+      overrides: overridesCoque(db, [
         horlogeProvider.overrideWithValue(() => DateTime(2026, 12, 19)),
-      ],
+      ]),
     );
   });
 
@@ -37,13 +37,8 @@ void main() {
     await db.close().timeout(const Duration(seconds: 5));
   });
 
-  Widget boot() => UncontrolledProviderScope(
-    container: container,
-    child: MaterialApp.router(
-      theme: AppTheme.de(Brightness.light),
-      routerConfig: container.read(goRouterProvider),
-    ),
-  );
+  Future<void> boot(WidgetTester tester) =>
+      coqueDeverrouillee(tester, container);
 
   testWidgets(
     'validation depuis la liste : les 12 mois dus sont ouverts de suite, '
@@ -57,8 +52,7 @@ void main() {
         nbMois: 12,
         montantBareme: Montant.positif(10000),
       );
-      await tester.pumpWidget(boot());
-      await tester.pumpAndSettle();
+      await boot(tester);
 
       // Sous-écran Sessions (via Plus), puis appui long → Valider → confirmation.
       container.read(goRouterProvider).push('/plus/sessions');

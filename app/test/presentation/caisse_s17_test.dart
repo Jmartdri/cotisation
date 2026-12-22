@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:cotisation/composition/providers.dart';
 import 'package:cotisation/core/format/app_formats.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
-import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/motifs.dart';
@@ -15,6 +14,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'coque_test_helper.dart';
 
 /// S17 — Caisse (toutes familles) : solde D37, période (Ce mois · Session),
 /// filtres type + motifs, tap → S15, AppBar Décaisser + export CSV (A24).
@@ -243,12 +244,11 @@ ProviderContainer _nouveauContainer(
   String dossier, {
   List<Override> extras = const [],
 }) => ProviderContainer(
-  overrides: [
-    databaseProvider.overrideWithValue(db),
+  overrides: overridesCoque(db, [
     horlogeProvider.overrideWithValue(() => DateTime(2026, 12, 19)),
     repertoireExportProvider.overrideWith((_) async => dossier),
     ...extras,
-  ],
+  ]),
 );
 
 Future<VersementRow> _encaisser(
@@ -292,16 +292,7 @@ Future<void> _boot(WidgetTester tester, ProviderContainer container) async {
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(container.dispose);
-  await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp.router(
-        theme: AppTheme.de(Brightness.light),
-        routerConfig: container.read(goRouterProvider),
-      ),
-    ),
-  );
-  await tester.pumpAndSettle();
+  await coqueDeverrouillee(tester, container);
   container.read(goRouterProvider).go('/caisse');
   await tester.pumpAndSettle();
 }

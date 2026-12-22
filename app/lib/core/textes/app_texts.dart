@@ -126,7 +126,10 @@ abstract final class AppTexts {
   static const String moisEnRetardAucun =
       'Aucun mois en attente : tout est à jour.';
   static const String ouvrirLeMois = 'Ouvrir le mois';
-  static const String ouvertureEnCours = 'Ouverture en cours…';
+
+  /// État transitoire du garde de coque (6.3) : le rattrapage A23 court
+  /// avant que le premier contenu de branche ne se peigne.
+  static const String ouvertureEnCours = 'Ouverture des mois…';
   static const String confirmationOuverture = 'Confirmer l\'ouverture';
   static const String ouvrirMoisConfirmation =
       r'Ouvrir $mois ? Le dû de chaque famille sera créé et figé : '
@@ -225,8 +228,29 @@ abstract final class AppTexts {
   static const String sessionsEtTarif = 'Sessions et tarif';
   static const String personnes = 'Personnes';
   static const String journalAudit = "Journal d'audit";
+
+  /// Auteur d'une ligne d'audit dont le compte utilisateur n'existe plus.
+  static const String utilisateurSupprime = '(utilisateur supprimé)';
+
+  // --- S25 — Journal d'audit (6.3) -------------------------------------------
+
+  static const String auditFiltreObjet = 'Objet';
+  static const String auditFiltrePeriode = 'Période';
+  static const String auditFiltreFamille = 'Famille';
+  static const String auditObjetFamille = 'Famille';
+  static const String auditObjetPersonne = 'Personne';
+  static const String auditObjetAutre = 'Autre';
+  static const String auditDetailTitre = 'Détail de la ligne';
+  static const String auditAvant = 'Avant';
+  static const String auditApres = 'Après';
+  static const String auditMotif = 'Motif';
+  static const String auditAuteur = 'Auteur';
+  static const String auditDate = 'Date';
+  static const String auditAucuneLigne = 'Aucune ligne avec ces filtres.';
+  static const String auditLectureSeule = 'Lecture seule — aucune action.';
+  static const String auditChoisirFamille = 'Choisir une famille';
+  static const String auditFamilleToutes = 'Toutes';
   static const String reglagesSauvegarde = 'Réglages et sauvegarde';
-  static const String bientotDisponible = 'Bientôt disponible';
   static const String sessionDuJour = 'Session en cours';
   static const String soldeDeCaisse = 'Solde de caisse';
   static const String aideSoldeCaisse =
@@ -399,9 +423,42 @@ abstract final class AppTexts {
   static const String themeClair = 'Clair';
   static const String themeSombre = 'Sombre';
   static const String securiteTitre = 'Sécurité';
-  static const String securiteSousTitre =
-      'Verrouillage par PIN — bientôt disponible';
+  static const String securiteSousTitrePin = 'Changer le PIN d’accès';
+  static const String securiteNoteHonnete =
+      'Le verrou gêne l’accès ; il ne chiffre pas les données. Un PIN oublié '
+      'impose une réinstallation avec restauration de sauvegarde — aucune '
+      'réinitialisation possible sans l’ancien PIN.';
   static const String blocTechnique = 'Technique';
+
+  // --- S27 — Verrouillage (6.3) ----------------------------------------------
+
+  static const String verrouTitre = 'Verrouillage';
+  static const String verrouSaisiePin = 'Saisissez votre PIN';
+  static const String verrouPosePin = 'Choisissez votre PIN';
+  static const String verrouConfirmerPin = 'Confirmez le PIN';
+  static const String verrouAidePose =
+      'Premier lancement : ce PIN de 4 à 6 chiffres ouvrira désormais '
+      'l’application. N’oubliez pas — sans lui, rien n’est récupérable.';
+  static const String verrouDeverrouiller = 'Déverrouiller';
+  static const String verrouConfirmerPose = 'Confirmer';
+  static const String verrouBiometrie = 'Biométrie';
+  static const String verrouBiometrieAide = 'Déverrouiller avec la biométrie';
+  static const String verrouBiometrieRaison = 'Déverrouiller Cotisation';
+  static const String verrouErreurBiometrie =
+      'Biométrie refusée : saisissez votre PIN.';
+  static const String verrouChangerPin = 'Changer le PIN';
+  static const String verrouAncienPin = 'Ancien PIN';
+  static const String verrouNouveauPin = 'Nouveau PIN';
+  static const String verrouConfirmationDifferente =
+      'Les deux PIN ne correspondent pas.';
+  static const String verrouPinIdentique =
+      'Le nouveau PIN doit être différent de l’ancien.';
+  static const String verrouPinChange = 'PIN modifié.';
+  static const String verrouDelai = 'Délai de verrouillage';
+  static const String verrouDelaiImmediat = 'Immédiat';
+  static const String verrouDelaiUneMinute = '1 minute';
+  static const String verrouDelaiCinqMinutes = '5 minutes';
+  static const String verrouDelaiJamais = 'Jamais';
   static const String versionApplication = 'Version de l’application';
   static const String dernierRattrapage = 'Dernier rattrapage d’ouverture';
   static const String aucunRattrapage = 'Aucun mois ouvert pour le moment';

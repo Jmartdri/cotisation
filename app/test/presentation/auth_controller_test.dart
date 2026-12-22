@@ -90,4 +90,47 @@ void main() {
     expect(etat.error, isA<PinIncorrectError>());
     expect(await c.read(authRepositoryProvider).currentUser(), isNull);
   });
+
+  test('deverrouiller recharge l’etat depuis la session survivante', () async {
+    final c = container();
+    addTearDown(c.dispose);
+    await c
+        .read(depotUtilisateursProvider)
+        .creer(
+          nom: 'Odile',
+          role: RoleUtilisateur.operateur,
+          pin: Pin.saisi('2468'),
+        );
+
+    final controller = c.read(authControllerProvider.notifier);
+    await controller.connexion('2468');
+    expect(c.read(authControllerProvider).value?.nom, 'Odile');
+
+    // Verrou : la coque se referme, l'état d'identité est vidé — la session,
+    // elle, n'est jamais effacée (verrou ≠ logout).
+    controller.state = const AsyncData(null);
+    expect(c.read(authControllerProvider).value, isNull);
+
+    await controller.deverrouiller();
+    expect(c.read(authControllerProvider).value?.nom, 'Odile');
+  });
+
+  test('deverrouiller sans session : l’etat porte l’erreur typée', () async {
+    final c = container();
+    addTearDown(c.dispose);
+    await c
+        .read(depotUtilisateursProvider)
+        .creer(
+          nom: 'Odile',
+          role: RoleUtilisateur.operateur,
+          pin: Pin.saisi('2468'),
+        );
+
+    final controller = c.read(authControllerProvider.notifier);
+    await controller.deverrouiller();
+    final etat = c.read(authControllerProvider);
+    expect(etat.hasError, isTrue);
+    expect(etat.error, isA<PinIncorrectError>());
+    expect(await c.read(authRepositoryProvider).currentUser(), isNull);
+  });
 }

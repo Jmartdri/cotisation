@@ -11,6 +11,12 @@ abstract interface class AuthRepository {
   /// Oubli de la session locale : le compte et son PIN survivent.
   Future<void> logout();
 
+  /// Session jamais effacée par le verrou (6.3) : on relit l'id stocké et on
+  /// résout l'utilisateur, sans rien écrire de neuf. Session absente (vrai
+  /// logout) → `PinIncorrectError` : on ne déverrouille pas ce qui n'existe
+  /// pas.
+  Future<Utilisateur> deverrouiller();
+
   /// Utilisateur courant (session restaurée après redémarrage), ou `null`.
   Future<Utilisateur?> currentUser();
 }

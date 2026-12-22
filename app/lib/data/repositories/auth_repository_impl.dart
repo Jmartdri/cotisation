@@ -130,6 +130,17 @@ class DriftAuthRepository implements AuthRepository {
   Future<void> logout() => _stockage.effacer();
 
   @override
+  Future<Utilisateur> deverrouiller() async {
+    // Même chemin de lecture que `currentUser`, sans écriture ni repli
+    // bootstrap : verrou ≠ logout, la session posée par `login` est toujours
+    // là — sinon il n'y a rien à déverrouiller.
+    final id = await _stockage.lire();
+    final utilisateur = id == null ? null : await _depot.parId(id);
+    return utilisateur ??
+        (throw const PinIncorrectError('Aucune session à déverrouiller.'));
+  }
+
+  @override
   Future<Utilisateur?> currentUser() async {
     final id = await _stockage.lire();
     if (id != null) return _depot.parId(id);

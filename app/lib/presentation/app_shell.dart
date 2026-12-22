@@ -6,10 +6,13 @@ import '../core/textes/app_texts.dart';
 import '../core/theme/app_dims.dart';
 import '../core/widgets/empty_state.dart';
 import 'active_session_provider.dart';
+import 'auth_controller.dart';
 import 'caisse_controllers.dart' show exportCsvProvider;
 import 'ouverture_mois_controllers.dart';
 import 'session_switcher.dart';
 import 'ui_mapper.dart' show messageErreur;
+import 'verrou_controllers.dart';
+import 'verrou_page.dart';
 
 /// Destinations de la barre du bas (README_UI §1.1) : Accueil · Familles ·
 /// Caisse · Plus, chaque branche conservant son état (indexedStack).
@@ -29,21 +32,63 @@ enum _Destination {
 /// sélecteur de session jamais masqué par le scroll (DoD 1.3), contenu =
 /// StatefulNavigationShell. Les écrans poussés (fiches, formulaires,
 /// sous-écrans de Plus) vivent hors du shell et ont leur propre AppBar.
-class AppShell extends ConsumerWidget {
+///
+/// Garde de session (6.3, task 6) : tant que l'identité n'est pas résolue,
+/// rien ne se peint ; session absente, PIN non posé ou verrou armé, le corps
+/// du shell EST la porte S27 (ni barre, ni contenu de branche, ni rattrapage
+/// actif). Verrou levé et session présente, l'état transitoire
+/// [AppTexts.ouvertureEnCours] se peint pendant que `demarrageOuvertureProvider`
+/// court — S01 n'arrive qu'une fois le rattrapage A23 achevé. Le tout est
+/// piloté par l'état (jamais une navigation post-frame) : la porte se lève et
+/// le transitoire se peint dans le même frame.
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({required this.navigationShell, super.key});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  /// L'identité s'est-elle résolue au moins une fois ? La restauration à
+  /// froid passe par `AsyncLoading` — mais un `connexion` depuis la porte
+  /// aussi : ne peindre le blanc que la première fois évite de démonter la
+  /// porte en plein déverrouillage.
+  bool _identiteResolue = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final identite = ref.watch(authControllerProvider);
+    if (!_identiteResolue) {
+      if (identite.isLoading) {
+        // Restauration à froid : ni porte (elle jugerait pose vs saisie sur
+        // une identité fictive), ni coque (le contenu attend l'identité).
+        return const Scaffold(body: SizedBox.shrink());
+      }
+      _identiteResolue = true;
+    }
+    // Le verrou n'est lu qu'ici, identité déjà résolue : son armement à froid
+    // juge alors un vrai PIN posé, jamais une identité fictive. La décision
+    // est LA MÊME que le garde global (une seule fonction, pas deux copies).
+    final verrou = ref.watch(controleurVerrouProvider);
+    if (porteFermee(identite, verrou)) {
+      return const VerrouPage(mode: VerrouMode.porte);
+    }
     // Déclenchement de l'automate (jamais de bouton) : une passe au démarrage
     // + une vérification à chaque changement de session courante. Les providers
-    // ne tournent que s'ils sont écoutés, d'où le watch ici (shell = toujours
-    // monté, au-dessus de toutes les routes).
-    ref.watch(demarrageOuvertureProvider);
+    // ne tournent que s'ils sont écoutés, d'où le watch ici — sous le garde :
+    // coque verrouillée = aucun rattrapage actif, c'est l'invariant A23.
+    final ouverture = ref.watch(demarrageOuvertureProvider);
+    if (ouverture.isLoading) {
+      return const Scaffold(
+        body: Center(child: Text(AppTexts.ouvertureEnCours)),
+      );
+    }
     ref.watch(verificationOuvertureProvider);
     final sessions = ref.watch(sessionsProvider).value;
     final chemin = GoRouterState.of(context).uri.path;
+    final navigationShell = widget.navigationShell;
     return Scaffold(
       appBar: AppBar(
         title: Text(_titre(chemin)),

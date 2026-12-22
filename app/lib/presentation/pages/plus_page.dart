@@ -5,26 +5,19 @@ import 'package:go_router/go_router.dart';
 import '../../core/textes/app_texts.dart';
 import '../../core/theme/app_dims.dart';
 
-/// Lignes du menu Plus (S19) ; une ligne « bientôt » ouvre un écran qui
-/// n'existe pas encore et reste désactivée.
+/// Lignes du menu Plus (S19).
 class _Entree {
-  const _Entree(this.route, this.icone, this.libelle, {this.bientot = false});
+  const _Entree(this.route, this.icone, this.libelle);
 
   final String route;
   final IconData icone;
   final String libelle;
-  final bool bientot;
 }
 
 const _entrees = [
   _Entree('/plus/sessions', Icons.groups, AppTexts.sessionsEtTarif),
   _Entree('/plus/personnes', Icons.badge_outlined, AppTexts.personnes),
-  _Entree(
-    '',
-    Icons.receipt_long_outlined,
-    AppTexts.journalAudit,
-    bientot: true,
-  ),
+  _Entree('/plus/audit', Icons.receipt_long_outlined, AppTexts.journalAudit),
   _Entree(
     '/plus/reglages',
     Icons.settings_outlined,
@@ -48,12 +41,8 @@ class PlusPage extends ConsumerWidget {
             child: ListTile(
               leading: Icon(e.icone),
               title: Text(e.libelle),
-              subtitle: e.bientot
-                  ? const Text(AppTexts.bientotDisponible)
-                  : null,
-              trailing: e.bientot ? null : const Icon(Icons.chevron_right),
-              enabled: !e.bientot,
-              onTap: e.bientot ? null : () => context.push(e.route),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push(e.route),
             ),
           ),
       ],
