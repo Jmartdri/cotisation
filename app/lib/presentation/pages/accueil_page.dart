@@ -30,6 +30,10 @@ class AccueilPage extends ConsumerWidget {
       return const Center(child: Text(AppTexts.aucuneSession));
     }
     final sessionId = session.id!;
+    // Un brouillon n'a pas de mois ouvert : les blocs métier sont masqués au
+    // profit de la reprise de reconduction (les lectures de mois n'ont pas
+    // de sens sur cet état).
+    final brouillon = session.statut == StatutSession.brouillon;
     // Lecture unique partagée : le bloc « mois en cours » la peint, le bloc
     // « changements » en reprend le dû comme point de départ de la projection.
     final totaux = ref.watch(totauxMoisEnCoursProvider(sessionId));
@@ -62,15 +66,40 @@ class AccueilPage extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpacing.m),
         const OuvrirMoisCard(),
-        _MoisEnCours(totaux: totaux),
-        _ChangementsProchains(totaux: totaux),
-        _EnRetard(sessionId: sessionId),
-        const _CreditsSorties(),
+        if (brouillon)
+          const _ReconductionBrouillon()
+        else ...[
+          _MoisEnCours(totaux: totaux),
+          _ChangementsProchains(totaux: totaux),
+          _EnRetard(sessionId: sessionId),
+          const _CreditsSorties(),
+        ],
         const _RappelSauvegarde(),
         _MoisOuverts(sessionId: sessionId),
       ],
     );
   }
+}
+
+/// État « session brouillon » de S01 : reprendre la reconduction entamée,
+/// seule action qui a du sens tant que la session n'est pas validée.
+class _ReconductionBrouillon extends StatelessWidget {
+  const _ReconductionBrouillon();
+
+  @override
+  Widget build(BuildContext context) => Card(
+    key: const Key('carte-reconduction'),
+    margin: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: () => context.push('/plus/reconduction'),
+      child: const ListTile(
+        leading: Icon(Icons.sync),
+        title: Text(AppTexts.continuerReconduction),
+        trailing: Icon(Icons.chevron_right),
+      ),
+    ),
+  );
 }
 
 /// Bloc S01.2 « Mois en cours » : dû en grand, encaissé/reste et barre de

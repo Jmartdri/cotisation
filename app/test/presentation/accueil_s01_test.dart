@@ -6,8 +6,11 @@ import 'package:cotisation/core/textes/app_texts.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/domain/repositories/savegarde.dart';
 import 'package:cotisation/domain/values/mois_calendaire.dart';
+import 'package:cotisation/domain/values/montant.dart';
 import 'package:cotisation/domain/values/statuts.dart';
+import 'package:cotisation/presentation/active_session_provider.dart';
 import 'package:cotisation/presentation/pages/familles_page.dart';
+import 'package:cotisation/presentation/pages/reconduction_page.dart';
 import 'package:cotisation/presentation/preferences_store.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -509,6 +512,112 @@ void main() {
       expect(find.byKey(const Key('bloc-mois-en-cours')), findsNothing);
       // Pas de mois ouvert → aucun verdict « tout à jour » non plus.
       expect(find.text(AppTexts.toutesFamillesAJour), findsNothing);
+      expect(tester.takeException(), isNull);
+      await coquePropre(tester, container, db);
+    },
+  );
+
+  // --- 9. Session brouillon ----------------------------------------------------
+
+  testWidgets(
+    'session brouillon : carte reconduction, aucun bloc métier, tap → S21',
+    (tester) async {
+      final s = await db
+          .into(db.sessions)
+          .insert(
+            SessionsCompanion.insert(
+              libelle: 'Session 2027',
+              dateDebut: DateTime(2027, 1, 1),
+              dateFin: DateTime(2027, 12, 31),
+              nbMois: 12,
+              statut: StatutSession.brouillon,
+            ),
+          );
+
+      await boot(tester);
+      container.read(activeSessionProvider.notifier).selectionner(s);
+      await tester.pumpAndSettle();
+
+      final carte = find.byKey(const Key('carte-reconduction'));
+      expect(carte, findsOneWidget);
+      expect(
+        find.descendant(
+          of: carte,
+          matching: find.text(AppTexts.continuerReconduction),
+        ),
+        findsOneWidget,
+      );
+      // Un brouillon n'a pas de mois ouvert : les blocs mois/retards/crédits
+      // ne sont pas peints (verdict « à jour » compris).
+      expect(find.byKey(const Key('bloc-mois-en-cours')), findsNothing);
+      expect(find.byKey(const Key('bloc-changements')), findsNothing);
+      expect(find.byKey(const Key('bloc-en-retard')), findsNothing);
+      expect(find.byKey(const Key('bloc-credits-sorties')), findsNothing);
+      expect(find.text(AppTexts.toutesFamillesAJour), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(carte);
+      await tester.pumpAndSettle();
+      expect(find.byType(ReconductionPage), findsOneWidget);
+      await coquePropre(tester, container, db);
+    },
+  );
+
+  // --- 10. Intégration : un encaissement fait bouger la carte en live ----------
+
+  testWidgets(
+    'encaissement 20 000 via VersementService : carte mise à jour sans reboot',
+    (tester) async {
+      final s = await sessionActive();
+      final mois = await moisOuvert(s, DateTime(2026, 12, 1));
+      final bar = await bareme(s, 50000);
+      final f = await famille('Rakoto');
+      final ac = await cotiser(f, s);
+      await obliger(adhesionId: ac, moisId: mois, baremeId: bar, du: 50000);
+      final payeur = await personne('Awa');
+
+      await boot(tester);
+
+      final bloc = find.byKey(const Key('bloc-mois-en-cours'));
+      expect(bloc, findsOneWidget);
+      expect(
+        find.descendant(
+          of: bloc,
+          matching: find.text(
+            AppTexts.encaisseReste(
+              AppFormats.montant(0),
+              AppFormats.montant(50000),
+            ),
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      // Même chemin que S13 : le service lettré FIFO, sans redémarrer la
+      // coque — le watch drift doit atteindre la carte tout seul.
+      await container
+          .read(versementServiceProvider)
+          .encaisser(
+            familleId: f,
+            payeurPersonneId: payeur,
+            montant: Montant.positif(20000),
+            date: DateTime(2026, 12, 19),
+            encaissePar: 1,
+          );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: bloc,
+          matching: find.text(
+            AppTexts.encaisseReste(
+              AppFormats.montant(20000),
+              AppFormats.montant(30000),
+            ),
+          ),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
       await coquePropre(tester, container, db);
     },
