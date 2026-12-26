@@ -19,11 +19,9 @@
 
 **Mais c'est bien un défaut d'UX** : l'app ne dit nulle part « ce mois n'est pas encore ouvert ». Voir R4.
 
-**Procédure de rattrapage (valide dès maintenant)** :
-1. Sessions → **Ouvrir le mois** de juillet 2025, puis août, etc. (le reçu montre le crédit consommé à chaque ouverture).
-2. Saisir les versements **après** ouverture : ils s'imputent sur les mois ouverts.
+**Procédure de rattrapage (valide dès maintenant)** : les mois de la session s'ouvrent **tout seuls** (R8 : la validation de session, puis chaque lancement de l'app, déclenchent l'automate qui rattrape tous les mois échus dans l'ordre). Donc : **saisir les versements directement** — ils s'imputent sur les mois déjà ouverts, le plus ancien d'abord. Si un mois refuse de s'ouvrir, la seule cause possible est l'absence de barème couvrant ce mois (définir le tarif, S22).
 
-**Décision** : aucune sur le moteur. Reprendre la saisie dans l'ordre ci-dessus.
+**Décision** : aucune sur le moteur. **Corrigé par R8** : les mois étaient déjà ouverts automatiquement à la validation de la session (j'avais écrit l'inverse). La reprise est donc simple : saisir les versements directement — ils s'imputent sur les mois déjà ouverts, dans l'ordre ancien d'abord.
 
 ---
 
@@ -111,6 +109,24 @@ Aucune correction en base nécessaire — mais on peut vérifier le crédit actu
 
 ---
 
+## R8 — « Mois ouverts » : la liste est muette, sans statut ni bouton — mais elle dit VRAI
+
+**Retour (26/12)** : « Après création + validation d'une session, on a tout de suite la liste des mois sous "Mois ouverts". Je ne sais pas s'ils sont ouverts ou pas : tout ce qui est écrit c'est "<Mois> <Année>" puis "<rang>/<total>". Et il n'y a aucun bouton "Ouvrir". »
+
+**Constat — la liste dit vrai, elle ne l'affiche simplement pas :**
+- La validation d'une session déclenche **immédiatement l'automate d'ouverture** (« rattrapage immédiat », `sessions_list_page.dart` l.228 ; même politique qu'au démarrage). Donc oui : **à la validation, les mois dont le 1ᵉʳ est atteint sont réellement ouverts** — juillet, août, septembre, octobre, novembre, décembre 2025 sont ouverts d'un coup (et chacun a facturé les familles dont l'effet les couvrait).
+- Le garde-fou qui manque est **dans la liste** : `_MoisOuverts` (`accueil_page.dart`) peint `mois` + « n/N » avec un chevron décoratif, **sans aucun mot de statut** — le statut existe (`session_mois.statut` : ouvert / à venir), la lecture existe, l'écran ne le montre pas.
+- Le bouton « Ouvrir le mois » existe dans l'app (écran Sessions, frise des mois, carte de session active — `ouvrirMoisCommand`) ; l'accueil ne le propose pas, alors que c'est l'écran du matin.
+- Vérifié au passage : pas de facturation fantôme — le moteur ne facture un mois passé à une famille que si son **effet couvre ce mois** (`_ouvrirMois`, `debut.isBefore(debutEffet) → pas de facture`), et n'ouvre pas un mois sans barème le couvrant.
+
+**Décision à prendre** : *arbitrage d'ergonomie* — l'ouverture est déjà 100 % automatique, elle n'a pas besoin de commande.
+- **Constat** : l'automate (A23) tourne **à chaque lancement de l'app** (coque de verrouillage, avant l'accueil), **à chaque changement de session**, et **à la validation d'une session**. `openMonth()` est idempotent, rattrape tous les mois dus dans l'ordre. Le bouton manuel « Ouvrir le mois » est un raccourci hérité, pas une nécessité.
+- **Décision (26/12, utilisateur)** : **pas d'action UI « Ouvrir le mois »** — ce serait faire porter à l'opérateur une mécanique automatique. Le bouton manuel de S20 est retiré ; à la place, l'accueil **explique** quand l'automate est bloqué : « juillet 2025 attend son ouverture — aucun barème ne couvre ce mois » avec lien vers le tarif (S22). C'est la seule raison pour laquelle un mois ne s'ouvre pas ; c'est la seule chose que l'opérateur doit pouvoir lire et régler.
+
+**État** : ⚠️ **Conséquence pour la reprise de la saisie (R1/R7) — à corriger dans mes conseils** : les mois juillet → décembre 2025 sont déjà ouverts par la validation ; il faut les vérifier dans l'app (bloc « Mois en cours » de l'accueil, ou Sessions → frise) et **saisir les versements tout de suite** — pas « ouvrir les mois d'abord » comme écrit en R1. Si un mois refuse de s'ouvrir, la raison est le barème : « Pas de barème couvrant ce mois » → définir le tarif en vigueur à cette date (S22, changement à effet rétro daté du 1ᵉʳ du mois).
+
+---
+
 ## Synthèse — décisions en attente
 
 | # | Sujet | Arbitrage | Proposition |
@@ -118,10 +134,13 @@ Aucune correction en base nécessaire — mais on peut vérifier le crédit actu
 | R1 | Versement en crédit | aucun (usage) | ouvrir les mois avant de verser |
 | R2 | Rattacher une famille | léger | feuille « Inscrire à la session » + vue familles hors session |
 | R3 | Encaisser sur le détail du mois | léger | liste des familles en retard → versement pré-rempli |
-| R4 | Mois à venir invisibles | léger | bouton « Ouvrir {mois} » à l'accueil + cause du crédit au versement |
+| R4 | Mois à venir invisibles | léger | cause du crédit expliquée au versement ; pas de bouton ouvrir (voir R8) |
 | **R5** | **Effet d'inscription hors session** | **métier (règle 4)** | **refuser l'inscription d'effet hors fenêtre, message explicite** |
 | R6 | UI lien famille↔session | léger | R2 + état d'inscription lisible |
-| R7 | Reprise des crédits saisis | aucun | ouvrir les mois dans l'ordre, puis verser |
+| R7 | Reprise des crédits saisis | aucun | les mois étaient déjà ouverts — saisir les versements directement |
+| **R8** | **Liste des mois muette / pas d'action « Ouvrir »** | **tranchée 26/12** | **l'automate suffit ; retirer le bouton manuel, expliquer le blocage barème** |
+
+**Arbitrage tranché le 26/12 (R8)** : aucune commande manuelle « Ouvrir le mois » — l'ouverture est automatique (A23 : lancement, changement de session, validation de session). L'UI doit *informer* (statut par mois, cause du blocage), pas commander.
 
 **Méthode de traitement proposée** : un seul lot « **6.6 — Rattage terrain** », spec + plan + TDD comme les lots précédents, avec la règle 5 (R5) tranchée d'abord (c'est la seule qui touche au métier), puis R2/R3/R4/R6 en UI pure. Livraison : APK arm64 + les données existantes intactes (aucune migration prévue à ce stade).
 
