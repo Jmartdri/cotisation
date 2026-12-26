@@ -144,9 +144,10 @@ Aucune correction en base nécessaire — mais on peut vérifier le crédit actu
 
 **Correction de R8** : la décision « pas de commande Ouvrir » reste vraie — l'ouverture doit rester automatique — **mais elle est conditionnelle à la correction R9** : tant que l'automate peut refuser en silence, supprimer le bouton laisse l'opérateur sans recours. La correction est en amont : rendre le refus **impossible ou explicite**, pas offrir un contournement manuel.
 
-**Décision à prendre** : *arbitrage de règle* — trois volets, aucun débat de fond nécessaire :
+**Décision à prendre** : *arbitrage de règle* — trois volets, aucun débat de fond nécessaire.
+**(Précision du partenaire 26/12, retenue : le barème est l'objet central du paramétrage — « pour la session X, la cotisation est K Ar par tête » — et son versionnement sert à changer le montant en cours de session ou préparer la suivante. Le modèle est bon ; les trois corrections ci-dessous le réparent sans le changer.)**
 - **(a) Barème effet 1ᵉʳ jour de la session** : à la validation, la date d'effet du barème est le **1ᵉʳ de la session** (et non le jour de validation) → couverture totale par construction ; un changement de tarif ultérieur (S22) reste à effet 1ᵉʳ du mois choisi, borné à la session. La validation refuse un barème dont l'effet ne couvre pas le 1ᵉʳ du premier mois.
-- **(b) L'automate ne voit QUE la session active** : `tout()` → sessions actives seules (le brouillon et le clôturé n'ont rien à ouvrir).
+- **(b) L'automate ne voit QUE la session active** : `tout()` → sessions actives seules (le brouillon et le clôturé n'ont rien à ouvrir). Et la règle d'ouverture redevient celle de la session : *une session validée a un tarif → tous ses mois s'ouvrent* ; le test « le barème couvre-t-il ce 1ᵉʳ ? » ne reste qu'en garde-fou de sécurité (jamais en silence : s'il bloque, il s'affiche — volet c).
 - **(c) Le refus devient lisible** : si un mois ne peut s'ouvrir, **l'accueil affiche la cause** (plus jamais de silence) et propose le remède (définir le tarif, S22).
 
 **Effet immédiat sur ta saisie** : tant que (a) n'est pas livré, aucun mois de la session 2025 ne s'ouvrira tant que le tarif ne couvre pas juillet 2025. Contournement existant : **changement de tarif à effet 1ᵉʳ juillet 2025** (S22) puis relancer l'app — l'automate ouvrira juillet → décembre et facturera les familles inscrites dont l'effet couvre ces mois. (Si les familles ont un effet janvier 2027 — R5 — elles ne seront facturées sur aucun mois : R5 reste le verrou principal.)
