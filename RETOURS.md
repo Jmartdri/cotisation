@@ -123,7 +123,33 @@ Aucune correction en base nécessaire — mais on peut vérifier le crédit actu
 - **Constat** : l'automate (A23) tourne **à chaque lancement de l'app** (coque de verrouillage, avant l'accueil), **à chaque changement de session**, et **à la validation d'une session**. `openMonth()` est idempotent, rattrape tous les mois dus dans l'ordre. Le bouton manuel « Ouvrir le mois » est un raccourci hérité, pas une nécessité.
 - **Décision (26/12, utilisateur)** : **pas d'action UI « Ouvrir le mois »** — ce serait faire porter à l'opérateur une mécanique automatique. Le bouton manuel de S20 est retiré ; à la place, l'accueil **explique** quand l'automate est bloqué : « juillet 2025 attend son ouverture — aucun barème ne couvre ce mois » avec lien vers le tarif (S22). C'est la seule raison pour laquelle un mois ne s'ouvre pas ; c'est la seule chose que l'opérateur doit pouvoir lire et régler.
 
-**État** : ⚠️ **Conséquence pour la reprise de la saisie (R1/R7) — à corriger dans mes conseils** : les mois juillet → décembre 2025 sont déjà ouverts par la validation ; il faut les vérifier dans l'app (bloc « Mois en cours » de l'accueil, ou Sessions → frise) et **saisir les versements tout de suite** — pas « ouvrir les mois d'abord » comme écrit en R1. Si un mois refuse de s'ouvrir, la raison est le barème : « Pas de barème couvrant ce mois » → définir le tarif en vigueur à cette date (S22, changement à effet rétro daté du 1ᵉʳ du mois).
+**État** : **cause définitive identifiée en R9** (mois jamais ouverts). Reprise réelle des saisies : voir R9 — « effet immédiat ». Les mois ne s'ouvriront qu'avec un tarif couvrant juillet 2025 ; les crédits en attente s'imputeront alors tout seuls.
+
+---
+
+## R9 — Le tarif est une règle de session, pas une règle par mois (⚠️ fond, corrige R8)
+
+**Retour (26/12)** : « "Un barème ne couvre pas le mois saisi : cela devrait être littéralement impossible — le barème est obligatoire à l'ouverture de session. Et ce n'est pas logique : le barème est au niveau de la session, pas de l'échéancier. » Vérification terrain : le bloc « Mois en cours » de l'accueil n'affiche **rien**.
+
+**Constat — l'utilisateur a raison, et le piège est réel :**
+- **La validation exige bien un barème** : `SessionService.validerSession` refuse sans barème (`session_service.dart` l.153-158) — la porte est fermée à l'entrée, comme tu le dis.
+- **Mais l'automate raisonne au mois.** `openMonth()` saute **tout mois** dont le premier n'est pas couvert par une version du barème (`ouverture_mois_service.dart`, « Pas de barème en vigueur → on n'ouvre pas le mois »). Or :
+  1. un barème saisi **à la validation** a sa date d'effet = **le jour de la validation**, pas le 1ᵉʳ juillet de la session → **les mois antérieurs à la validation ne sont couverts par aucune version du barème → l'automate ne les ouvre jamais** ;
+  2. `tout()` (la liste des sessions de l'automate) ne filtre **ni brouillon ni session clôturée** : une session antérieure restée en base avec des mois échus serait rattrapée par-dessus la session active ;
+  3. le bloc « Mois en cours » de l'accueil est **vide par design** quand aucun mois n'est ouvert (`if (t == null || t.du.isZero) return SizedBox.shrink()`) : **l'écran ne dit rien, il se tait.**
+- **Ta vérification tranche** : le « Mois en cours » n'affiche rien ⇒ **aucun mois n'est réellement ouvert** sur ta session 2025. La liste que tu voyais sous « Mois ouverts » était l'**échéancier figé** (créé à la validation) que l'automate a **refusé d'ouvrir** — et le titre du bloc ment. Tout se tient :
+  - les mois ne sont pas ouverts → aucune famille n'a de dette ;
+  - donc les versements partent **directement en crédit** (R1 : cause définitive) ;
+  - et rien ne te l'a dit (R4, R8 : liste muette, bloc silencieux).
+
+**Correction de R8** : la décision « pas de commande Ouvrir » reste vraie — l'ouverture doit rester automatique — **mais elle est conditionnelle à la correction R9** : tant que l'automate peut refuser en silence, supprimer le bouton laisse l'opérateur sans recours. La correction est en amont : rendre le refus **impossible ou explicite**, pas offrir un contournement manuel.
+
+**Décision à prendre** : *arbitrage de règle* — trois volets, aucun débat de fond nécessaire :
+- **(a) Barème effet 1ᵉʳ jour de la session** : à la validation, la date d'effet du barème est le **1ᵉʳ de la session** (et non le jour de validation) → couverture totale par construction ; un changement de tarif ultérieur (S22) reste à effet 1ᵉʳ du mois choisi, borné à la session. La validation refuse un barème dont l'effet ne couvre pas le 1ᵉʳ du premier mois.
+- **(b) L'automate ne voit QUE la session active** : `tout()` → sessions actives seules (le brouillon et le clôturé n'ont rien à ouvrir).
+- **(c) Le refus devient lisible** : si un mois ne peut s'ouvrir, **l'accueil affiche la cause** (plus jamais de silence) et propose le remède (définir le tarif, S22).
+
+**Effet immédiat sur ta saisie** : tant que (a) n'est pas livré, aucun mois de la session 2025 ne s'ouvrira tant que le tarif ne couvre pas juillet 2025. Contournement existant : **changement de tarif à effet 1ᵉʳ juillet 2025** (S22) puis relancer l'app — l'automate ouvrira juillet → décembre et facturera les familles inscrites dont l'effet couvre ces mois. (Si les familles ont un effet janvier 2027 — R5 — elles ne seront facturées sur aucun mois : R5 reste le verrou principal.)
 
 ---
 
@@ -138,9 +164,12 @@ Aucune correction en base nécessaire — mais on peut vérifier le crédit actu
 | **R5** | **Effet d'inscription hors session** | **métier (règle 4)** | **refuser l'inscription d'effet hors fenêtre, message explicite** |
 | R6 | UI lien famille↔session | léger | R2 + état d'inscription lisible |
 | R7 | Reprise des crédits saisis | aucun | les mois étaient déjà ouverts — saisir les versements directement |
-| **R8** | **Liste des mois muette / pas d'action « Ouvrir »** | **tranchée 26/12** | **l'automate suffit ; retirer le bouton manuel, expliquer le blocage barème** |
+| **R8** | **Liste des mois muette / pas d'action « Ouvrir »** | **tranchée 26/12** | **automatisme conservé (pas de commande) — mais conditionné à R9** |
+| **R9** | **Le barème bloque l'ouverture des mois antérieurs à la validation** | **métier (validée 26/12)** | **effet du barème = 1ᵉʳ de la session ; automate = session active seule ; cause lisible à l'accueil** |
 
 **Arbitrage tranché le 26/12 (R8)** : aucune commande manuelle « Ouvrir le mois » — l'ouverture est automatique (A23 : lancement, changement de session, validation de session). L'UI doit *informer* (statut par mois, cause du blocage), pas commander.
+
+**Ordre de traitement proposé (lot 6.6)** : R9 d'abord (c'est le verrou maître : sans lui, rien ne facture), puis R5 (effet d'inscription dans la fenêtre de session), puis R2/R6 (rattachement), puis R3/R4/R8 (lisibilité). Les données déjà saisies (familles hors session, crédits) restent intactes et seront régularisées à l'ouverture réelle des mois.
 
 **Méthode de traitement proposée** : un seul lot « **6.6 — Rattage terrain** », spec + plan + TDD comme les lots précédents, avec la règle 5 (R5) tranchée d'abord (c'est la seule qui touche au métier), puis R2/R3/R4/R6 en UI pure. Livraison : APK arm64 + les données existantes intactes (aucune migration prévue à ce stade).
 
