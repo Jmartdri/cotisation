@@ -92,8 +92,9 @@ void main() {
         expect(adhesion.familleId, f.famille.id);
         expect(adhesion.sessionId, 1);
         expect(adhesion.estActive, isTrue);
-        // Règle 4 : l'effet court dès le 1er du mois couvert (pas mois suivant).
-        expect(adhesion.periode.debutEffet, DateTime(2026, 1, 1));
+        // 6.6 (D1quater) : l'effet court au 1er du MOIS SUIVANT l'entrée
+        // (l'assertion attendait le mois courant — la mauvaise règle).
+        expect(adhesion.periode.debutEffet, DateTime(2026, 2, 1));
       },
     );
 
@@ -176,7 +177,9 @@ void main() {
           dateDebut: DateTime(2026, 2, 1),
         );
         expect(nouvelle.estActive, isTrue);
-        expect(nouvelle.periode.debutEffet, DateTime(2026, 2, 1));
+        // 6.6 (D1quater) : entrée au 01/02 → effet au 01/03 (mois suivant ;
+        // l'assertion attendait le mois de l'entrée — la mauvaise règle).
+        expect(nouvelle.periode.debutEffet, DateTime(2026, 3, 1));
       },
     );
   });

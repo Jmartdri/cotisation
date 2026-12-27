@@ -226,13 +226,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // Un membre choisi : l'aperçu est visible AVANT de valider, avec les
-      // lectures du semis (1 tête × 16 000, effet au 1ᵉʳ décembre — règle 5).
+      // lectures du semis (1 tête × 16 000). 6.6 (règle 7/D1) : la carte
+      // annonce le premier mois FACTURÉ — décembre = max(1ᵉʳ suivant,
+      // premier mois non ouvert), plus « Effet le … ».
       final apercu = find.byKey(const Key('impact-preview'));
       expect(apercu, findsOneWidget);
       expect(
         find.descendant(
           of: apercu,
-          matching: find.textContaining('1ᵉʳ décembre 2026'),
+          matching: find.textContaining('Première facture : décembre 2026'),
         ),
         findsOneWidget,
       );

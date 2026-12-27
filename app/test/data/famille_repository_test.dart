@@ -87,10 +87,11 @@ void main() {
     expect(detail.famille.statut, StatutFamille.active);
     expect(detail.adhesionsCotisation, hasLength(1));
     expect(detail.membres, hasLength(2));
-    // Effet adhésion : 1er du mois couvert ; effet membres : mois suivant.
+    // 6.6 (D1quater) : adhésion ET membres au 1er du mois suivant l'entrée
+    // (l'assertion attendait l'effet au mois courant — la mauvaise règle).
     expect(
       detail.adhesionsCotisation.single.periode.debutEffet,
-      DateTime(2026, 1, 1),
+      DateTime(2026, 2, 1),
     );
     expect(
       detail.membres.every((m) => m.periode.debutEffet == DateTime(2026, 2, 1)),

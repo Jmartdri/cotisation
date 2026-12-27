@@ -51,15 +51,25 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
     final resultats = terme.isEmpty
         ? const AsyncValue<List<Personne>>.data([])
         : ref.watch(recherchePersonnesProvider(terme));
-    // Aperçu d'effets (6.4) : tarif courant lu + effet du moteur pour une
-    // entrée du jour (1ᵉʳ du mois suivant, règle 5). Formulaire incomplet
-    // — pas de membre ou pas de tarif — aucune ligne à rendre, pas de carte.
+    // Aperçu d'effets (6.4) : tarif courant lu + premier mois facturé selon
+    // la règle 7 (6.6, D1) — max(1ᵉʳ du mois suivant, premier mois non ouvert
+    // de la session courante), la même autorité que le moteur. Formulaire
+    // incomplet — pas de membre ou pas de tarif — aucune ligne à rendre, pas
+    // de carte.
     final tarif = ref.watch(baremeCourantProvider)?.montant.value;
-    final effet = moisSuivant(ref.watch(horlogeProvider)());
     // D36 : une session active existe-t-elle ? Sans elle l'interrupteur
     // reste visible mais désactivé — l'explication se lit, rien ne se cache.
-    final sessionActive =
-        ref.watch(sessionCouranteProvider)?.statut == StatutSession.active;
+    final session = ref.watch(sessionCouranteProvider);
+    final sessionActive = session?.statut == StatutSession.active;
+    // Échéancier en chargement ou tous les mois ouverts → null : la formule
+    // retombe sur le 1ᵉʳ du mois suivant (jamais d'aperçu inventé).
+    final plancher = moisSuivant(ref.watch(horlogeProvider)());
+    final nonOuvert = session?.id == null
+        ? null
+        : ref.watch(premierMoisNonOuvertProvider(session!.id!));
+    final effet = nonOuvert != null && nonOuvert.isAfter(plancher)
+        ? nonOuvert
+        : plancher;
     final inscrire = sessionActive && _inscrire;
     return Scaffold(
       appBar: AppBar(title: const Text(AppTexts.nouvelleFamille)),
@@ -122,12 +132,12 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.m),
                 child: ImpactPreview(
-                  // Exemple README S03 : « Effet le 1er avril · premier mois
-                  // dû : avril · 3 × 10 = 30 Ar par mois », valeurs lues.
+                  // 6.6 (D1) : la carte annonce le PREMIER MOIS FACTURÉ
+                  // (règle 7), plus « effet le 1er du mois prochain » peint à
+                  // la date du jour ; le total reste têtes × tarif courant.
                   lignes: [
                     AppTexts.impactCreationFamille(
-                      AppTexts.effetLe(effet),
-                      AppFormats.mois(effet),
+                      AppTexts.premiereFactureLe(effet),
                       _choisis.length,
                       AppFormats.montant(tarif).replaceFirst(' Ar', ''),
                       AppFormats.montant(_choisis.length * tarif),

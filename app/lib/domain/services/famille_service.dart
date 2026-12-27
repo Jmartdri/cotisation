@@ -61,9 +61,9 @@ class FamilleService {
 
   /// `CreateFamille` — famille active + adhésion à la session + membres.
   ///
-  /// [dateEntree] doit être dans la session ; l'effet de l'adhésion court dès
-  /// le 1er du mois couvert (règle 4), celui des membres au mois suivant
-  /// (règle 5).
+  /// L'adhésion ne s'ouvre que dans la session **active** ; son effet court
+  /// au 1ᵉʳ du mois suivant l'entrée (6.6, D1quater), celui des membres au
+  /// mois suivant aussi (règle 5).
   Future<FamilleCreee> creerFamille({
     required String nom,
     required List<int> membres,
@@ -121,6 +121,10 @@ class FamilleService {
   }
 
   /// Règle 3 / D10 : une seule adhésion active par famille.
+  ///
+  /// Garde R5 (6.6, D1bis) : la session **clôturée** refuse l'inscription —
+  /// le message nomme la reconduction. Une session active au terme dépassé
+  /// reste inscriptible (arbitrage 26/12 : « active tant que non clôturée »).
   Future<AdhesionCotisation> inscrireFamilleDansSession({
     required int familleId,
     required int sessionId,
@@ -130,6 +134,14 @@ class FamilleService {
     if (existante != null) {
       throw OverlapError(
         'La famille a déjà une adhésion active (session ${existante.sessionId}).',
+      );
+    }
+    final session = await _sessions.parId(sessionId);
+    if (session == null) throw ValidationError('Session introuvable.');
+    if (session.statut == StatutSession.cloturee) {
+      throw SessionTermineeError(
+        'La session ${session.libelle} est clôturée — inscrivez la famille '
+        'lors de la reconduction.',
       );
     }
     return _inscrire(
@@ -358,12 +370,14 @@ class FamilleService {
     required int sessionId,
     required DateTime dateDebut,
   }) async {
-    // Règle 4 : l'effet commence au 1er du mois couvert par la session.
+    // 6.6 (D1quater) — principe directeur README : tout changement prend effet
+    // au 1ᵉʳ du mois suivant. Un événement daté au 1ᵉʳ part aussi au mois
+    // suivant (même formule, pas de cas particulier).
     final adhesion = AdhesionCotisation.inscrire(
       familleId: familleId,
       sessionId: sessionId,
       dateDebut: dateDebut,
-      debutEffet: premierDuMois(dateDebut),
+      debutEffet: moisSuivant(premierDuMois(dateDebut)),
     );
     final id = await _familles.insererAdhesionCotisation(adhesion);
     return adhesion.copyWith(id: id);
@@ -400,10 +414,13 @@ class FamilleService {
         'Aucune session active : impossible inscrire une famille.',
       );
     }
-    if (dateOnly(entree).isBefore(dateOnly(session.dateDebut)) ||
-        entree.isAfter(session.dateFin)) {
+    // 6.6 (D1quater, arbitrage 26/12) : une session active reste inscriptible
+    // tant qu'elle n'est pas clôturée — le terme dépassé ne refuse plus
+    // l'entrée (l'effet suit : 1ᵉʳ du mois suivant). Seule la borne basse
+    // (entrée antérieure à la session) reste refusée.
+    if (dateOnly(entree).isBefore(dateOnly(session.dateDebut))) {
       throw ValidationError(
-        "La date d'entrée doit être dans la session active.",
+        'La date d\'entrée est antérieure au début de la session active.',
       );
     }
     return session;

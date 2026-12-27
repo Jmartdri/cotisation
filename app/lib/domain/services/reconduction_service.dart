@@ -146,10 +146,15 @@ class ReconductionService {
   Future<void> _activer(AdhesionCotisation planifiee) async {
     // L'ancienne adhésion active de la famille s'arrête la veille de l'effet
     // de la nouvelle : continuité exacte, jamais de trou ni de chevauchement.
+    // 6.6 (D1quater) : une inscription récente a désormais effet au 1ᵉʳ du
+    // mois suivant — si cet effet est celui de la nouvelle session ou plus
+    // tardif, l'ancienne adhésion n'a jamais rien facturé : elle se clôt à
+    // son propre effet (période vide) et cède la place, sinon l'index unique
+    // ux_adhesion_cotisation_active refuse la bascule (règle 3).
     final ancienne = await _familles.adhesionActive(planifiee.familleId);
     final cloturee =
         ancienne != null &&
-            ancienne.periode.debutEffet.isBefore(planifiee.periode.debutEffet)
+            !ancienne.periode.debutEffet.isAfter(planifiee.periode.debutEffet)
         ? ancienne.terminer(
             StatutAdhesionCotisation.venueATerme,
             dateReelle: planifiee.periode.debutEffet.subtract(

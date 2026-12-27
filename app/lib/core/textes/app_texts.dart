@@ -742,19 +742,20 @@ abstract final class AppTexts {
 
   // --- Polissage 6.4 : ImpactPreview S03/S09/S10/S12 + boutons-résultat -------
 
-  /// Aperçu S03 (exemple README : « Effet le 1er avril · premier mois dû :
-  /// avril · 3 × 10 = 30 Ar par mois »). L'effet est celui du moteur : une
-  /// entrée du jour compte au 1ᵉʳ du mois suivant (règle 5) ; le total est
+  /// Aperçu S03 (6.6, but 4/D1) : le premier mois **facturé**, calculé par la
+  /// règle 7 — plus « effet le 1ᵉʳ du mois prochain » peint à la date du jour.
+  static String premiereFactureLe(DateTime mois) =>
+      'Première facture : ${AppFormats.mois(mois)}';
+
+  /// Aperçu S03 : « Première facture : avril · 3 × 10 = 30 Ar par mois ».
+  /// Le mois est celui de la règle 7 (autorité du moteur) ; le total est
   /// têtes × tarif courant — arithmétique pure d'affichage, aucune dette.
   static String impactCreationFamille(
-    String dateEffet,
-    String mois,
+    String premiereFacture,
     int tetes,
     String tarif,
     String total,
-  ) =>
-      'Effet le $dateEffet · premier mois dû : $mois · '
-      '$tetes × $tarif = $total par mois';
+  ) => '$premiereFacture · $tetes × $tarif = $total par mois';
 
   /// Aperçu S09 ajouter (README : « Effet le 1er avril. Cotisation :
   /// 30 → 40 Ar. ») — mois d'effet choisi par le moteur (règles 5 et 7).

@@ -73,3 +73,11 @@ class RoleInsuffisantError extends DomainError {
 class PinDejaPrisError extends DomainError {
   const PinDejaPrisError(super.message);
 }
+
+/// Inscription refusée dans une session **clôturée** (6.6, R5/D1bis) : le
+/// chemin recommandé est la reconduction, le message le dit. Une session
+/// active dont le terme est dépassé n'est PAS refusée (arbitrage 26/12 :
+/// « active tant que non clôturée »).
+class SessionTermineeError extends DomainError {
+  const SessionTermineeError(super.message);
+}
