@@ -946,6 +946,18 @@ abstract final class AppTexts {
 
   /// SnackBar de succès après l'écriture du moteur.
   static const String familleInscriteSession = 'Famille inscrite à la session.';
+
+  // --- 6.6 T5 (R3, D4ter) : « Encaisser » sur le détail du mois ---------------
+
+  /// Action d'en-tête du détail du mois : ouvre la liste des familles qui
+  /// doivent ce mois (aucune saisie directe depuis l'en-tête).
+  static const String encaisser = 'Encaisser';
+
+  /// Titre de la feuille : les redevables du mois, nom + reste dû.
+  static String famillesQuiDoivent(String mois) => 'Familles qui doivent $mois';
+
+  /// Jamais de liste vide muette : le mois entièrement encaissé se dit.
+  static String toutEstEncaisse(String mois) => 'Tout est encaissé pour $mois';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

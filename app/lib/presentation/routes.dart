@@ -264,9 +264,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       // Fiches et détails.
       GoRoute(
         path: '/mois/:id',
-        builder: (context, state) => _ecran(
-          AppTexts.moisDetail,
-          MoisDetailPage(sessionMoisId: int.parse(state.pathParameters['id']!)),
+        // `MoisDetailPage` porte son Scaffold : l'en-tête a une action
+        // (« Encaisser », R3/D4ter), le patron `_ecran` ne suffit plus.
+        builder: (_, state) => MoisDetailPage(
+          sessionMoisId: int.parse(state.pathParameters['id']!),
         ),
       ),
       GoRoute(
