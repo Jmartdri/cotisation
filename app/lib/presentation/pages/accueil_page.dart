@@ -13,6 +13,7 @@ import '../../domain/values/statuts.dart';
 import '../accueil_controllers.dart';
 import '../active_session_provider.dart';
 import '../ouvrir_mois_page.dart';
+import '../ouverture_mois_controllers.dart' show moisSansTarifProvider;
 import '../sessions_controllers.dart' show echeancierProvider;
 import '../ui_mapper.dart';
 
@@ -103,18 +104,51 @@ class _ReconductionBrouillon extends StatelessWidget {
 }
 
 /// Bloc S01.2 « Mois en cours » : dû en grand, encaissé/reste et barre de
-/// progression. Absent sans mois ouvert ou sans rien à encaisser.
-class _MoisEnCours extends StatelessWidget {
+/// progression. Sans mois ouvert mais avec une session active, il **parle**
+/// (6.6 T6, R9-c) : message explicite + cause si des mois attendent sans
+/// tarif, au lieu de disparaître en silence. Zéro dû sur un mois ouvert →
+/// toujours absent (jamais de zéro mensonger).
+class _MoisEnCours extends ConsumerWidget {
   const _MoisEnCours({required this.totaux});
 
   final AsyncValue<TotauxMoisEnCours?> totaux;
 
   @override
-  Widget build(BuildContext context) => totaux.when(
+  Widget build(BuildContext context, WidgetRef ref) => totaux.when(
     loading: () => const SizedBox.shrink(),
     error: (_, _) => const SizedBox.shrink(),
     data: (t) {
-      if (t == null || t.du.isZero) return const SizedBox.shrink();
+      if (t == null) {
+        // Session active, aucun mois ouvert : la cause (mois échus sans
+        // aucun tarif) est reprise ici, pas seulement dans la carte.
+        final sansTarif =
+            ref.watch(moisSansTarifProvider).valueOrNull ?? const <DateTime>[];
+        return Card(
+          key: const Key('message-aucun-mois-ouvert'),
+          margin: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.m),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  AppTexts.aucunMoisOuvertMessage,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                if (sansTarif.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    AppTexts.moisBloqueSansTarif(
+                      AppFormats.mois(sansTarif.first),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      }
+      if (t.du.isZero) return const SizedBox.shrink();
       // Ratio d'affichage uniquement (le métier reste dans la lecture SQL).
       final progression = t.encaisse.value / t.du.value;
       return Card(
@@ -340,7 +374,10 @@ class _RappelSauvegarde extends ConsumerWidget {
       );
 }
 
-/// Liste des mois ouverts de la session, chacun menant à son détail (S06).
+/// Liste des mois de la session (6.6 T6, R4) : chaque ligne porte son statut
+/// **dérivé** (ouvert · à venir · venu à terme, D1ter) et mène à son détail
+/// (S06). Aucune commande manuelle « Ouvrir le mois » (D5) : l'appui carte
+/// est le seul geste.
 class _MoisOuverts extends ConsumerWidget {
   const _MoisOuverts({required this.sessionId});
 
@@ -353,15 +390,13 @@ class _MoisOuverts extends ConsumerWidget {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Text(messageErreur(e)),
       data: (liste) {
-        final ouverts = liste
-            .where((m) => m.statut == StatutSessionMois.ouvert)
-            .toList();
-        if (ouverts.isEmpty) {
+        if (liste.isEmpty) {
           return const Padding(
             padding: EdgeInsets.all(AppSpacing.l),
             child: Text(AppTexts.moisAucunOuvert),
           );
         }
+        final maintenant = ref.watch(horlogeProvider)();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -370,12 +405,21 @@ class _MoisOuverts extends ConsumerWidget {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: AppSpacing.s),
-            for (final m in ouverts)
+            for (final m in liste)
               Card(
                 margin: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
                 child: ListTile(
                   title: Text(AppFormats.mois(m.debut)),
-                  subtitle: Text(AppTexts.nbMois(m.sequence)),
+                  subtitle: Row(
+                    children: [
+                      Text(AppTexts.nbMois(m.sequence)),
+                      const SizedBox(width: AppSpacing.s),
+                      Text(
+                        statutMoisLabel(m, maintenant),
+                        key: Key('statut-mois-${m.id}'),
+                      ),
+                    ],
+                  ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.push('/mois/${m.id}'),
                 ),

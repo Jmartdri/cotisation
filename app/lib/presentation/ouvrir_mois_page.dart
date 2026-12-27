@@ -40,6 +40,12 @@ class OuvrirMoisCard extends ConsumerWidget {
         final prochain = mois.first;
         final couvert =
             ref.watch(baremeCouvreMoisProvider(prochain)).value ?? true;
+        // D0ter : quand AUCUN tarif de la session ne peut ouvrir le mois
+        // (moisSansTarif de l'automate, complété par la relecture SQL), la
+        // carte nomme le mois et la cause, et renvoie vers le tarif S22.
+        final sansTarif =
+            ref.watch(moisSansTarifProvider).valueOrNull ?? const <DateTime>[];
+        final bloque = sansTarif.contains(prochain.debut);
         return SectionCard(
           titre: AppTexts.moisEnRetardTitre,
           enfant: Column(
@@ -50,6 +56,20 @@ class OuvrirMoisCard extends ConsumerWidget {
                     ? AppTexts.moisEnRetardUn(prochain.debut)
                     : AppTexts.moisEnRetardPlusieurs(mois.length),
               ),
+              if (bloque) ...[
+                const SizedBox(height: AppSpacing.s),
+                Text(
+                  AppTexts.moisBloqueSansTarif(AppFormats.mois(prochain.debut)),
+                  key: const Key('ligne-mois-bloque'),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => context.push('/plus/bareme'),
+                    child: const Text(AppTexts.lienTarifSession),
+                  ),
+                ),
+              ],
               if (!couvert) ...[
                 const SizedBox(height: AppSpacing.s),
                 const Text(AppTexts.moisEnAttenteBareme),

@@ -17,10 +17,16 @@ import 'active_session_provider.dart';
 /// base de toute façon.
 Future<void> _rattrapage(Ref ref) async {
   try {
-    await ref.read(ouvertureMoisServiceProvider).openMonth();
+    final resultat = await ref.read(ouvertureMoisServiceProvider).openMonth();
+    // T6 (R9-c) : les mois que la passe n'a pas pu ouvrir ne sont plus avalés
+    // — la mémoire de la passe alimente `moisSansTarifProvider`.
+    ref
+        .read(_dernierPasseeSansTarifProvider.notifier)
+        .enregistrer(resultat.moisSansTarif);
   } catch (_) {
-    // L'automate écrit en base ; si une session est sans barème il saute le
-    // mois. Rien à remonter : les listes se recalculent d'elles-mêmes.
+    // L'automate écrit en base ; si une session est sans barème il rapporte
+    // le blocage (moisSansTarif) au lieu de le taire. La relecture SQL de
+    // `moisSansTarifProvider` couvre même une passe échouée (D4).
   }
 }
 
@@ -61,6 +67,46 @@ final baremeCouvreMoisProvider = FutureProvider.family<bool, SessionMois>(
           .appliquantAu(mois.sessionId, mois.debut) !=
       null,
 );
+
+/// Mémoire en RAM du dernier passage de l'automate (T6) : les 1ers de mois que
+/// la passe n'a pas pu ouvrir faute de **aucun** tarif (`ResultatOuverture
+/// .moisSansTarif`, Task 2). Défaut : liste vide — jamais un faux blocage.
+class _DernierPasseeSansTarifNotifier extends Notifier<List<DateTime>> {
+  @override
+  List<DateTime> build() => const [];
+
+  void enregistrer(List<DateTime> moisSansTarif) {
+    state = List.unmodifiable(moisSansTarif);
+  }
+}
+
+final _dernierPasseeSansTarifProvider =
+    NotifierProvider<_DernierPasseeSansTarifNotifier, List<DateTime>>(
+      _DernierPasseeSansTarifNotifier.new,
+    );
+
+/// Mois échus d'une session active qu'**aucun** tarif ne couvre (T6, R9-c) :
+/// la mémoire du dernier `openMonth()` **complétée par relecture SQL** (D4 —
+/// les chiffres viennent de la base, pas d'un seul souvenir en RAM) : mois
+/// `aVenir` dont le 1ᵉʳ est atteint (`watchMoisEnRetard`, lecture existante)
+/// que ni une version couvrante ni le tarif actif ne sauraient ouvrir — le
+/// garde D3 de l'automate reproduit à l'identique, sans nouvelle table.
+/// Chronologique ; la carte d'attente et le message « aucun mois ouvert »
+/// l'affichent en toutes lettres.
+final moisSansTarifProvider = FutureProvider<List<DateTime>>((ref) async {
+  final memoire = ref.watch(_dernierPasseeSansTarifProvider);
+  final enAttente =
+      ref.watch(moisEnRetardProvider).value ?? const <SessionMois>[];
+  final baremes = ref.watch(baremeRepositoryProvider);
+  final blocs = <DateTime>{...memoire};
+  for (final mois in enAttente) {
+    final bareme =
+        await baremes.appliquantAu(mois.sessionId, mois.debut) ??
+        await baremes.actif(mois.sessionId);
+    if (bareme == null) blocs.add(mois.debut);
+  }
+  return blocs.toList()..sort();
+});
 
 /// Dus du mois par famille (obligations non annulées + nom famille), réactif :
 /// l'écran se met à jour dès que l'automate écrit, sans refresh.

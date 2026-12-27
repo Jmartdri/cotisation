@@ -39,6 +39,15 @@ String libelleMois(SessionMois mois, int total) {
   return '$nom ${mois.debut.year} · ${mois.sequence}/$total';
 }
 
+/// Statut affiché d'un mois (6.6 T6, D1ter) : **état dérivé seulement** —
+/// `StatutSessionMois` reste `{ aVenir, ouvert }`, « venu à terme » est le
+/// libellé d'un `aVenir` dont le 1ᵉʳ est strictement passé. Jamais persisté.
+String statutMoisLabel(SessionMois mois, DateTime maintenant) {
+  if (mois.statut == StatutSessionMois.ouvert) return AppTexts.statutMoisOuvert;
+  if (mois.debut.isBefore(maintenant)) return AppTexts.statutMoisVenuATerme;
+  return AppTexts.statutMoisAVenir;
+}
+
 /// Erreurs typées du domaine → message affichable (SnackBar, jamais d'écran
 /// rouge). Chaque `DomainError` porte déjà un message précis écrit par le
 /// domaine : on l'affiche tel quel plutôt que de plaquer un libellé générique

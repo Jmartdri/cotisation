@@ -155,8 +155,21 @@ abstract final class AppTexts {
       "Ouverture automatique le 1ᵉʳ du mois. Le mois ci-dessous reste en "
       "attente car aucun barème ne le couvre encore : définissez le montant "
       "dans Barème pour le facturer.";
-  static const String moisOuvertsTitre = 'Mois ouverts';
+  static const String moisOuvertsTitre = 'Mois de la session';
   static const String moisAucunOuvert = 'Aucun mois ouvert pour l\'instant.';
+
+  // Statuts dérivés des mois (6.6 T6, D1ter) : « venu à terme » n'est jamais
+  // persisté — l'affichage seul dérive un `aVenir` dont le 1ᵉʳ est passé.
+  static const String statutMoisOuvert = 'Ouvert';
+  static const String statutMoisAVenir = 'À venir';
+  static const String statutMoisVenuATerme = 'Venu à terme';
+
+  // Cause du blocage nommée (6.6 T6, R9-c/D0ter) : plus jamais de silence.
+  static String moisBloqueSansTarif(String mois) =>
+      '$mois attend son ouverture — aucun tarif ne couvre ce mois.';
+  static const String lienTarifSession = 'Voir le tarif de la session';
+  static const String aucunMoisOuvertMessage =
+      'Aucun mois ouvert — l\'ouverture est automatique le 1ᵉʳ du mois.';
 
   // Familles & Membres (F2, tâche 2.4)
   static const String nouvelleFamille = 'Nouvelle famille';
