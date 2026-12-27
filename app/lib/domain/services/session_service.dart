@@ -280,36 +280,46 @@ class SessionService {
       );
       return;
     }
-    if (existant.montant == montant && !existant.dateDebut.isBefore(premier)) {
-      return;
-    }
-    // Un brouillon dont on a décalé le début laisse un barème hors période :
-    // on le recale sur le 1ᵉʳ de la session. Un barème volontairement
-    // décalé en milieu de session (saison) est conservé tel quel.
-    final avant = existant.montant;
-    await _baremes.maj(
-      existant.copyWith(
-        montant: montant,
-        dateDebut: existant.dateDebut.isBefore(premier)
-            ? premier
-            : existant.dateDebut,
-      ),
-    );
-    // Seule une correction du montant se trace : le simple recale de date
-    // (à montant égal) est un ajustement interne du brouillon.
-    if (avant != montant) {
-      await _tracer(
-        JournalAudit.tracer(
-          objet: 'Bareme',
-          objetId: existant.id!,
-          operation: OperationAudit.modification,
-          auteur: auteur,
-          date: dateOnly(date),
-          champ: 'montant',
-          valeurAvant: '${avant.value} Ar',
-          valeurApres: '${montant.value} Ar',
+    if (existant.montant != montant || existant.dateDebut.isBefore(premier)) {
+      // Un brouillon dont on a décalé le début laisse un barème hors période :
+      // on le recale sur le 1ᵉʳ de la session. Un barème volontairement
+      // décalé en milieu de session (saison) est conservé tel quel.
+      final avant = existant.montant;
+      await _baremes.maj(
+        existant.copyWith(
+          montant: montant,
+          dateDebut: existant.dateDebut.isBefore(premier)
+              ? premier
+              : existant.dateDebut,
         ),
       );
+      // Seule une correction du montant se trace : le simple recale de date
+      // (à montant égal) est un ajustement interne du brouillon.
+      if (avant != montant) {
+        await _tracer(
+          JournalAudit.tracer(
+            objet: 'Bareme',
+            objetId: existant.id!,
+            operation: OperationAudit.modification,
+            auteur: auteur,
+            date: dateOnly(date),
+            champ: 'montant',
+            valeurAvant: '${avant.value} Ar',
+            valeurApres: '${montant.value} Ar',
+          ),
+        );
+      }
+    }
+    // R9-a — garde de couverture : après validation, le 1ᵉʳ mois de la
+    // session doit avoir un tarif, sinon l'automate d'ouverture refuse les
+    // mois en silence. Un barème « saisi tard » (postérieur au premier mois)
+    // est recalé sur `premier` : ajustement interne silencieux, comme le
+    // recale de date ci-dessus (pas de ligne d'audit à montant égal).
+    if (await _baremes.appliquantAu(sessionId, premier) == null) {
+      final versions = await _baremes.historique(sessionId);
+      if (versions.isNotEmpty) {
+        await _baremes.maj(versions.first.copyWith(dateDebut: premier));
+      }
     }
   }
 
