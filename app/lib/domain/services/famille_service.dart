@@ -363,6 +363,12 @@ class FamilleService {
         return vues;
       });
 
+  /// 6.6 (R2) — familles hors session : actives sans adhésion cotisation
+  /// ouverte. Sans paramètre de session : c'est un **état global**, la
+  /// relecture SQL qui prouve qu'aucune famille n'est perdue.
+  Stream<List<Famille>> watchFamillesHorsSession() =>
+      _familles.watchFamillesHorsSession();
+
   // -------------------------------------------------------------------------
 
   Future<AdhesionCotisation> _inscrire({

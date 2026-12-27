@@ -46,6 +46,11 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
   late _Filtre _filtre = _filtreDepuisCible(widget.filtreInitial);
   bool _triParResteDu = false;
 
+  /// 6.6 (R2) : la section « Hors session » se déplie depuis sa puce ; la
+  /// puce elle-même n'existe que quand des familles attendent (jamais de
+  /// compteur muet).
+  bool _horsSessionOuvert = false;
+
   @override
   void didUpdateWidget(FamillesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -78,6 +83,10 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
     final brouillon = ref.watch(brouillonRecentProvider);
     final reconduites =
         ref.watch(reconduitesBrouillonIdsProvider).value ?? const <int>{};
+    // 6.6 (R2) : familles hors session — jamais muettes, jamais comptées à
+    // vide. La liste vient d'une seule lecture SQL (LEFT JOIN, pas de N+1).
+    final horsSession =
+        ref.watch(famillesHorsSessionProvider).value ?? const <Famille>[];
     return Scaffold(
       appBar: AppBar(
         // Compteur de POPULATION (marbre « 42 familles ») : total de la
@@ -119,6 +128,7 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
             ),
           ),
           _chips(),
+          if (horsSession.isNotEmpty) _sectionHorsSession(horsSession, soldes),
           Expanded(
             child: familles.when(
               loading: () => const SizedBox.shrink(),
@@ -218,6 +228,54 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
             ),
         ],
       ),
+    );
+  }
+
+  /// 6.6 (R2) — section « Hors session (n) » : la puce existe seulement quand
+  /// des familles attendent (le compteur muet est le péché originel combattu) ;
+  /// le tap déplie les tuiles, chacune menant à la fiche famille existante.
+  Widget _sectionHorsSession(List<Famille> familles, Map<int, int> soldes) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
+          child: Row(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: AppSpacing.s),
+                child: ChoiceChip(
+                  key: const Key('chip-familles-hors-session'),
+                  label: Text(AppTexts.horsSessionCompteur(familles.length)),
+                  selected: _horsSessionOuvert,
+                  onSelected: (_) =>
+                      setState(() => _horsSessionOuvert = !_horsSessionOuvert),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_horsSessionOuvert)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
+            child: ListView(
+              key: const Key('liste-familles-hors-session'),
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
+              children: [
+                for (final f in familles)
+                  FamilyTile(
+                    famille: f,
+                    titre: f.nom,
+                    manque: 0,
+                    credit: soldes[f.id] ?? 0,
+                    sousTitre: AppTexts.explicationHorsSession,
+                    onTap: () => context.push('/familles/${f.id}'),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 

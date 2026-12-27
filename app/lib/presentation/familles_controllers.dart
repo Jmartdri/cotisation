@@ -29,6 +29,13 @@ final famillesSessionProvider = StreamProvider<List<Famille>>((ref) {
   return ref.watch(familleServiceProvider).watchFamilles(session!.id!);
 });
 
+/// 6.6 (R2) — familles **hors session** (actives sans adhésion cotisation
+/// ouverte). Volontairement sans clé de session : état global, elles ne
+/// disparaissent plus jamais de l'écran.
+final famillesHorsSessionProvider = StreamProvider<List<Famille>>(
+  (ref) => ref.watch(familleServiceProvider).watchFamillesHorsSession(),
+);
+
 /// Crédit de chaque famille (vue `solde_famille`) — pour la liste colorée.
 final soldesFamillesProvider = StreamProvider<Map<int, int>>(
   (ref) => ref.watch(databaseProvider).watchSoldesFamilles(),

@@ -917,6 +917,35 @@ abstract final class AppTexts {
   static const String inscrireSessionActive = 'Inscrire à la session active';
   static const String explicationHorsSession =
       'Une famille hors session réintègre par la reconduction.';
+
+  // --- 6.6 T4 (R2/R6) : familles hors session + feuille « Inscrire à la
+  // session » ----------------------------------------------------------------
+
+  /// Puce S02 : compteur visible UNIQUEMENT quand la liste est non vide —
+  /// jamais de compteur muet (le péché originel combattu par R2).
+  static String horsSessionCompteur(int n) => 'Hors session ($n)';
+
+  /// Menu ⋯ de la fiche + titre de la feuille d'inscription.
+  static const String inscrireASession = 'Inscrire à la session';
+
+  /// Feuille : session cible (active uniquement, D4bis) + dates bornées.
+  static String inscrireSessionCible(String libelle) =>
+      'Session visée : $libelle';
+  static String inscrireSessionDates(String debut, String fin) =>
+      'Du $debut au $fin';
+
+  /// Garde D2 : la feuille explique POURQUOI aucune inscription n'est
+  /// possible — session clôturée (la reconduction est le chemin) ou aucune
+  /// session active. L'inscription hors session (D36) reste le geste prévu.
+  static String inscrireSessionClotureeExplication(String libelle) =>
+      'La session $libelle est clôturée — inscrivez la famille lors de la '
+      'reconduction.';
+  static const String inscrireAucuneSessionExplication =
+      'Aucune session active ne peut accueillir la famille — inscrivez-la '
+      'hors session, elle réintègrera par la reconduction.';
+
+  /// SnackBar de succès après l'écriture du moteur.
+  static const String familleInscriteSession = 'Famille inscrite à la session.';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

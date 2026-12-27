@@ -315,6 +315,18 @@ class FakeFamilleRepository implements FamilleRepository {
         adhesions.values.where((a) => a.sessionId == sessionId).toList(),
       );
 
+  /// Mêmes sémantiques que la lecture SQL drift : familles actives sans
+  /// adhésion cotisation ouverte (`fin_effet IS NULL`).
+  @override
+  Stream<List<Famille>> watchFamillesHorsSession() => Stream.value([
+    for (final f in familles.values)
+      if (f.statut == StatutFamille.active &&
+          !adhesions.values.any(
+            (a) => a.familleId == f.id && a.periode.finEffet == null,
+          ))
+        f,
+  ]);
+
   @override
   Future<AdhesionFamille?> adhesionFamilleParId(int id) async => membres[id];
 

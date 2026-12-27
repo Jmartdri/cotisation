@@ -190,6 +190,29 @@ class FamilleRepositoryImpl implements FamilleRepository {
     return q.watch().map((r) => r.map(_acotisation).toList(growable: false));
   }
 
+  @override
+  Stream<List<Famille>> watchFamillesHorsSession() => _db
+      .customSelect(
+        '''
+        SELECT f.* FROM familles f
+        LEFT JOIN adhesion_cotisations a
+          ON a.famille_id = f.id AND a.fin_effet IS NULL
+        WHERE f.statut = 'active' AND a.id IS NULL
+        ORDER BY f.nom ASC
+        ''',
+        readsFrom: {_db.familles, _db.adhesionCotisations},
+      )
+      .watch()
+      .map((rows) => [for (final r in rows) _familleBrute(r)]);
+
+  /// Ligne brute de `familles` lue par un `customSelect` (pas de ligne typée).
+  Famille _familleBrute(QueryRow r) => Famille(
+    id: r.read<int>('id'),
+    nom: r.read<String>('nom'),
+    dateCreation: r.read<DateTime>('date_creation'),
+    statut: StatutFamille.values.byName(r.read<String>('statut')),
+  );
+
   AdhesionCotisationsCompanion _acompanion(AdhesionCotisation a) =>
       AdhesionCotisationsCompanion(
         familleId: Value(a.familleId),

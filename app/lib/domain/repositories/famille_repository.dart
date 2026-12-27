@@ -71,6 +71,11 @@ abstract interface class FamilleRepository {
 
   Stream<List<AdhesionCotisation>> watchAdhesionsDeSession(int sessionId);
 
+  /// Familles `active` **sans** adhésion cotisation ouverte (`fin_effet IS
+  /// NULL`) — les familles « hors session » (6.6, R2). État global : aucune
+  /// session en paramètre, une famille hors session ne disparaît plus.
+  Stream<List<Famille>> watchFamillesHorsSession();
+
   /// Le membre [personneId] a-t-il déjà une adhésion famille en cours ?
   /// (règle 10 : une seule famille à la fois)
   Future<AdhesionFamille?> adhesionFamilleEnCours(int personneId);

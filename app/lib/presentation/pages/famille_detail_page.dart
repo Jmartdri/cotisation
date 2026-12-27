@@ -15,11 +15,13 @@ import '../../core/widgets/status_chip.dart';
 import '../../data/datasources/database.dart'
     show MoisFamille, TransactionEntry;
 import '../../domain/models/famille.dart';
+import '../../domain/services/famille_service.dart' show FamilleDetail;
 import '../../domain/services/membership_service.dart' show MembershipService;
 import '../../domain/values/date_effects.dart' show moisSuivant, premierDuMois;
 import '../../domain/values/motifs.dart';
 import '../../domain/values/statuts.dart';
-import '../active_session_provider.dart' show sessionCouranteProvider;
+import '../active_session_provider.dart'
+    show sessionCouranteProvider, sessionsClasseesProvider;
 import '../auth_controller.dart' show auteurIdCourant;
 import '../caisse_controllers.dart' show TypeEcriture;
 import '../corriger_mois_feuille.dart';
@@ -55,12 +57,19 @@ class FamilleDetailPage extends ConsumerWidget {
         appBar: AppBar(title: const Text(AppTexts.familles)),
         body: Center(child: Text(messageErreur(e))),
       ),
-      data: (d) => _hub(context, ref, d.famille),
+      data: (d) => _hub(context, ref, d),
     );
   }
 
-  Widget _hub(BuildContext context, WidgetRef ref, Famille famille) {
+  Widget _hub(BuildContext context, WidgetRef ref, FamilleDetail detail) {
+    final famille = detail.famille;
     final sortie = !famille.estActive;
+    // 6.6 (R6) : la feuille « Inscrire à la session » se propose tant que la
+    // famille n'a AUCUNE adhésion cotisation ouverte (fin d'effet NULL) —
+    // famille hors session ou sortie qui revient, même chemin (D4bis).
+    final sansAdhesionOuverte = detail.adhesionsCotisation.every(
+      (a) => a.periode.finEffet != null,
+    );
     final credit = ref.watch(soldeFamilleProvider(familleId));
     return Scaffold(
       appBar: AppBar(
@@ -116,7 +125,13 @@ class FamilleDetailPage extends ConsumerWidget {
           ],
         ),
       ),
-      bottomNavigationBar: _barreActions(context, ref, famille, credit),
+      bottomNavigationBar: _barreActions(
+        context,
+        ref,
+        famille,
+        credit,
+        sansAdhesionOuverte,
+      ),
     );
   }
 
@@ -689,6 +704,7 @@ class FamilleDetailPage extends ConsumerWidget {
     WidgetRef ref,
     Famille famille,
     AsyncValue<int> credit,
+    bool sansAdhesionOuverte,
   ) {
     return Material(
       elevation: 8,
@@ -720,7 +736,7 @@ class FamilleDetailPage extends ConsumerWidget {
                 ),
               ],
               const SizedBox(width: AppSpacing.s),
-              _menuFamille(context, ref, famille, credit),
+              _menuFamille(context, ref, famille, credit, sansAdhesionOuverte),
             ],
           ),
         ),
@@ -769,7 +785,149 @@ class FamilleDetailPage extends ConsumerWidget {
     );
   }
 
-  /// Menu ⋯ : Rembourser le crédit (S18 — MASQUÉ si crédit = 0) · Décaisser
+  /// 6.6 (R6, D4bis/D2) — feuille « Inscrire à la session » (patron 6.5) :
+  /// session cible = l'active uniquement (libellé + dates), première facture
+  /// annoncée par la règle 7 (même autorité que l'aperçu S03 de T3), écriture
+  /// seulement au bouton. Aucune session active ne peut accueillir la famille
+  /// → la feuille explique POURQUOI (clôturée : la reconduction est le chemin ;
+  /// aucune : l'inscription hors session D36 reste le geste prévu), sans
+  /// confirmation possible. Les gardes « déjà inscrite » (OverlapError) et
+  /// session clôturée (SessionTermineeError) vivent dans le moteur (T3) ;
+  /// l'erreur remontée s'affiche telle quelle via `messageErreur`.
+  Future<void> _feuilleInscrireSession(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(familleServiceProvider);
+    final maintenant = ref.read(horlogeProvider)();
+    final session = ref.read(sessionCouranteProvider);
+    final cible = session != null && session.statut == StatutSession.active
+        ? session
+        : null;
+    // Effet annoncé (règle 7) : max(1ᵉʳ du mois suivant, premier mois non
+    // ouvert de la session cible) — la formule de T3, pas un calcul parallèle.
+    final plancher = moisSuivant(maintenant);
+    final nonOuvert = cible?.id == null
+        ? null
+        : ref.read(premierMoisNonOuvertProvider(cible!.id!));
+    final effet = nonOuvert != null && nonOuvert.isAfter(plancher)
+        ? nonOuvert
+        : plancher;
+    // D2 — sans session active, la feuille NOMME la cause (jamais muette).
+    String? explication;
+    if (cible == null) {
+      String? clotureeLibelle;
+      for (final s in ref.read(sessionsClasseesProvider)) {
+        if (s.statut == StatutSession.cloturee) {
+          clotureeLibelle = s.libelle;
+          break;
+        }
+      }
+      explication = clotureeLibelle == null
+          ? AppTexts.inscrireAucuneSessionExplication
+          : AppTexts.inscrireSessionClotureeExplication(clotureeLibelle);
+    }
+    if (!context.mounted) return;
+    Object? erreur;
+    var enCours = false;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: StatefulBuilder(
+          builder: (sheetContext, rejoue) => Padding(
+            key: const Key('feuille-inscrire-session'),
+            padding: const EdgeInsets.all(AppSpacing.m),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  AppTexts.inscrireASession,
+                  style: Theme.of(sheetContext).textTheme.titleMedium,
+                ),
+                const SizedBox(height: AppSpacing.s),
+                if (cible != null) ...[
+                  Text(AppTexts.inscrireSessionCible(cible.libelle)),
+                  Text(
+                    AppTexts.inscrireSessionDates(
+                      AppFormats.date(cible.dateDebut),
+                      AppFormats.date(cible.dateFin),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.s),
+                  Text(AppTexts.premiereFactureLe(effet)),
+                  if (erreur != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.s),
+                      child: Text(
+                        messageErreur(erreur!),
+                        key: const Key('message-erreur-inscrire'),
+                        style: TextStyle(
+                          color: AppSemantiques.de(sheetContext).attention,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: AppSpacing.s),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      key: const Key('bouton-inscrire-confirmer'),
+                      onPressed: enCours
+                          ? null
+                          : () async {
+                              rejoue(() => enCours = true);
+                              try {
+                                await service.inscrireFamilleDansSession(
+                                  familleId: famille.id!,
+                                  sessionId: cible.id!,
+                                  dateDebut: maintenant,
+                                );
+                                if (sheetContext.mounted) {
+                                  Navigator.of(sheetContext).pop();
+                                }
+                                messenger.showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      AppTexts.familleInscriteSession,
+                                    ),
+                                  ),
+                                );
+                                // Les deux listes bougent : la famille quitte
+                                // la section hors session, entre dans la
+                                // session (streams + invalidation explicite).
+                                ref
+                                  ..invalidate(famillesSessionProvider)
+                                  ..invalidate(famillesHorsSessionProvider);
+                              } catch (e) {
+                                if (sheetContext.mounted) {
+                                  rejoue(() {
+                                    erreur = e;
+                                    enCours = false;
+                                  });
+                                }
+                              }
+                            },
+                      child: const Text(AppTexts.inscrireASession),
+                    ),
+                  ),
+                ] else
+                  Text(
+                    explication!,
+                    key: const Key('message-inscrire-sans-session'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Menu ⋯ : Inscrire à la session (6.6, R6 — visible sans adhésion ouverte)
+  /// · Rembourser le crédit (S18 — MASQUÉ si crédit = 0) · Décaisser
   /// un secours (S18) · Modifier le nom (feuille tracée existante) · Résilier
   /// (S12, comportement actuel conservé) · Historique de la famille (S25
   /// filtré).
@@ -778,6 +936,7 @@ class FamilleDetailPage extends ConsumerWidget {
     WidgetRef ref,
     Famille famille,
     AsyncValue<int> credit,
+    bool sansAdhesionOuverte,
   ) {
     final aDuCredit = (credit.value ?? 0) > 0;
     return PopupMenuButton<String>(
@@ -785,6 +944,7 @@ class FamilleDetailPage extends ConsumerWidget {
       tooltip: AppTexts.historique,
       icon: const Icon(Icons.more_vert),
       onSelected: (v) => switch (v) {
+        'inscrire' => _feuilleInscrireSession(context, ref, famille),
         'rembourser' => context.push(
           '/decaissement/nouveau?familleId=$familleId&motif=rembourseCredit',
         ),
@@ -795,6 +955,17 @@ class FamilleDetailPage extends ConsumerWidget {
         _ => null,
       },
       itemBuilder: (context) => [
+        if (famille.estActive && sansAdhesionOuverte)
+          const PopupMenuItem(
+            key: Key('menu-inscrire-session'),
+            value: 'inscrire',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.link),
+              title: Text(AppTexts.inscrireASession),
+            ),
+          ),
         if (aDuCredit)
           const PopupMenuItem(
             key: Key('menu-rembourser-credit'),
