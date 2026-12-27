@@ -28,11 +28,18 @@ class ResultatOuverture {
   const ResultatOuverture({
     required this.moisOuverts,
     required this.obligations,
+    this.moisSansTarif = const [],
   });
 
   /// `(sessionId, 1er du mois)` de chaque mois passé à `ouvert`.
   final List<(int, DateTime)> moisOuverts;
   final List<ObligationCreee> obligations;
+
+  /// 1ers de mois d'une session **active** que l'automate n'a pas pu ouvrir
+  /// faute de **aucun** tarif sur la session (6.6, D3 : cas corrompu — la
+  /// validation exige un tarif). Chronologiques ; l'accueil nomme le blocage
+  /// au lieu de l'avaler (R9-c).
+  final List<DateTime> moisSansTarif;
 
   bool get rienAFaire => moisOuverts.isEmpty;
 

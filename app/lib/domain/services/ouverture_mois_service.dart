@@ -1,4 +1,5 @@
 import '../models/adhesion_cotisation.dart';
+import '../models/bareme.dart';
 import '../models/journal_audit.dart';
 import '../models/obligation_mensuelle.dart';
 import '../models/session.dart';
@@ -75,21 +76,29 @@ class OuvertureMoisService {
     // 2. Mois à ouvrir, dans l'ordre chronologique (rattrapage). La clôture
     // n'est plus automatique (arbitrage 19/12/2026, saisie des anciennes
     // données) : `active → cloturee` reste un acte manuel.
+    final moisSansTarif = <DateTime>[];
     for (final (session, mois) in await _moisDuAVenir(maintenant)) {
       if (await _familles.moisEstOuvert(mois.id!)) continue; // idempotence
-      // Pas de barème en vigueur → on n'ouvre pas le mois (il reste `aVenir`,
-      // il sera facturé dès qu'un barème couvrira ce 1er). Ouvrir sans barème
-      // figerait un mois à 0, irrattrapable.
-      if (await _baremes.appliquantAu(session.id!, mois.debut) == null) {
+      // Pas de version couvrant le 1er → le tarif **actif** de la session
+      // ouvre le mois (6.6, D3 : une session validée a un tarif par
+      // construction ; les mois rattrapés figent le tarif courant, audit O1).
+      // Aucun tarif du tout = corrompu : le mois reste `aVenir` et la cause
+      // est rapportée, plus jamais de `continue` silencieux (R9-c).
+      final bareme =
+          await _baremes.appliquantAu(session.id!, mois.debut) ??
+          await _baremes.actif(session.id!);
+      if (bareme == null) {
+        moisSansTarif.add(mois.debut);
         continue;
       }
-      final creees = await _ouvrirMois(session.id!, mois, maintenant);
+      final creees = await _ouvrirMois(session.id!, mois, maintenant, bareme);
       moisOuverts.add((session.id!, mois.debut));
       obligations.addAll(creees);
     }
     return ResultatOuverture(
       moisOuverts: moisOuverts,
       obligations: obligations,
+      moisSansTarif: moisSansTarif,
     );
   }
 
@@ -220,13 +229,11 @@ class OuvertureMoisService {
     int sessionId,
     SessionMois mois,
     DateTime maintenant,
+    Bareme bareme,
   ) async {
     // Les calculs se font hors transaction (la base est READ UNCOMMITTED :
     // pas de transactions imbriquées) ; l'écriture est une transaction unique.
-    // [openMonth] n'appelle ici que si un barème couvre le mois.
-    final bareme = await _baremes.appliquantAu(sessionId, mois.debut);
-    if (bareme == null) return const [];
-
+    // Le barème est résolu par [openMonth] (couvrant, sinon tarif actif).
     final dues = <ObligationCreee>[];
     final adhesions = await _familles.adhesionsCouvrantMois(mois.debut);
     for (final adhesion in adhesions.where((a) => a.sessionId == sessionId)) {
