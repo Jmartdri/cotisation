@@ -3,7 +3,8 @@
 > Objectif : tout traiter d'un coup. Chaque retour suit le même gabarit :
 > **Ce que voit l'utilisateur → Constat dans le code (cause) → Décision à prendre (proposition) → État.**
 >
-> Aucune ligne de code n'a été écrite sur la base de ces retours. Tout est en attente d'arbitrage.
+> Aucune ligne de code n'avait été écrite sur la base de ces retours à la rédaction.
+> **Statut (27/12/2026)** : le lot **6.6** les a traités de bout en bout (T1–T7, APK 1.5.0+6) ; chaque retour porte ci-dessous son état, avec le commit de la tâche qui le clôt.
 > Contexte des tests : session **01/07/2025 → 30/06/2026**, mois **juillet → novembre 2025 jamais ouverts**, saisie de versements d'occasion.
 
 ---
@@ -23,6 +24,8 @@
 
 **Décision** : aucune sur le moteur. **Corrigé par R8** : les mois étaient déjà ouverts automatiquement à la validation de la session (j'avais écrit l'inverse). La reprise est donc simple : saisir les versements directement — ils s'imputent sur les mois déjà ouverts, dans l'ordre ancien d'abord.
 
+**État 6.6** : **traité** — T2 `d92f643` (le mois s'ouvre toujours au tarif de session : plus de dette invisible), T6 `c1cf460` (l'accueil explique l'attente au lieu de se taire) ; épinglé bout en bout par `app/test/domain/recomposition_terrain_66_test.dart`.
+
 ---
 
 ## R2 — Famille créée = absente de la liste, compteur « 0 familles »
@@ -41,6 +44,8 @@
 - **Proposition** : feuille « Inscrire à la session » (menu ⋯ de la fiche famille, et action depuis l'écran Familles) : choix de session + date d'effet (1ᵉʳ du mois couvert, calculée par le moteur) + garde « déjà inscrite ». Le détachement reste la résiliation S12 (le moteur clôture famille + adhésion + membres — ne pas inventer de double chemin).
 - **Arbitrage ouvert** : ajouter ou non une **vue « familles hors session »** (filtre dans la liste, ou bannière d'accueil « 3 familles ne sont inscrites à aucune session — les inscrire »).
 
+**État 6.6** : **traité** — T4 `818729a` (section « Hors session (n) » dans l'écran Familles + feuille « Inscrire à la session », jamais de compteur muet).
+
 ---
 
 ## R3 — Pas d'« Encaisser » sur l'écran détail du mois
@@ -52,6 +57,8 @@
 **Décision** : *à valider techniquement* — bouton « Encaisser » dans l'en-tête du détail du mois :
 - soit il ouvre directement le versement du **premier famille en retard** du mois,
 - soit il affiche une **liste des familles en retard** du mois, chacune menant à son versement pré-rempli (recommandé : c'est le geste réel de clôture du mois).
+
+**État 6.6** : **traité** (option recommandée) — T5 `d1c1cae` : bouton « Encaisser » dans l'en-tête du détail du mois, feuille listant les familles qui doivent ce mois, chaque ligne ouvrant le versement pré-choisi.
 
 ---
 
@@ -67,6 +74,8 @@
 - **Proposition** : à l'accueil, quand la session a des mois `aVenir` dont le 1ᵉʳ est ≤ aujourd'hui : bandeau d'action directe « **Ouvrir juillet 2025** » (le plus ancien d'abord, l'automate rattrape les mois passés). Le mois ouvert et le mois à venir s'affichent côte à côte mais **visuellement distincts** (ouvert ≠ à venir).
 - Au versement : quand « tout part en crédit », afficher la cause + le remède : « Aucun mois ouvert à payer — 60 Ar en crédit » + bouton « Ouvrir le mois de {mois} ».
 - À la validation de session : avertissement si des mois de l'échéancier sont déjà passés (« 5 mois sont déjà passés et ne seront pas facturés avant leur ouverture »).
+
+**État 6.6** : **traité** — T6 `c1cf460` (chaque mois de l'accueil porte son statut — Ouvert / À venir / Venu à terme — et la cause du blocage est nommée : plus jamais de liste muette ni de silence) ; l'ouverture elle-même reste automatique et garantie par T2 `d92f643`.
 
 ---
 
@@ -86,6 +95,8 @@
 - **Alternative (b : accepter en conscience)** : inscription possible mais famille **non facturée** (zéro obligation, visible dans un filtre « familles hors fenêtre »).
 - **Dans les deux cas** : l'aperçu des effets doit être calculé depuis **l'échéancier de la session** (premier mois non ouvert), plus depuis la date du jour.
 
+**État 6.6** : **traité** (arbitrage utilisateur 26/12 : accepter tant que la session n'est pas clôturée) — T3 `7e14a4f` : effet d'inscription au **1ᵉʳ du mois suivant** (jamais le mois courant), refus typé si session clôturée avec message nommant la reconduction, aperçu S03 calculé depuis l'échéancier (« Première facture : {mois} »). Une famille créée le 27/12/2026 est donc facturée à partir de janvier 2027 — et d'aucun mois 2025-2026.
+
 ---
 
 ## R6 — Lien famille ↔ session absent dans les deux sens
@@ -95,6 +106,8 @@
 **Constat** : synthétise R2 (rattacher) + R5 (cohérence de l'effet). Le moteur sait faire (`inscrireFamilleDansSession`, résiliation `terminer(...)` avec effet au 1ᵉʳ du mois suivant) ; il manque **l'interface** : ni choix de session, ni état d'inscription visible, ni point d'entrée.
 
 **Décision** : voir R2. Point d'entrée proposé : menu ⋯ de la fiche famille « Inscrire à une session » + écran Familles (action groupée « Inscrire les familles hors session ») ; état lisible « Insérée : 2025-2026 · à jour » ou « Hors session — inscrire ».
+
+**État 6.6** : **traité** — T4 `818729a` : le lien famille↔session existe dans les deux sens (feuille « Inscrire à la session » depuis la fiche famille et depuis l'écran Familles, effet annoncé au mois suivant, garde « déjà inscrite ») ; le détachement reste la résiliation S12, inchangée.
 
 ---
 
@@ -106,6 +119,8 @@
 1. Ouvrir les mois **dans l'ordre chronologique** (juillet, août, …) ;
 2. ne saisir les versements qu'après ouverture.
 Aucune correction en base nécessaire — mais on peut vérifier le crédit actuel et son imputation prévue sur demande (écran Journal / Solde de la famille).
+
+**État 6.6** : **traité** — T2 `d92f643` + T6 `c1cf460` : la méthode de reprise est confirmée par le moteur lui-même, crédit résiduel consommé seul à l'ouverture du mois suivant (déclencheur b non régressé — pinné par `app/test/domain/recomposition_terrain_66_test.dart` et par `test/domain/services/financial/versement_service_test.dart`).
 
 ---
 
@@ -124,6 +139,8 @@ Aucune correction en base nécessaire — mais on peut vérifier le crédit actu
 - **Décision (26/12, utilisateur)** : **pas d'action UI « Ouvrir le mois »** — ce serait faire porter à l'opérateur une mécanique automatique. Le bouton manuel de S20 est retiré ; à la place, l'accueil **explique** quand l'automate est bloqué : « juillet 2025 attend son ouverture — aucun barème ne couvre ce mois » avec lien vers le tarif (S22). C'est la seule raison pour laquelle un mois ne s'ouvre pas ; c'est la seule chose que l'opérateur doit pouvoir lire et régler.
 
 **État** : **cause définitive identifiée en R9** (mois jamais ouverts). Reprise réelle des saisies : voir R9 — « effet immédiat ». Les mois ne s'ouvriront qu'avec un tarif couvrant juillet 2025 ; les crédits en attente s'imputeront alors tout seuls.
+
+**État 6.6** : **traité** — T6 `c1cf460` : la liste des mois dit vrai *et* le dit (statut par mois, cause du blocage nommée, message quand rien n'est ouvert) ; la commande manuelle « Ouvrir le mois » reste retirée, l'automatisme est désormais garanti par T2 `d92f643`.
 
 ---
 
@@ -151,6 +168,8 @@ Aucune correction en base nécessaire — mais on peut vérifier le crédit actu
 - **(c) Le refus devient lisible** : si un mois ne peut s'ouvrir, **l'accueil affiche la cause** (plus jamais de silence) et propose le remède (définir le tarif, S22).
 
 **Effet immédiat sur ta saisie** : tant que (a) n'est pas livré, aucun mois de la session 2025 ne s'ouvrira tant que le tarif ne couvre pas juillet 2025. Contournement existant : **changement de tarif à effet 1ᵉʳ juillet 2025** (S22) puis relancer l'app — l'automate ouvrira juillet → décembre et facturera les familles inscrites dont l'effet couvre ces mois. (Si les familles ont un effet janvier 2027 — R5 — elles ne seront facturées sur aucun mois : R5 reste le verrou principal.)
+
+**État 6.6** : **traité, les trois volets** — (a) T1 `37878cc` : la validation garantit que le tarif couvre le 1ᵉʳ mois de la session (recale du barème saisi tard, borne S22 déjà en place) ; (b) T2 `d92f643` : l'automate ouvre tout mois d'une session active **au tarif de la session** et ne voit que les sessions actives ; (c) T6 `c1cf460` : si un mois ne peut pas s'ouvrir (base corrompue, aucun tarif du tout), `moisSansTarif` le rapporte et l'accueil nomme le mois + la cause, plus jamais de `continue` silencieux. Le scénario complet — session validée en décembre 2026 pour juillet 2025, rattrapage des 12 mois, crédits épongés — est pinné par `app/test/domain/recomposition_terrain_66_test.dart`.
 
 ---
 
