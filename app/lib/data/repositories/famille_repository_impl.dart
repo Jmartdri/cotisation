@@ -428,7 +428,7 @@ class FamilleRepositoryImpl implements FamilleRepository {
     required DateTime ouvertLe,
   }) => _db.transaction(() async {
     for (final o in obligations) {
-      await _db
+      final obligationId = await _db
           .into(_db.obligationMensuelles)
           .insert(
             ObligationMensuellesCompanion.insert(
@@ -441,6 +441,7 @@ class FamilleRepositoryImpl implements FamilleRepository {
               statut: o.statut,
             ),
           );
+      await _insererLignesDuMois(obligationId, o, mois.debut);
     }
     await (_db.update(
       _db.sessionMois,
@@ -451,4 +452,43 @@ class FamilleRepositoryImpl implements FamilleRepository {
       ),
     );
   });
+
+  /// 6.7 T1 : une ligne par tête du mois, au tarif de la facture
+  /// (`montant_due ~/ n`), la dernière ligne absorbante pour que
+  /// Σ lignes = dû exactement. Le cas « 0 tête » ne passe jamais par
+  /// l'ouverture (le service ne facture pas un effectif nul) mais reçoit
+  /// une ligne anonyme par sécurité d'invariant.
+  Future<void> _insererLignesDuMois(
+    int obligationId,
+    ObligationMensuelle o,
+    DateTime moisDebut,
+  ) async {
+    final cotisation = await (_db.select(
+      _db.adhesionCotisations,
+    )..where((t) => t.id.equals(o.adhesionCotisationId))).getSingle();
+    final tetes = await _db.tetesDuMois(cotisation.familleId, moisDebut);
+    final du = o.montantDue.value;
+    Future<void> ligne(int? membreId, int montant) => _db
+        .into(_db.obligationLignes)
+        .insert(
+          ObligationLignesCompanion.insert(
+            obligationId: obligationId,
+            membreId: Value(membreId),
+            montant: montant,
+            statut: StatutLigneObligation.active,
+            cree: moisDebut,
+          ),
+        );
+    if (tetes.isEmpty) {
+      await ligne(null, du);
+      return;
+    }
+    final part = du ~/ tetes.length;
+    for (final (i, membreId) in tetes.indexed) {
+      await ligne(
+        membreId,
+        i == tetes.length - 1 ? du - part * (tetes.length - 1) : part,
+      );
+    }
+  }
 }

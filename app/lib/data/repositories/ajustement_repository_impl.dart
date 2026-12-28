@@ -17,13 +17,17 @@ class AjustementRepositoryImpl implements AjustementRepository {
         .customSelect(
           '''
       SELECT od.id, od.famille_id, od.montant_due, od.total_ajustements,
-             od.montant_paye, od.statut, sm.session_id
+             od.total_lignes, od.montant_paye, od.statut, sm.session_id
       FROM obligation_detail od
       JOIN session_mois sm ON sm.id = od.session_mois_id
       WHERE od.id = ?
       ''',
           variables: [Variable<int>(id)],
-          readsFrom: {_db.obligationMensuelles, _db.sessionMois},
+          readsFrom: {
+            _db.obligationMensuelles,
+            _db.sessionMois,
+            _db.obligationLignes,
+          },
         )
         .getSingleOrNull();
     if (row == null) return null;
@@ -35,6 +39,7 @@ class AjustementRepositoryImpl implements AjustementRepository {
       totalAjustements: row.read<int>('total_ajustements'),
       montantPaye: row.read<int>('montant_paye'),
       statut: StatutObligation.values.byName(row.read<String>('statut')),
+      totalLignes: row.read<int>('total_lignes'),
     );
   }
 

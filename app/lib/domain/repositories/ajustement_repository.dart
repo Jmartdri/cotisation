@@ -12,6 +12,7 @@ class ObligationAjustable {
     required this.totalAjustements,
     required this.montantPaye,
     required this.statut,
+    this.totalLignes,
   });
 
   final int id;
@@ -22,8 +23,12 @@ class ObligationAjustable {
   final int montantPaye;
   final StatutObligation statut;
 
-  /// Dû net : dû figé − Σ ajustements valides (jamais stocké, D34).
-  int get duNet => montantDue - totalAjustements;
+  /// 6.7 : Σ lignes actives (source du dû depuis la facture par personne) ;
+  /// null = facture sans lignes lues, le dû figé sert de source.
+  final int? totalLignes;
+
+  /// Dû net : source du dû − Σ ajustements valides (jamais stocké, D34).
+  int get duNet => (totalLignes ?? montantDue) - totalAjustements;
 }
 
 /// Lettre valide d'une obligation, dans l'ordre de reprise

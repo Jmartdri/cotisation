@@ -191,6 +191,7 @@ abstract final class AppTexts {
   static const String neComptePlus = 'Ne compte plus';
   static const String motif = 'Motif';
   static const String motifTransfert = 'Transfert';
+  static const String motifJamaisCompte = 'Jamais compté';
   static const String motifRetrait = 'Retrait';
   static const String motifAutre = 'Autre';
   static const String dateEntree = 'Date d\'entrée';

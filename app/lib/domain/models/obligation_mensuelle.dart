@@ -16,6 +16,7 @@ class ObligationMensuelle {
     required this.montantPaye,
     required this.totalAjustements,
     required this.statut,
+    this.totalLignes,
   });
 
   /// Usine de l'ouverture de mois : `montant_due = barème × effectif`, figé.
@@ -62,8 +63,17 @@ class ObligationMensuelle {
   final Montant totalAjustements;
   final StatutObligation statut;
 
-  /// Dû net = montant_due − Σ ajustements valides (calculé, jamais stocké).
-  Montant get montantDuNet => montantDue - totalAjustements;
+  /// 6.7 : Σ lignes actives (facture par personne), lu de la vue. Null =
+  /// facture d'avant la bascule ou entité de test sans lignes — le dû d'
+  /// origine sert de source. La garde de paiement porte sur cette source.
+  final Montant? totalLignes;
+
+  /// Source du dû : Σ lignes actives quand elles existent (6.7), sinon le dû
+  /// d'origine figé. Jamais stocké.
+  Montant get _sourceDu => totalLignes ?? montantDue;
+
+  /// Dû net = source du dû − Σ ajustements valides (calculé, jamais stocké).
+  Montant get montantDuNet => _sourceDu - totalAjustements;
 
   /// Reste à encaisser sur cette obligation.
   Montant get resteDu => montantDuNet - montantPaye;
@@ -101,7 +111,7 @@ class ObligationMensuelle {
       );
     }
     final total = totalAjustements + montant;
-    final net = montantDue - total;
+    final net = _sourceDu - total;
     return copyWith(
       totalAjustements: total,
       statut: net.isZero
@@ -120,6 +130,7 @@ class ObligationMensuelle {
     Montant? montantPaye,
     Montant? totalAjustements,
     StatutObligation? statut,
+    Montant? totalLignes,
   }) {
     return ObligationMensuelle(
       id: id ?? this.id,
@@ -131,6 +142,7 @@ class ObligationMensuelle {
       montantPaye: montantPaye ?? this.montantPaye,
       totalAjustements: totalAjustements ?? this.totalAjustements,
       statut: statut ?? this.statut,
+      totalLignes: totalLignes ?? this.totalLignes,
     );
   }
 }

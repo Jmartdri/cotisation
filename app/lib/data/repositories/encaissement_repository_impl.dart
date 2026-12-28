@@ -25,8 +25,8 @@ class EncaissementRepositoryImpl implements EncaissementRepository {
     final rows = await _db
         .customSelect(
           '''
-      SELECT od.id, od.mois_debut, od.montant_due, od.montant_paye,
-             od.total_ajustements, sm.statut AS mois_statut
+      SELECT od.id, od.mois_debut, od.du_net, od.montant_paye,
+             sm.statut AS mois_statut
       FROM obligation_detail od
       JOIN session_mois sm ON sm.id = od.session_mois_id
       WHERE od.famille_id = ?
@@ -38,7 +38,11 @@ class EncaissementRepositoryImpl implements EncaissementRepository {
             Variable<String>(StatutObligation.enAttente.name),
             Variable<String>(StatutObligation.partiel.name),
           ],
-          readsFrom: {_db.obligationMensuelles, _db.sessionMois},
+          readsFrom: {
+            _db.obligationMensuelles,
+            _db.sessionMois,
+            _db.obligationLignes,
+          },
         )
         .get();
     return [
@@ -46,9 +50,7 @@ class EncaissementRepositoryImpl implements EncaissementRepository {
         CibleFifo(
           obligationId: r.read<int>('id'),
           moisDebut: r.read<DateTime>('mois_debut'),
-          duNet: Montant.derive(
-            r.read<int>('montant_due') - r.read<int>('total_ajustements'),
-          ),
+          duNet: Montant.derive(r.read<int>('du_net')),
           paye: Montant.derive(r.read<int>('montant_paye')),
           moisOuvert:
               r.read<String>('mois_statut') == StatutSessionMois.ouvert.name,
@@ -422,6 +424,7 @@ class EncaissementRepositoryImpl implements EncaissementRepository {
       montantPaye: Montant.derive(row.read<int>('montant_paye')),
       totalAjustements: Montant.derive(row.read<int>('total_ajustements')),
       statut: StatutObligation.values.byName(row.read<String>('statut')),
+      totalLignes: Montant.derive(row.read<int>('total_lignes')),
     );
   }
 }

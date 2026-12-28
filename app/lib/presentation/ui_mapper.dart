@@ -31,6 +31,7 @@ String libelleMotifFinAdhesion(MotifFinAdhesion motif) => switch (motif) {
   MotifFinAdhesion.transfert => AppTexts.motifTransfert,
   MotifFinAdhesion.retrait => AppTexts.motifRetrait,
   MotifFinAdhesion.autre => AppTexts.motifAutre,
+  MotifFinAdhesion.jamaisCompte => AppTexts.motifJamaisCompte,
 };
 
 /// Libellé court d'un mois de l'échéancier : « janv. 2026 · 1/12 ».

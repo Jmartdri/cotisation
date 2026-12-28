@@ -60,7 +60,11 @@ class AdhesionFamille {
   );
 
   /// Le membre compte-t-il pour le mois dont le 1er est [premierDuMois] ? (D2)
-  bool compteAu(DateTime premierDuMois) => periode.couvre(premierDuMois);
+  /// Les périodes marquées `jamaisCompte` (règle 9 d'avant, migration v6) ne
+  /// comptent jamais, quelles que soient leurs dates.
+  bool compteAu(DateTime premierDuMois) =>
+      motifFin != MotifFinAdhesion.jamaisCompte &&
+      periode.couvre(premierDuMois);
 
   /// Clôture l'adhésion : le membre compte encore tout le mois du départ (règle 6).
   AdhesionFamille cloturer({
@@ -76,6 +80,22 @@ class AdhesionFamille {
     if (reelle.isBefore(debut)) {
       throw ValidationError('fin ($reelle) antérieure à debut ($debut).');
     }
+    // Le départ précède le mois d'effet : la période n'a jamais été
+    // effective — marquée « jamais compté », miroir de la migration v6.
+    if (premierDuMois(reelle).isBefore(periode.debutEffet)) {
+      return AdhesionFamille(
+        id: id,
+        personneId: personneId,
+        familleId: familleId,
+        debut: debut,
+        periode: PeriodeEffet(
+          debutEffet: periode.debutEffet,
+          finEffet: periode.debutEffet,
+        ),
+        fin: reelle,
+        motifFin: MotifFinAdhesion.jamaisCompte,
+      );
+    }
     return AdhesionFamille(
       id: id,
       personneId: personneId,
@@ -84,6 +104,55 @@ class AdhesionFamille {
       periode: periode.cloturerA(reelle),
       fin: reelle,
       motifFin: motif,
+    );
+  }
+
+  /// Clôture par transfert (règle 8 neuve, 6.7) : **le mois du transfert est
+  /// payé par la nouvelle famille** — F compte jusqu'au mois précédant
+  /// l'effet chez G, sans trou ni double décompte. Si F n'a jamais compte
+  /// cette tête (transfert dès le mois d'effet), la période est marquée
+  /// « jamais compté », miroir de la migration v6.
+  AdhesionFamille cloturerParTransfert({
+    required DateTime finReelle,
+    required DateTime effetChezG,
+  }) {
+    if (!estEnCours) {
+      throw IllegalTransitionError(
+        'Adhésion déjà clôturée (fin_effet: ${periode.finEffet}).',
+      );
+    }
+    final reelle = dateOnly(finReelle);
+    if (reelle.isBefore(debut)) {
+      throw ValidationError('fin ($reelle) antérieure à debut ($debut).');
+    }
+    final dernierMoisChezF = premierDuMois(
+      premierDuMois(effetChezG).subtract(const Duration(days: 1)),
+    );
+    if (dernierMoisChezF.isBefore(periode.debutEffet)) {
+      return AdhesionFamille(
+        id: id,
+        personneId: personneId,
+        familleId: familleId,
+        debut: debut,
+        periode: PeriodeEffet(
+          debutEffet: periode.debutEffet,
+          finEffet: periode.debutEffet,
+        ),
+        fin: reelle,
+        motifFin: MotifFinAdhesion.jamaisCompte,
+      );
+    }
+    return AdhesionFamille(
+      id: id,
+      personneId: personneId,
+      familleId: familleId,
+      debut: debut,
+      periode: PeriodeEffet.valide(
+        debutEffet: periode.debutEffet,
+        finEffet: dernierMoisChezF,
+      ),
+      fin: reelle,
+      motifFin: MotifFinAdhesion.transfert,
     );
   }
 

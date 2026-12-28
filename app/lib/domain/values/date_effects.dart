@@ -53,15 +53,16 @@ String libelleMoisFr(DateTime date) =>
 int ecartMois(DateTime debut, DateTime fin) =>
     (fin.year - debut.year) * 12 + (fin.month - debut.month) + 1;
 
-/// Les périodes [debutA, finA) et [debutB, finB) partagent-elles un instant ?
-/// Une fin `null` = période ouverte.
+/// Les périodes d'effet [debutA, finA] et [debutB, finB] partagent-elles un
+/// mois ? Comparaison **inclusive** depuis 6.7 : une fin = 1ᵉʳ du mois de
+/// sortie, ce mois compte. Une fin `null` = période ouverte.
 bool periodesChevauchent(
   DateTime debutA,
   DateTime? finA,
   DateTime debutB,
   DateTime? finB,
 ) {
-  final aCommenceAvantFinB = finB == null || debutA.isBefore(finB);
-  final bCommenceAvantFinA = finA == null || debutB.isBefore(finA);
-  return aCommenceAvantFinB && bCommenceAvantFinA;
+  final aCouvreDebutB = finA == null || !debutB.isAfter(finA);
+  final bCouvreDebutA = finB == null || !debutA.isAfter(finB);
+  return aCouvreDebutB && bCouvreDebutA;
 }

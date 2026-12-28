@@ -1076,11 +1076,12 @@ class FamilleDetailPage extends ConsumerWidget {
     return DateTime(maintenant.year, maintenant.month);
   }
 
-  /// Mois d'effet qu'un mouvement choisi aujourd'hui produira : 1ᵉʳ du mois
-  /// suivant, glissant au premier mois non ouvert (mêmes lectures que le
-  /// moteur, comme `_AjoutMembre._moisEffet`).
-  DateTime _effetMembre(WidgetRef ref) {
-    final plancher = moisSuivant(ref.read(horlogeProvider)());
+  /// Règle 8 neuve (6.7) : le mois du transfert est payé par G — le plancher
+  /// d'effet est le 1ᵉʳ du mois courant (plus le mois suivant), glissant au
+  /// premier mois non ouvert comme le moteur (`transfererMembre` +
+  /// `_moisEffet`).
+  DateTime _effetTransfert(WidgetRef ref) {
+    final plancher = premierDuMois(ref.read(horlogeProvider)());
     final session = ref.read(sessionCouranteProvider);
     if (session?.id == null) return plancher;
     final nonOuvert = ref.read(premierMoisNonOuvertProvider(session!.id!));
@@ -1349,7 +1350,7 @@ class FamilleDetailPage extends ConsumerWidget {
     required Famille familleVers,
   }) async {
     final messenger = ScaffoldMessenger.of(context);
-    final effet = _effetMembre(ref);
+    final effet = _effetTransfert(ref);
     final tarif = await _tarifAuLu(ref, effet) ?? 0;
     final premier = premierDuMois(ref.read(horlogeProvider)());
     // Les têtes sont LUES : la famille concernée (destination, ou famille

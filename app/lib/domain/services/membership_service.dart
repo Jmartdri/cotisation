@@ -157,9 +157,10 @@ class MembershipService {
     });
   }
 
-  /// `TransferMember` F→G — **une seule opération** (règle 8) : `fin_effet`
-  /// chez F = `debut_effet` chez G, ni trou ni double cotisation, aucune
-  /// écriture financière (D4, D15). Le crédit de F reste chez F.
+  /// `TransferMember` F→G — **une seule opération** (règle 8 neuve, 6.7) :
+  /// le mois du transfert est payé par G, F compte jusqu'au mois précédent —
+  /// ni trou ni double cotisation, aucune écriture financière (D4, D15).
+  /// Le crédit de F reste chez F.
   Future<ResultatTransfert> transfererMembre({
     required int personneId,
     required int familleDeId,
@@ -191,13 +192,15 @@ class MembershipService {
         );
       }
 
-      final cloturee = courante.cloturer(
+      // Règle 7 : ni F ni G ne réécrivent un mois ouvert → l'effet est le
+      // premier mois non ouvert à partir du mois du transfert. Règle 8
+      // neuve (6.7, arbitrage 28/12) : le mois du transfert se facture
+      // chez G ; F compte jusqu'au mois d'avant, sans trou ni double tête.
+      final effet = await _moisEffet(familleDeId, premierDuMois(reelle));
+      final cloturee = courante.cloturerParTransfert(
         finReelle: reelle,
-        motif: MotifFinAdhesion.transfert,
+        effetChezG: effet,
       );
-      // Règle 7 : ni F ni G ne réécrivent un mois ouvert → le même 1er non
-      // ouvert des deux côtés.
-      final effet = await _moisEffet(familleDeId, cloturee.periode.finEffet!);
       // Règle 8 : G ouvre à cette même date. La protection règle 7 de G ne
       // peut pas la décaler : l'adhésion active de G date d'avant le transfert.
       final versG = AdhesionFamille(
@@ -282,9 +285,10 @@ class MembershipService {
   }
 
   /// §4.6 : dernier membre parti → famille `sortie` (soft delete, règle 10)
-  /// + `AdhesionCotisation` en `sortieFamille`, `fin_effet` = 1er du mois
-  /// suivant la date réelle. Obligations ouvertes restantes dues ; crédit > 0
-  /// → « en attente » (affiché par l'appelant).
+  /// + `AdhesionCotisation` en `sortieFamille`, `fin_effet` = 1er du mois de
+  /// la date réelle, inclusif (6.7 : le mois de sortie compte). Obligations
+  /// ouvertes restantes dues ; crédit > 0 → « en attente » (affiché par
+  /// l'appelant).
   Future<void> _sortieDeLaFamille(
     int familleId,
     DateTime dateReelle,

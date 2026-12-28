@@ -19,6 +19,10 @@ enum StatutAdhesionCotisation {
 
 enum StatutObligation { enAttente, partiel, solde, annulee }
 
+/// 6.7 T1 : ligne de facture par personne. Seul le statut vit (annulation,
+/// réactivation d'un mois repris) ; montant et rattachements sont immuables.
+enum StatutLigneObligation { active, annulee }
+
 /// Écritures financières : jamais modifiées, seulement annulées (D28).
 enum StatutEcriture { valide, annule }
 

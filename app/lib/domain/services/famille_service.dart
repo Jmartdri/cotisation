@@ -318,17 +318,16 @@ class FamilleService {
   }
 
   /// Clôture d'une adhésion ouverte par la sortie de sa famille : `fin_effet`
-  /// reste **un 1ᵉʳ de mois exclusif** (README §2 — jamais une date en plein
-  /// mois), au 1ᵉʳ du mois suivant la date réelle : le membre compte encore
-  /// pour le mois de la résiliation, dû en entier (règle 6, comme la carte
-  /// S12). Une adhésion à effet futur se clôt à son propre effet (période
-  /// vide, jamais comptée). Motif `retrait` : l'enum ne connaît pas la
-  /// résiliation — « transfert » mentirait (aucune adhésion nouvelle), la
-  /// raison FR de la clôture vit dans la ligne d'audit « Famille ».
+  /// reste **un 1ᵉʳ de mois**, désormais **inclusif** (6.7) : le mois de la
+  /// résiliation compte encore, dû en entier (règle 6 neuve, comme la carte
+  /// S12). Une adhésion à effet futur se clôt marquée « jamais compté » à son
+  /// propre effet (miroir de la migration v6 et d'`AdhesionFamille.cloturer`).
+  /// Motif `retrait` : l'enum ne connaît pas la résiliation — « transfert »
+  /// mentirait (aucune adhésion nouvelle), la raison FR de la clôture vit
+  /// dans la ligne d'audit « Famille ».
   AdhesionFamille _clorePourSortie(AdhesionFamille a, DateTime reelle) {
-    final finEffet = moisSuivant(reelle).isBefore(a.periode.debutEffet)
-        ? a.periode.debutEffet
-        : moisSuivant(reelle);
+    final premier = premierDuMois(reelle);
+    final jamaisCompte = premier.isBefore(a.periode.debutEffet);
     return AdhesionFamille(
       id: a.id,
       personneId: a.personneId,
@@ -336,10 +335,12 @@ class FamilleService {
       debut: a.debut,
       periode: PeriodeEffet(
         debutEffet: a.periode.debutEffet,
-        finEffet: finEffet,
+        finEffet: jamaisCompte ? a.periode.debutEffet : premier,
       ),
       fin: reelle.isBefore(a.debut) ? a.debut : reelle,
-      motifFin: MotifFinAdhesion.retrait,
+      motifFin: jamaisCompte
+          ? MotifFinAdhesion.jamaisCompte
+          : MotifFinAdhesion.retrait,
     );
   }
 
