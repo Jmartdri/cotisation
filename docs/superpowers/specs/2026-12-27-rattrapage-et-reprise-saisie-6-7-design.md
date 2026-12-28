@@ -1,219 +1,216 @@
-# Lot 6.7 — Dates d'effet explicites, rattrapage de facturation, reprise de la saisie
+# Lot 6.7 — Vérité des dates, factures par personne, rattrapage, reprise de la saisie
 
-**Date :** 27/12/2026 · **Prédécesseur :** lot 6.6 (`067852b`, 1.5.0+6) clos.
-**Sources :** `docs/TEST-EMULATEUR-2026-12-27.md` (test émulateur 1.4.0+5, trié à HEAD),
-`RETOURS.md`, arbitrages utilisateur 27/12 (ce document), builder-check 27/12 (corrections
-intégrées, marquées « choix contrôleur »).
+**Date :** 27-28/12/2026 · **Prédécesseur :** lot 6.6 (`067852b`, 1.5.0+6) clos.
+**Sources :** `docs/TEST-EMULATEUR-2026-12-27.md`, arbitrages utilisateur 27-28/12
+(ce document, seul le commanditaire tranche l'argent — tout §marqué « arbitrage » vient
+de lui), builder-check ×2 (points techniques intégrés, marqués « choix contrôleur »).
 
-## 1. Pourquoi
+## 1. Le modèle, décidé par le commanditaire (28/12)
 
-L'évaluation du 27/12 sur émulateur confirme que le moteur de session tient (validation
-rétroactive → 12 mois ouverts, tarif couvrant, accueil bavard) mais que le **peuplement**
-échoue : impossible d'inscrire une famille rétroactivement, aucun moyen de dater une
-arrivée de membre, et plusieurs écrans se taisent ou perdent le travail de l'opérateur.
+> **Une facture = une famille pour un mois. Une ligne de facture = une personne membre
+> ce mois-là, au tarif du mois. Un versement = le paiement d'une facture. Chaque ligne a
+> son statut ; le statut de la facture est calculé depuis ses lignes.** Une personne
+> ajoutée avec une date passée ⇒ la ligne de ce mois est **créée**. Une personne retirée
+> datée d'avant ⇒ sa ligne est **annulée**. Plus de membres ⇒ plus de lignes ⇒ la famille
+> ne doit rien. Mais si la saisie dit explicitement qu'une personne a rejoint en mars,
+> mars a une facture. — Commanditaire, 28/12.
 
-Le besoin racine, dit par l'opérateur (27/12) : reconstituer l'année passée, avec la
-vérité des dates. D'où la règle fondatrice de ce lot, qui **remplace** les règles 5/6/7 du
-README dans le modèle des effets (le README sera mis à jour, §5 E0) :
+Conséquences fondatrices :
 
-> **Toute participation a une date d'effet explicite saisie par l'opérateur.** Famille →
-> session : date d'entrée ; personne → famille : date de rejoindre ; sortie : date de
-> sortie. Le mois de la date compte. Il n'existe plus AUCUNE règle « au 1ᵉʳ du mois
-> suivant » et aucune qualification (fondateur ou autre) : une personne membre d'une
-> famille inscrite compte dans les échéances à partir du mois de sa date de rejoindre
-> inclus, jusqu'au mois de sa sortie inclus.
+1. **Jamais de réécriture.** Les lignes naissent ou s'annulent ; les montants d'origine
+   et les paiements ne sont jamais modifiés. Les triggers d'immuabilité SQLite
+   (`montant_due`, `effectif`, `bareme_id` sur les factures) restent **intact** : la
+   vérité nouvelle vit dans les lignes, pas dans la réécriture.
+2. **Dates d'effet explicites partout, la règle « au 1ᵉʳ du mois suivant » est abrogée.**
+   Famille → session : date d'entrée ; personne → famille : **date de rejoindre saisie** ;
+   sortie : date de sortie. Le mois de la date compte, dans les deux sens. Aucune
+   qualification (fondateur ou autre) : une personne membre compte à partir du mois de sa
+   date de rejoindre inclus, jusqu'au mois de sa sortie inclus — entrée et sortie le même
+   mois ⇒ **une tête ce mois-là** (la règle 9 « ne compte jamais » est abrogée d'office
+   par ce principe ; README mis à jour, §5 E8).
+3. **Transfert F → G (arbitrage 28/12) :** le mois du transfert est payé par la
+   **nouvelle famille** (l'ancienne ne compte plus la personne ce mois-là). Règle 8 du
+   README ajustée en ce sens : `fin_effet` chez F au dernier jour du mois précédent
+   `debut_effet` chez G.
+4. **Mois vide déjà payé en partie (arbitrage 28/12) :** le dû est **réduit à ce qui a
+   été payé** (ajustement à la baisse existant, tracé) ; si le payé dépasse le nouveau dû,
+   l'excédent **redevient du crédit**. Rien n'est effacé, tout est tracé.
+5. **Solidaire (inchangé, règle 9 sur le fond) :** le statut par ligne reste des
+   coulisses comptables ; l'app n'affiche et ne réclame jamais une dette par personne —
+   la dette est celle de la famille, statut global calculé.
 
 ## 2. Buts
 
-1. **E0 — modèle d'effet unique.** Une adhésion de famille et chaque rattachement de
-   membre portent une date explicite (défaut : aujourd'hui, modifiable à la saisie).
-   Effectif d'un mois M pour une famille = personnes dont
-   `mois(rejoindre) ≤ M ≤ mois(sortir)` (sortie absente = toujours là). Le mois de
-   l'événement compte, dans les deux sens : entrée le 15/07/2025 → compte en juillet ;
-   sortie le 20/01/2026 → compte jusqu'en janvier inclus.
-2. **E1 — réconciliation de facturation.** Une seule opération de domaine,
-   `reconcilierFacturationFamille(sessionId, familleId, depuisMois)`, exécutée **dans la
-   même transaction** que l'écriture qui la déclenche (inscription de famille, ajout de
-   membre daté, sortie datée) : pour chaque **mois ouvert** de la session entre
-   `depuisMois` et aujourd'hui, la base est alignée sur la vérité des têtes —
-   obligation **créée** si absente et effectif > 0 (au tarif couvrant le 1ᵉʳ du mois :
-   `appliquantAu` sinon tarif actif, règle T2/6.6), obligation **re-tarifée**
-   (`effectif` et `montantDuNet` ajustés au tarif du mois) si l'effectif vrai a changé,
-   obligation **annulée** si l'effectif vrai est tombé à 0 et qu'aucun paiement ne l'a
-   touchée. **Les versements et imputations ne sont jamais modifiés** : seul le dû change,
-   le statut se recalcule (une obligation soldée peut redevenir partielle — c'est la
-   vérité, pas une réécriture de l'argent). Une réconciliation sur des données déjà
-   justes n'écrit rien (idempotence prouvée par test : rejouer la réconciliation, la
-   passe, et l'automate ne crée ni ne change jamais rien de plus).
-3. **E2 — crédit imputé.** Après création ou re-tarifage, le crédit existant de la
-   famille s'impute par le **chemin FIFO existant** (`VersementService.imputerCredit`,
-   déclencheur b en Dart de service — pas un trigger SQL, vérifié), ciblé sur la famille
-   rattrapée via une extraction `imputerCreditDeFamille(familleId)` à sémantique
-   identique. L'automate du démarrage suivant ne consomme jamais deux fois (pin : solde
-   après relance).
-4. **E3 — dates d'entrée et de rejoindre à l'écran.**
-   - Formulaire famille (S06) et feuille « Inscrire à la session » : champ **date
-     d'entrée** (défaut aujourd'hui), borné à la session — antérieure au début → refus
-     **au service, partagé par les deux chemins** (le garde `_sessionValide` actuel ne
-     couvre que `creerFamille` ; la feuille n'était gardée nulle part — correction du
-     builder-check), avec la borne affichée inline (§1.7). Postérieure à `dateFin` d'une
-     session **active** : accepté (arbitrage 26/12). Les membres de création reçoivent
-     cette même date.
-   - Ajout d'un membre à une famille (fiche famille) : champ **date de rejoindre**
-     (défaut aujourd'hui), idem pour la sortie (date de sortie à l'enregistrement de la
-     sortie si l'écran existe en saisie ; sinon la date d'aujourd'hui reste valeur par
-     défaut — pas d'écran nouveau inventé).
-   - La date saisie est **verrouillée après coup** : ce lot ne permet pas de redater une
-     adhésion ou un rattachement existant (geste de correction à concevoir avec le
-     retour terrain — écart connu, dit).
-5. **E4 — aperçu honnête.** La carte d'aperçu (création avec inscription, feuille
-   d'inscription) annonce ce que la réconciliation va écrire, **calculé par la même
-   fonction en mode lecture** (pas de formule recopiée) : « Première facture : {mois} »
-   et, si rattrapage/re-tarifage : « Cette famille devra rattraper {n} mois
-   ({premier}–{dernier}), total {montant} Ar — le crédit existant s'imputera
-   automatiquement. » (montant **brut**, decision utilisateur « a » ; total = Σ tarif du
-   mois × effectif du mois ; les mois à effectif nul sont exclus du compte, comme à
-   l'ouverture). Le test rejoue le total annoncé contre la somme relue en base.
-6. **E5 — écrans qui mentent → écrans qui parlent.**
-   - S06 : valider sans aucun membre choisi **dit pourquoi** (erreur inline sous le champ
-     membres). Le premier test de la tâche rejoue nom + 0 membre (message) puis nom +
-     membre (création) — il clos aussi le doute du rapport émulateur sur son bug n° 1.
-   - S02 sans session active : la page reste vivante — les familles **hors session**
-     rendues (population réelle, compteur, recherche), bannière « Aucune session » avec
-     les actions « Créer une session » et création de famille ; plus de centrage muet
-     qui cache les familles existantes. Les chips retard/crédit disparaissent avec la
+1. **E1 — factures et lignes (schéma v6).** Nouvelle table `obligation_lignes` :
+   `(facture_id, membre_id, montant, statut)` — une ligne active par (famille, mois,
+   personne) (garde applicatif + index unique ; l'index existant par adhésion ne suffit
+   pas, vérifié). La facture (`obligation_mensuelles`) reste l'**ancrage du paiement** :
+   les imputations FIFO continuent de la référencer, intouchées. **Dû** d'une famille =
+   somme des lignes actives ; **payé** = imputations ; statut de facture = calculé.
+   À l'ouverture d'un mois, l'automate crée la facture **et** une ligne par membre.
+   Migration v6 : chaque facture existante est redécoupée en lignes (une par personne
+   membre au 1ᵉʳ du mois, au tarif de la facture) ; factures ajustées : montant réparti
+   déterministement (dernière ligne absorbant l'écart), chaque répartition tracée dans la
+   migration. **Invariant de migration prouvé par test** : pour chaque famille, Σ dû et Σ
+   payé avant = après, au centime ; toute facture dont les membres au 1ᵉʳ ne peuvent
+   plus être reconstitués (effectif connu, personnes introuvables) reçoit des lignes
+   « anonymes » (`membre_id NULL`, montant = part) et la migration le journalise —
+   jamais d'abandon silencieux.
+2. **E2 — réconciliation des lignes.** Opération de domaine
+   `reconcilierLignesFamille(sessionId, familleId, depuisMois)` exécutée **dans la
+   transaction** qui la déclenche (inscription famille, rattachement daté, sortie datée) :
+   pour chaque mois ouvert entre `depuisMois` et aujourd'hui, aligner les lignes sur la
+   vérité des périodes des membres — créer les lignes absentes (personne ajoutée datée
+   d'avant ; **y compris sur une facture annulée ou inexistante** : la facture est
+   réactivée/recréée si la vérité dit qu'il y a des têtes — arbitrage 28/12), annuler les
+   lignes dont la personne n'était pas là ce mois-là, jamais modifier un montant ni un
+   paiement. Mois sans aucune ligne active et sans paiement ⇒ facture `annulee`. Mois
+   sans lignes **mais avec paiement** ⇒ réduction du dû à hauteur du payé par
+   l'**ajustement à la baisse existant** (cas 4 du §1). Idempotence prouvée : rejouer la
+   réconciliation, l'automate et un redémarrage n'ajoute ni n'enlève plus rien, le crédit
+   n'est jamais consommé deux fois (solde relu après relance).
+3. **E3 — crédit.** Après création de lignes rendant un dû, le crédit existant s'impute
+   par le chemin FIFO existant (`VersementService.imputerCredit`, Dart de service,
+   vérifié), exposé en version ciblée famille `imputerCreditDeFamille(familleId)` — la
+   séquence `seq_fifo` est par versement (vérifié), aucune globalité à casser.
+4. **E4 — dates à l'écran.** Formulaire famille et feuille « Inscrire à la session » :
+   champ **date d'entrée** (défaut aujourd'hui), borné : antérieure au début de la session
+   ⇒ refus **au service, chemin partagé** par les deux voies d'inscription (la feuille
+   n'était gardée nulle part — correction builder-check), message nommant la borne ;
+   postérieure à `dateFin` d'une session **active** : accepté (arbitrage 26/12). Ajout
+   d'un membre (fiche famille) : champ **date de rejoindre**. Sortie : date de sortie si
+   l'écran la collecte ; sinon aujourd'hui par défaut, sans écran inventé. Les dates sont
+   **verrouillées après coup** dans ce lot (redater une participation existante = geste à
+   concevoir avec le retour terrain — écart connu, dit).
+5. **E5 — aperçu honnête.** La carte d'aperçu annonce ce que la réconciliation va écrire,
+   calculée **par la même fonction en mode lecture** : « Première facture : {mois} » et,
+   si rattrapage : « Cette famille devra rattraper {n} mois ({premier}–{dernier}), total
+   {montant} Ar — le crédit existant s'imputera automatiquement. » Montant **brut**
+   (arbitrage « a »), lignes à effet nul exclues du compte. Le test rejoue le total
+   annoncé contre la somme relue en base après écriture.
+6. **E6 — écrans qui mentent → écrans qui parlent.**
+   - S06 : valider sans membre choisi **dit pourquoi** (erreur inline sous le champ
+     membres) ; premier test de la tâche : nom + 0 membre ⇒ message ; nom + membre ⇒
+     création (close le doute du rapport émulateur, bug n° 1).
+   - S02 sans session : page vivante — familles **hors session** rendues (compteur,
+     recherche), bannière « Aucune session » avec actions « Créer une session » et créer
+     une famille ; plus de centrage muet. Chips retard/crédit disparaissent avec la
      session.
-   - L'annulation du sélecteur système (export S26) ne déclenche plus le verrouillage
-     immédiat : au retour au premier plan, la décision se prend sur le **délai écoulé**,
-     jamais sur l'événement de cycle de vie (choix contrôleur — pas de porte ouverte).
-7. **E6 — dates en français.** `flutter_localizations` + `intl`, `MaterialApp` en locale
-   `fr` : sélecteurs de date en français, format `jj/MM/aaaa` **indiqué** (hint
-   « Ex : 01/07/2025 »), la saisie manuelle **remplace** le contenu au lieu de
-   l'additionner, bouton désactivé avec la **cause affichée** si date invalide,
-   `firstEntryDate` reculées (≈ 5 ans). Vérifié : zéro `intl` dans `lib/`, formats
-   manuels en dur → la locale ne peut pas altérer `AppFormats`/journal ; à re-pinner
-   quand même (test de format d'un mois). **La traduction malgache reste hors lot**
-   (refonte i18n complète — écart connu documenté).
-8. **E7 — robustesse de saisie.**
-   - Le formulaire en cours de saisie **survit** au verrouillage : cause établie par le
-     builder-check (`GardeGlobal` remplace tout le sous-arbre routeur par la page de
-     verrou → State détruit). Correctif retenu (choix contrôleur) : monter le verrou
-     **par-dessus** l'arbre vivant (`Offstage`/`IgnorePointer` + absorbeur, ou couche
-     au-dessus du router) — l'arbre sous-jacent reste monté mais **totalement
-     inatteignable** : le test pinnent les deux (valeurs présentes après déverrouillage
-     ET aucun champ joignable porte fermée). Le PIN n'est jamais contourné.
+   - Annulation du sélecteur système (export S26) : plus de verrouillage immédiat — la
+     décision se prend sur le **délai écoulé** au retour au premier plan, jamais sur
+     l'événement de cycle de vie (choix contrôleur : pas de porte ouverte).
+7. **E7 — dates en français.** `flutter_localizations` + `intl`, `MaterialApp` locale
+   `fr` : sélecteurs de date en français, format `jj/MM/aaaa` indiqué (hint
+   « Ex : 01/07/2025 »), saisie manuelle **remplaçant** le contenu, cause affichée si
+   date invalide, `firstEntryDate` reculées (≈ 5 ans). Vérifié : formats actuels manuels
+   (mois français en dur) → la locale ne les altère pas ; un test de format de mois le
+   re-pinne. **Traduction malgache : hors lot** (refonte i18n à part, écart documenté).
+8. **E8 — robustesse de saisie.**
+   - Le formulaire en cours **survit** au verrouillage : cause établie (`GardeGlobal`
+     remplace le sous-arbre routeur → State détruit). Correctif : verrou en **couche au
+    -dessus** de l'arbre vivant (`Stack`/`IgnorePointer` — `GardeGlobal` est déjà au
+     `builder` de `MaterialApp.router`, emplacement unique). Tests croisés exigés :
+     valeurs présentes après déverrouillage **ET** arbre inatteignable porte fermée
+     (aucun focus, aucune écriture possible). PIN jamais contourné.
    - Focus : taper dans un champ lui donne le focus (confirmation PIN S27,
-     recherche-membre S06) — `FocusNode` explicites ; test widget tap → `isFocused`.
+     recherche-membre S06) ; test tap ⇒ `isFocused`.
    - « Continuer la reconduction » reprend à l'étape atteinte si restaurable sans
      nouveau contrat ; sinon écart documenté.
-9. **E8 — cohérences.** Libellé unique « Annuaire des personnes » (menu + écran) ;
-   l'écran « Changer le PIN » est titré sur son objet ; ⚙ S20 a un tooltip ; montants
-   d'audit formatés « 10 000 Ar » ; chips de motif (S17) seulement sur le segment
-   concerné ; Entrées/Sorties caisse avec signe (§1.2) ; l'étape ② de la reconduction
-   sans famille propose « Créer une famille » (§1.8).
+9. **E9 — cohérences.** Libellé unique « Annuaire des personnes » ; écran « Changer le
+   PIN » titré sur son objet ; ⚙ S20 outillé (tooltip) ; montants d'audit formatés
+   « 10 000 Ar » ; chips de motif (S17) seulement sur le segment concerné ;
+   Entrées/Sorties caisse avec signe (§1.2) ; reconduction ② sans famille propose
+   « Créer une famille » (§1.8).
 
 ## 3. Non-buts
 
-- **Reçus / SMS / relance / poste de caisse / rapports** : hors produit (arbitrage 26/12).
-- **Traduction malgache** : projet i18n à part (seule la locale `fr` est posée ici).
-- **Redater une adhésion ou un rattachement existant** : non (voir E3).
-- **Suppression de famille** : non demandée, non faite.
-- **Horodatage fin du journal** (l'audit stocke des dates, pas des heures) : autre lot.
-- Pas de migration de schéma attendue (v5 couvre : dates et statuts existent) ; si la
-  réconciliation révèle un besoin de colonne, la tâche qui le découvre s'arrête et le
-  remonte au contrôleur au lieu d'ajouter une migration en douce.
+- Reçus / SMS / relance / poste de caisse / rapports (arbitrage 26/12, inchangé).
+- Traduction malgache (projet i18n à part).
+- Redater une adhésion ou un rattachement existant (voir E4).
+- Suppression de famille ; horodatage fin du journal (l'audit stocke des dates — autre
+  lot).
+- Dette par personne à l'écran : les lignes sont des coulisses ; l'affichage et le
+  recouvrement restent familiaux (règle 9 sur le fond).
 
 ## 4. Contraintes
 
-- Suite verte à chaque tâche, compteur **monotone** (base 641) ; assertions héritées
-  adaptées **une par une justifiées** (tout test qui pinnait « mois suivant » pour une
-  inscription de famille ou un ajout de membre porte la règle remplacée E0 — ils
-  concernent `famille_service_test`, `polissage_64`, `inscription_effet_66`, les tests
-  membres S08-S10, et seront listés dans le rapport de tâche).
-- Règle 31 : écritures tracées dans la transaction de leur effet (la réconciliation et
-  son audit résument en **une ligne** : « Réconciliation {famille} : {n} échéances créées,
-  {m} re-tarifées ({premier}–{dernier}) », auteur opérateur).
-- Aucun versement/imputation jamais modifié ni supprimé ; statut des obligations
-  recalculé depuis dû/payé. Les obligations `annulee` restent telles quelles et ne sont
-  jamais re-créées par une réconciliation (clé applicative **(famille, mois)** :
-  l'index unique existant est par adhésion, il ne protège pas la paire — le garde
-  applicatif est obligatoire, avec test famille **résiliée puis réinscrite** dans la
-  même session : pas de doublon sur les mois déjà portés par l'ancienne adhésion).
+- **Migration v6 = la tâche la plus dangereuse du projet** : elle tourne sur les données
+  réelles de l'opérateur. Exigences : tests rejouant les configurations réelles (facture
+  soldée, partielle, annulée, ajustée, mois sans têtes) ; invariant Σ dû / Σ payé avant =
+  après par famille, au centime ; l'app refuse de démarrer sur une migration échouée
+  (comportement drift existant) ; la doc d'installation rappelle l'export de sauvegarde
+  avant installation.
+- Suite verte à chaque tâche, compteur **monotone** (base 641). Tests hérités adaptés
+  **un par un justifiés** : ils portent les règles abrogées (mois suivant, borne
+  exclusive de sortie, règle 9 entrée+sortie même mois, transfert à borne partagée) et
+  vivent dans `famille_service_test`, `periode_effet_test`, `membership_service_test`,
+  `membres_s08_s10_test`, `polissage_64_test`, `famille_form_apercu_66_test`,
+  `inscription_effet_66_test`, `famille_service_fakes` (liste à compléter en tâche — le
+  builder-check a prouvé qu'elle n'est jamais exhaustive d'avance).
+- Règle 31 : toute écriture tracée dans la transaction de son effet ; réconciliation
+  résumée en **une ligne d'audit** (« Réconciliation {famille} : {n} lignes créées,
+  {m} annulées ({premier}–{dernier}) », auteur opérateur).
+- Aucun versement ni imputation jamais modifié ni supprimé ; aucun montant de facture ou
+  de ligne jamais modifié (triggers intacts) ; statut seul peut bouger (déjà le cas en
+  production).
+- Doublons impossibles : une seule ligne active par (famille, mois, personne) — garde
+  applicatif **plus** index, test famille résiliée puis réinscrite dans la même session.
+- La **transaction est une** : erreur injectée dans la réconciliation ⇒ l'écriture qui la
+  déclenche est annulée, zéro ligne orpheline (test d'injection).
 - Chiffres affichés = lectures SQL ; loading → `SizedBox.shrink` dans les widgets testés.
-- UI 100 % française, libellés dans `AppTexts` ; pièges fake-async (semis dans le corps
-  du test, coque déverrouillée, `runAsync` pour relectures, registrants hors commits) ;
-  aucun artefact `pub get` / `generated_plugin_registrant.*` / `pubspec.lock` commité.
-- La **transaction est une** : preuve par test d'injection d'erreur — si la
-  réconciliation échoue (erreur forcée en test), l'inscription de famille est annulée
-  aussi, aucune échéance orpheline en base.
+- UI 100 % française via `AppTexts` ; pièges fake-async connus ; aucun artefact
+  `pub get` / `generated_plugin_registrant.*` / `pubspec.lock` commité.
+- `README.md` (source du métier) réécrit sur les règles 5/6/7/8/9 dans le commit final de
+  docs, au texte des arbitrages §1 — c'est le commanditaire qui modifie le README, pas le
+  code.
 - APK fin de lot : `1.6.0+7`, arm64, `app-release-1.6.0.apk`.
 
 ## 5. Le comment, par décision
 
-- **E0 — formule.** `FamilleService._inscrire` : `debutEffet = premierDuMois(dateDebut)`
-  (remplace `moisSuivant` de T3/6.6 — D1quater est **abrogée**). `AdhesionFamille.entree`
-  et l'ajout de membre à la création : effet = date de la participation (le membre de
-  création porte la date d'entrée de la famille). L'ajout ultérieur passe par
-  `membership_service` : la date de rejoindre saisie devient `debutEffet` (la formule
-  `max(1ᵉʳ du mois suivant, premier non ouvert)` de `_moisEffet` est supprimée pour ce
-  chemin). Les sorties : `finEffet` au 1ᵉʳ du mois de sortie **et** l'effectif du mois de
-  sortie compte (la borne est inclusive — attention aux comparaisons strictes dans
-  `effectifAu`, à vérifier et pinner). Les chemins non concernés et vérifiés indépendants
-  par le builder-check : reconduction (`AdhesionCotisation.inscrire` direct), clôture de
-  sortie (`_clorePourSortie`).
-- **E1 — où vit la réconciliation.** `facturation_famille_service.dart` (nouveau service
-  de domaine) avec mode sec (`apercu`) et mode écriture (`appliquer`) partageant le même
-  calcul par mois ; appelé par `creerFamille` (avec inscription),
-  `inscrireFamilleDansSession`, ajout/sortie de membre datés, dans la transaction de
-  l'appelant. L'ouverture de mois (`ouverture_mois_service`) reste ce qu'elle est (crée
-  les obligations à l'ouverture) — la réconciliation n'ouvre jamais un mois.
-- **E1 — re-tarifage.** Seuls `effectif` et `montantDuNet` bougent, au tarif couvrant le
-  mois ; l'audit résume ; `statut` recalculé (dû vs payé). Reprise du crédit : le
-  re-tarifage vers le haut rend une partie → `E2` impute ; vers le bas, un trop-imputé
-  ne se « désimpute » pas (le FIFO est historique) — le solde de crédit/redû se corrige
-  par les écritures d'ajustement existantes de la caisse, hors mécanisme automatique.
-  Cas rare, documenté, un test d'illustration suffit.
-- **E3 — garde partagé.** Le refus « entrée antérieure au début de la session » vit dans
-  une fonction de garde appelée par **les deux** chemins d'inscription (`creerFamille`,
-  `inscrireFamilleDansSession`), erreur typée, message nommant la borne.
-- **E4 — provider.** `apercuRattrapageProvider = FutureProvider.family` sur
-  `(sessionId, familleId?, effet)` → rendu du mode sec. Une requête tarif par mois
-  (≤ 12 mois), pas de N+1 côté UI.
-- **E7 — verrou.** Le sous-arbre applicatif sous le verrou reste monté mais hors
-  interaction ; `GardeGlobal` affiche la page de verrou en couche supérieure. Test
-  croisé exigé : porte fermée = tap sur les champs préservés sans aucun effet (pas de
-  focus clavier, pas d'écriture possible).
-- **README.md** : règles 5/6/7 réécrites au texte du §1 (dates explicites, mois de
-  l'événement compté, réconciliation autorisée sur mois ouverts **sur demande explicite
-  datée**, jamais de modification silencieuse) dans le commit final de docs — le README
-  reste la source du métier, c'est l'arbitrage utilisateur du 27/12 qui le modifie, pas
-  le code.
+- **Lecture des montants.** `watchObligationsDuMois`, dettes, retards, compteurs : la
+  source du **dû** devient la somme des lignes actives ; la facture apporte ancrage,
+  statut calculé et dates. Les écrans existants gardent leurs chiffres (la somme des
+  lignes = l'ancien montant hors rattrapage — garanti par la migration), aucune réécriture
+  d'écran au-delà de l'appel de lecture.
+- **Périodes et comparaisons (choix contrôleur, validé par le modèle §1.2).**
+  `debutEffet = premierDuMois(date)` partout (famille comme membre) ; `finEffet =
+  premierDuMois(date de sortie)` avec comparaison d'effectif **inclusive**
+  (`premier ≤ finEffet` : le mois de sortie compte) — usines de clôture (`_clorePourSorte`,
+  `AdhesionFamille.cloturer`, SQL `adhesionsCouvrantMois`) alignées sur cette convention,
+  stricticités corrigées. Transfert : `finEffet` F au 1ᵉʳ du mois du transfert **exclu du
+  décompte F** (la ligne du mois va chez G) — mécanique exacte à la tâche, pin : le mois
+  du transfert n'a de lignes que chez G.
+- **Garde réentrée (choix contrôleur, builder-check G) :** refuser une date de rejoindre
+  dont le mois chevauche une période déjà portée par la **même personne dans la même
+  famille** (message nommant le mois en conflit) — sinon double ligne active violant le
+  §4, et entrée+sortie+réentrée le même mois doit rester impossible sans erreur opaque.
+- **E5 provider :** `apercuRattrapageProvider = FutureProvider.family` sur le mode lecture
+  de la réconciliation ; une requête tarif par mois (≤ 12), pas de N+1 UI.
+- **E8 verrou :** le mécanisme exact (Overlay vs Stack) est laissé au constructeur ; les
+  deux tests (survie + inatteignabilité) décident. Écritures « en vol » au verrouillage :
+  hors sol (transactions Drift courtes commitées avant tout événement de cycle de vie).
+- **Ce qui reste au constructeur :** découpage des tâches et commits, noms de tests
+  (préfixe `67`), mécanique du remplacement de saisie du date-picker, lieu exact du champ
+  date dans la feuille d'ajout de membre, stratégie de répartition des factures ajustées
+  en migration (toutes contraintes par l'invariant centime).
 
-## 6. Ce qui reste au constructeur
+## 6. Focus de revue (preuves exigées)
 
-- Découpage des tâches et de leurs commits, noms des fichiers de test (préfixe `67`).
-- Mécanique exacte de la couche de verrouillage (Overlay vs Offstage) — les deux tests
-  (survie + inatteignabilité) décident.
-- Comment obtenir le remplacement (et non l'append) de la saisie manuelle du date-picker
-  (controller + parse, ou mode saisie alternative).
-- Le lieu exact du champ date de rejoindre dans la fiche famille (feuille d'ajout de
-  membre existante) — l'aperçu et la réconciliation s'en moquent.
-
-## 7. Focus de revue (ce qui prouvera que le lot tient)
-
-1. **Idempotence triple** : réconciliation rejouée + passe d'automate + redémarrage ne
-   créent ni ne modifient plus rien (et le crédit n'est pas consommé deux fois — solde
-   relu après relance).
-2. **Crédit** : famille crédit 8 000 Ar, rattrapage 3 × 5 000 ⇒ imputation chronologique
-   FIFO, résiduel dû exact, trace d'imputation unique.
-3. **E0 ne casse rien d'autre** : les tests reconduction, transfert F→G, règle 12
-   (solidarité) restent verts tels quels ; seuls les tests nommés en §4 sont adaptés,
-   justifiés un par un.
-4. **Transaction une** : erreur injectée dans la réconciliation ⇒ inscription annulée,
-   zéro obligation orpheline.
-5. **Aperçu = vérité** : total annoncé (avec effectifs) = somme relue en base après
-   écriture, dans le même test.
-6. **Sécurité** : PIN jamais contourné ; arbre préservé mais inatteignable porte fermée ;
+1. **Migration** : invariant centime par famille sur chaque configuration réelle ;
+   factures anonymement recomposées journalisées ; ré-exécution idempotente (v6 déjà
+   appliquée ⇒ plus rien ne bouge).
+2. **Idempotence triple** : réconciliation rejouée + passe d'automate + redémarrage ⇒
+   rien de plus écrit, crédit consommé une fois (solde relu).
+3. **Crédit** : famille crédit 8 000 Ar, rattrapage 3 × 5 000 ⇒ FIFO chronologique,
+   résiduel exact, trace unique.
+4. **Doublons** : (famille, mois, personne) actif unique malgré résiliation→réinscription
+   et annulation→recréation (le §1 permet la recréation après annulation : ping-pong
+   impossible, l'automate ne regarde jamais un mois ouvert, vérifié).
+5. **Transaction une** : erreur injectée ⇒ rien écrit (ni participation, ni ligne).
+6. **Aperçu = vérité** : total annoncé (avec effectifs, hors lignes nulles) = somme relue
+   en base, même test.
+7. **Sécurité** : PIN jamais contourné ; arbre préservé inatteignable porte fermée ;
    retour d'export jugé sur délai écoulé.
-7. **Doublons** : famille résiliée puis réinscrite dans la même session ⇒ aucun mois
-   porteur de deux obligations actives (garde applicatif famille-mois).
+8. **Non-régressions métier** : transfert (à la nouvelle borne), solidarité, caisse,
+   reçus de prêt, reconduction, audit — tout le reste de la suite passe sans adaptation
+   hors liste §4.
