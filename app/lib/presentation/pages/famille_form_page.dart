@@ -38,6 +38,11 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
   /// session active n'existe.
   bool _inscrire = true;
 
+  /// 6.7 T5 (#2) : la sauvegarde sans membre ne doit plus revenir en silence.
+  /// Posée par _enregistrer, rendue sous le champ membres, effacée dès qu'un
+  /// membre est choisi (le champ n'est plus fautif).
+  bool _sansMembre = false;
+
   /// 6.7 T4 : date d'entrée saisie (défaut aujourd'hui — le moteur tranche).
   /// Initialisée au build : l'horloge est injectée, pas DateTime.now().
   DateTime? _entree;
@@ -188,6 +193,15 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
                 label: Text(p.nomComplet),
                 onDeleted: () => setState(() => _choisis.remove(p)),
               ),
+            if (_choisis.isEmpty && _sansMembre)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  AppTexts.auMoinUnMembre,
+                  key: const Key('erreur-membres-requis'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
             if (_choisis.isNotEmpty && tarif != null && inscrire)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.m),
@@ -251,6 +265,7 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
               title: Text(p.nomComplet),
               onTap: () => setState(() {
                 _choisis.add(p);
+                _sansMembre = false;
                 _recherche.clear();
               }),
             ),
@@ -265,6 +280,7 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
               title: Text(AppTexts.creerPersonnePour(terme)),
               onTap: () => setState(() {
                 _choisis.add(Personne.creer(nom: terme));
+                _sansMembre = false;
                 _recherche.clear();
               }),
             ),
@@ -274,7 +290,12 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
   }
 
   Future<void> _enregistrer() async {
-    if (!_formKey.currentState!.validate() || _choisis.isEmpty) return;
+    if (!_formKey.currentState!.validate()) return;
+    if (_choisis.isEmpty) {
+      // 6.7 T5 (#2) : plus de retour muet — la raison se lit sous le champ.
+      setState(() => _sansMembre = true);
+      return;
+    }
     setState(() => _enCours = true);
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);

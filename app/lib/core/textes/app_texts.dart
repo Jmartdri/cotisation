@@ -229,6 +229,7 @@ abstract final class AppTexts {
   static const String personneIntrouvable = 'Personne introuvable.';
   static const String duesDeLaFamille = 'Dues de la famille';
   static const String choisirPersonne = 'Choisir une personne…';
+  static const String auMoinUnMembre = 'Choisissez au moins un membre.';
   static String creerPersonnePour(String terme) =>
       'Créer la personne « $terme »';
   static const String credit = 'Crédit';
