@@ -101,6 +101,74 @@ inscrire → versement daté janvier 2025 → caisse → audit.
 
 Les rouges du matin : artefact de snapshot parallèle, pas une dégradation du produit.
 
+## 5. Re-test sur 1.5.0+6 (même journée, second émulateur)
+
+L'APK **1.5.0+6** (HEAD `067852b`, build local JDK 17) a été ré-installé sur un émulateur
+neuf et **les seuls points ❌/⚠️ de l'Annexe A ont été re-jugés**, plus quatre scénarios
+demandés : inscription d'une famille, membres, crédit, sortie de session.
+Captures : `docs/screens/v2-*.png`.
+
+### 5.1 Verdicts sur les points précédents
+
+| Point 1.4.0+5 | Verdict 1.5.0+6 |
+| --- | --- |
+| S27 focus PIN (confirmation dans le 1ᵉʳ champ) | **Corrigé** ✔ — PIN créé du premier coup, clavier ouvert |
+| S06 création famille hors session silencieuse | **Corrigé** ✔ — puce « Hors session (1) », carte visible, membre rattaché |
+| S06 sélecteur de personne (focus + liste vide) | **Corrigé** ✔ — recherche inline, tap = ajoute |
+| S05 section « Hors session (n) » (R2/R6) | **Corrigé** ✔ — visible, dépliable, avec explication reconduction |
+| S06 impossibilité d'inscrire à une session | **Partiel** ⚠️ — feuille « Inscrire à la session » (menu ⋯) fonctionne : la famille entre dans la session ; mais date d'entrée = aujourd'hui forcé (pas de champ), première facture hors session (§5.2) |
+| Formulaire vidé au verrouillage | **Non corrigé** ❌ — Nouvelle session : date et tarif perdus après déverrouillage |
+| Dates non localisées | **Non corrigé** ❌ — « Select date / Switch to input » sur session, versement, décaissement |
+| Audit montants bruts / horodatage / filtres | **Partiel** ⚠️ — tout est tracé et daté du jour réel, mais : montants bruts (« 100000 Ar »), heures à 00:00, **période « Session » = vide** après rattrapage, ligne « Tarif initial » invisible du chip « Barème » (visible du chip « Autre ») |
+
+### 5.2 Les quatre scénarios demandés
+
+**① Inscription d'une famille à la session — ✔ avec réserve.** Feuille du menu ⋯ :
+session visée + dates + « Première facture : janvier 2027 » annoncés avant écriture ;
+après confirmation la famille quitte « Hors session » et le compteur passe à « 1 familles ».
+Réserve : pour une session **entièrement passée**, la règle 7
+(max(1ᵉʳ du mois suivant, 1ᵉʳ mois non ouvert), tous les mois étant ouverts) donne une
+première facture **hors session** — la famille ne paiera jamais rien pour 2025. À trancher.
+
+**② Membres d'une famille — ❌ bloque à l'écran.** « + Membre » ouvre « Ajouter un membre »
+mais la feuille **ne se soulève pas quand le clavier s'ouvre** (`showModalBottomSheet` sans
+`isScrollControlled`, contrairement au formulaire famille) : résultats de recherche et bouton
+d'ajout restent sous le clavier, bouton jamais activable → **ajout de membre impossible** en
+720×1616. Retrait de membre : non observable sans ajout préalable.
+
+**③ Crédit — ✔ moteur, ⚠️ règle bloquante.** Versement 100 000 Ar à dû 0 : aperçu
+« Aucun mois à payer : tout part en crédit », reçu n° 1, en-tête « Crédit 100 000 Ar ».
+⋯ → « Rembourser le crédit » (masqué à crédit = 0 ✔), chip « Tout », aperçu « Crédit
+100 000 Ar → 0 Ar ». Mais à la date du jour : « Aucune session ne couvre le 27/12/2026 :
+le décaissement doit être rattaché à une session » — remboursement **impossible** tant que
+la session est entièrement passée ; daté du 01/01/2025 il passe (tracé dans l'audit et la
+caisse). Message honnête, mais l'opérateur est bloqué sans le prévoir.
+
+**④ Retrait d'une famille de la session — ✔ flux, ❌ liste.** Feuille Résiliation soignée
+(motif, « prend effet dès aujourd'hui », aperçu dernier mois dû / arriérés / crédit),
+audit « statut : active → sortie » tracé. Mais après : la fiche affiche « Sortie » avec le
+bandeau « Famille sortie le **01/01/2027** » (cliquée le 27/12/2026), pendant que S05 garde
+la famille dans « Toutes » à « **à jour** » et que le chip « Sorties » affiche « Aucune
+famille ne correspond » — **liste et fiche en désaccord** (R6 non satisfait en liste).
+
+### 5.3 Caisse après mouvements — ✔
+
+Solde 0 Ar depuis l'origine ; entrées 100 000 Ar (versement du jour) ; sorties de la
+période 0 Ar (le décaissement daté 01/01/2025 est hors période — cohérent). Motifs encore
+affichés segmenté sur « Tout » (⚠️ inchangé).
+
+### 5.4 Priorités mises à jour (1.5.0+6)
+
+1. ❌ Feuille « Ajouter un membre » sous le clavier → gestion des membres impossible.
+2. ❌ S05 après « Marquer sortie » : toujours « à jour » dans Toutes, chip Sorties vide,
+   bandeau daté 01/01/2027.
+3. ❌ Inscription/reprise de famille sur session entièrement passée : facture jamais due,
+   hors session — arbitrage à écrire avec la règle 7.
+4. ❌ Formulaires perdus au verrouillage ; dates en anglais (inchangés depuis 1.4).
+5. ⚠️ Audit : création de famille et inscription sans ligne (D36 incomplet) ; montants
+   non formatés ; chip « Barème » ≠ ligne « Tarif initial ».
+6. ⚠️ Remboursement de crédit : proposer d'office une date dans la session de l'adhésion.
+
 ---
 
 ## Annexe A — Revue écran par écran

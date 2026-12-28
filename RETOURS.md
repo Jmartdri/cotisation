@@ -173,6 +173,32 @@ Aucune correction en base nécessaire — mais on peut vérifier le crédit actu
 
 ---
 
+## R10 — Re-test émulateur sur 1.5.0+6 (27/12) — consolidé pour le lot 6.7
+
+**Retour** : second émulateur, APK 1.5.0+6 (`067852b`), quatre scénarios demandés
+(inscription, membres, crédit, sortie). Rapport complet + captures :
+`docs/TEST-EMULATEUR-2026-12-27.md` §5, `docs/screens/v2-*.png`.
+
+**Confirmations** (le 6.6 tient) : PIN S27 créé du premier coup, création hors session
+visible (« Hors session (1) »), sélecteur de personne fonctionnel, feuille « Inscrire à
+la session » opérationnelle, crédit et reçu n° 1 conformes, caisse juste.
+
+**Ouvert, consolidé dans le lot 6.7** (spec `docs/superpowers/specs/2026-12-27-rattrapage-et-reprise-saisie-6-7-design.md`) :
+1. ❌ Feuille « Ajouter un membre » sous le clavier → gestion des membres impossible → **E8**.
+2. ❌ « Marquer sortie » : fiche « Sortie » mais reste « à jour » dans Toutes, chip
+   Sorties vide, bandeau daté 01/01/2027 (artefact `fin_effet = mois suivant`) → **E6**.
+3. ⚠️ Famille inscrite sur session entièrement passée : première facture jamais due
+   (hors session) → **résolu par E2+E4** (date d'entrée + réconciliation).
+4. ❌ Formulaires perdus au verrouillage ; dates en anglais → **E8 / E7** (déjà au plan).
+5. ⚠️ Audit : pas de ligne création/inscription de famille ; montants bruts ; filtre
+   « Session » vide ; chip « Barème » ≠ « Tarif initial » → **E9**.
+6. ⚠️ Remboursement de crédit refusé hors session couvrant la date → date proposée
+   d'office dans la session → **E6**.
+
+**État 6.7** : **pris en charge** — spécifié, en attente d'exécution.
+
+---
+
 ## Synthèse — décisions en attente
 
 | # | Sujet | Arbitrage | Proposition |

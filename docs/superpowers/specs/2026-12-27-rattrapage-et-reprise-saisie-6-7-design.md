@@ -1,9 +1,13 @@
 # Lot 6.7 — Vérité des dates, factures par personne, rattrapage, reprise de la saisie
 
 **Date :** 27-28/12/2026 · **Prédécesseur :** lot 6.6 (`067852b`, 1.5.0+6) clos.
-**Sources :** `docs/TEST-EMULATEUR-2026-12-27.md`, arbitrages utilisateur 27-28/12
-(ce document, seul le commanditaire tranche l'argent — tout §marqué « arbitrage » vient
-de lui), builder-check ×2 (points techniques intégrés, marqués « choix contrôleur »).
+**Sources :** `docs/TEST-EMULATEUR-2026-12-27.md` (deux passes : 1.4.0+5 puis re-test
+1.5.0+6 §5, captures `docs/screens/v2-*.png`), `RETOURS.md`, arbitrages utilisateur
+27-28/12 (ce document, seul le commanditaire tranche l'argent — tout §marqué
+« arbitrage » vient de lui), builder-check ×2 (points techniques intégrés, marqués
+« choix contrôleur »). Le réserve du re-test v2 ① (première facture hors session sur
+session entièrement passée) est **résolue par E2+E4** : date d'entrée saisie +
+réconciliation facturent les mois ouverts de la session passée.
 
 ## 1. Le modèle, décidé par le commanditaire (28/12)
 
@@ -30,8 +34,12 @@ Conséquences fondatrices :
    par ce principe ; README mis à jour, §5 E8).
 3. **Transfert F → G (arbitrage 28/12) :** le mois du transfert est payé par la
    **nouvelle famille** (l'ancienne ne compte plus la personne ce mois-là). Règle 8 du
-   README ajustée en ce sens : `fin_effet` chez F au dernier jour du mois précédent
-   `debut_effet` chez G.
+   README ajustée en ce sens. **Le transfert se saisit au présent ou pour l'avenir :
+   sa date ne peut pas être antérieure au mois courant** (« on interdit d'aller au mois
+   passé » — le rattrapage ne s'applique pas aux transferts). **L'histoire est figée :**
+   les transferts déjà facturés avant la mise à jour ne sont pas re-attribués — la
+   conversion en lignes reconstitue chaque facture passée **telle qu'elle a été facturée**
+   (choix A du 28/12, exemple Fanja validé).
 4. **Mois vide déjà payé en partie (arbitrage 28/12) :** le dû est **réduit à ce qui a
    été payé** (ajustement à la baisse existant, tracé) ; si le payé dépasse le nouveau dû,
    l'excédent **redevient du crédit**. Rien n'est effacé, tout est tracé.
@@ -43,8 +51,13 @@ Conséquences fondatrices :
 
 1. **E1 — factures et lignes (schéma v6).** Nouvelle table `obligation_lignes` :
    `(facture_id, membre_id, montant, statut)` — une ligne active par (famille, mois,
-   personne) (garde applicatif + index unique ; l'index existant par adhésion ne suffit
-   pas, vérifié). La facture (`obligation_mensuelles`) reste l'**ancrage du paiement** :
+   personne). **L'index unique exprime le maximum SQL** : partiel
+   `(facture_id, membre_id) WHERE statut = 'active'` (les lignes anonymes `membre_id
+   NULL` y sont multiples — NULL distincts, voulu) ; **la garde applicative est
+   l'autorité** pour la paire famille-mois (SQLite ne jointe pas ; et l'index existant
+   par adhésion laisse passer deux factures non annulées du même mois après
+   résiliation→réinscription — E2 résout d'abord la facture du mois, réactive plutôt
+   que crée). La facture (`obligation_mensuelles`) reste l'**ancrage du paiement** :
    les imputations FIFO continuent de la référencer, intouchées. **Dû** d'une famille =
    somme des lignes actives ; **payé** = imputations ; statut de facture = calculé.
    À l'ouverture d'un mois, l'automate crée la facture **et** une ligne par membre.
@@ -79,9 +92,10 @@ Conséquences fondatrices :
    n'était gardée nulle part — correction builder-check), message nommant la borne ;
    postérieure à `dateFin` d'une session **active** : accepté (arbitrage 26/12). Ajout
    d'un membre (fiche famille) : champ **date de rejoindre**. Sortie : date de sortie si
-   l'écran la collecte ; sinon aujourd'hui par défaut, sans écran inventé. Les dates sont
-   **verrouillées après coup** dans ce lot (redater une participation existante = geste à
-   concevoir avec le retour terrain — écart connu, dit).
+   l'écran la collecte ; sinon aujourd'hui par défaut, sans écran inventé. **Transfert :**
+   date bornée au mois courant ou après (E0 §1.3 — pas de transfert rétroactif). Les
+   dates sont **verrouillées après coup** dans ce lot (redater une participation existante
+   = geste à concevoir avec le retour terrain — écart connu, dit).
 5. **E5 — aperçu honnête.** La carte d'aperçu annonce ce que la réconciliation va écrire,
    calculée **par la même fonction en mode lecture** : « Première facture : {mois} » et,
    si rattrapage : « Cette famille devra rattraper {n} mois ({premier}–{dernier}), total
@@ -99,6 +113,17 @@ Conséquences fondatrices :
    - Annulation du sélecteur système (export S26) : plus de verrouillage immédiat — la
      décision se prend sur le **délai écoulé** au retour au premier plan, jamais sur
      l'événement de cycle de vie (choix contrôleur : pas de porte ouverte).
+   - **Après « Marquer sortie » (re-test v2 ④) : liste et fiche en désaccord** — la fiche
+     dit « Sortie », mais S05 garde la famille dans « Toutes » à « à jour » et le chip
+     « Sorties » reste vide. La sortie doit rendre la famille dans le chip « Sorties »
+     et lui retirer les chips retard/crédit de « Toutes » ; le bandeau de sortie affiche
+     **la date réelle de la sortie**, pas un 1ᵉʳ de mois décalé (artefact de l'ancienne
+     convention `fin_effet = mois suivant`, tué par E0 §1.2).
+   - **Remboursement de crédit sur session entièrement passée (re-test v2 ③)** : le
+     décaissement daté d'aujourd'hui est refusé (« Aucune session ne couvre le … ») et
+     l'opérateur est bloqué. La feuille de remboursement **propose d'office une date
+     dans la session de l'adhésion** (dernier jour couvert) ; le refus garde son message
+     honnête mais nomme la borne utilisable.
 7. **E7 — dates en français.** `flutter_localizations` + `intl`, `MaterialApp` locale
    `fr` : sélecteurs de date en français, format `jj/MM/aaaa` indiqué (hint
    « Ex : 01/07/2025 »), saisie manuelle **remplaçant** le contenu, cause affichée si
@@ -113,14 +138,25 @@ Conséquences fondatrices :
      valeurs présentes après déverrouillage **ET** arbre inatteignable porte fermée
      (aucun focus, aucune écriture possible). PIN jamais contourné.
    - Focus : taper dans un champ lui donne le focus (confirmation PIN S27,
-     recherche-membre S06) ; test tap ⇒ `isFocused`.
+     recherche-membre S06) ; test tap ⇒ `isFocused`. (Re-test v2 sur 1.5.0+6 : jugés OK
+     sur émulateur neuf — l'exigence reste, pinnée par test, l'émulateur initial étant
+     en cause possible.)
+   - **Feuille « Ajouter un membre » sous le clavier (re-test v2 ② — bloquant)** :
+     `showModalBottomSheet` sans `isScrollControlled` → résultats de recherche et bouton
+     d'ajout inaccessibles clavier ouvert, **gestion des membres impossible**. La feuille
+     doit s'élever avec le clavier (`isScrollControlled` + padding clavier) ; test :
+     avec inset clavier simulé, le bouton d'ajout est visible et activable.
    - « Continuer la reconduction » reprend à l'étape atteinte si restaurable sans
      nouveau contrat ; sinon écart documenté.
 9. **E9 — cohérences.** Libellé unique « Annuaire des personnes » ; écran « Changer le
    PIN » titré sur son objet ; ⚙ S20 outillé (tooltip) ; montants d'audit formatés
    « 10 000 Ar » ; chips de motif (S17) seulement sur le segment concerné ;
    Entrées/Sorties caisse avec signe (§1.2) ; reconduction ② sans famille propose
-   « Créer une famille » (§1.8).
+   « Créer une famille » (§1.8). **Audit (re-test v2 ⑤)** : création de famille et
+   inscription à une session **laissent leur ligne d'audit** (D36 incomplet aujourd'hui) ;
+   le filtre de période « Session » de l'audit rend les lignes après rattrapage (jamais
+   vide quand la session porte des écritures) ; le chip « Barème » rend la ligne
+   « Tarif initial » (aujourd'hui visible seulement du chip « Autre »).
 
 ## 3. Non-buts
 
@@ -139,7 +175,14 @@ Conséquences fondatrices :
   soldée, partielle, annulée, ajustée, mois sans têtes) ; invariant Σ dû / Σ payé avant =
   après par famille, au centime ; l'app refuse de démarrer sur une migration échouée
   (comportement drift existant) ; la doc d'installation rappelle l'export de sauvegarde
-  avant installation.
+  avant installation. **Translation historique des `fin_effet` (choix contrôleur,
+  builder-check R3)** : toute période clôturée non vide est réécrite vers la convention
+  neuve (`fin_effet = 1ᵉʳ du mois de sortie`, lecture inclusive) de manière à rendre
+  **exactement les mêmes effectifs passés** ; les périodes vides de l'ancienne règle 9
+  (« n'ont jamais compté ») reçoivent un marqueur explicite et **ne génèrent jamais de
+  ligne** — jamais d'argent rétroactif accidentel sur données anciennes. La
+  reconstitution des lignes des transferts passés suit la **convention ancienne**
+  (histoire figée, §1.3 choix A), la règle neuve ne vaut que pour l'avenir.
 - Suite verte à chaque tâche, compteur **monotone** (base 641). Tests hérités adaptés
   **un par un justifiés** : ils portent les règles abrogées (mois suivant, borne
   exclusive de sortie, règle 9 entrée+sortie même mois, transfert à borne partagée) et
@@ -167,11 +210,18 @@ Conséquences fondatrices :
 
 ## 5. Le comment, par décision
 
-- **Lecture des montants.** `watchObligationsDuMois`, dettes, retards, compteurs : la
-  source du **dû** devient la somme des lignes actives ; la facture apporte ancrage,
-  statut calculé et dates. Les écrans existants gardent leurs chiffres (la somme des
-  lignes = l'ancien montant hors rattrapage — garanti par la migration), aucune réécriture
-  d'écran au-delà de l'appel de lecture.
+- **Lecture des montants.** La source du **dû net** devient « Σ lignes actives − Σ
+  ajustements valides de la facture », posée au niveau SQL/mapper aux points de bascule
+  recensés (vue `obligation_detail`, ~10 lectures drift `database.dart`,
+  `ciblesDeFamille`, `obligationAjustable`, getters `montantDuNet`/`resteDu`) — les
+  écrans consomment ces lectures centralisées et ne bougent pas (vérifié R3 : reçu et
+  CSV n'impriment que du payé). **Chaque `customSelect` modifié doit ajouter la table
+  des lignes à son `readsFrom`**, sinon les écrans ne se rafraîchissent plus. Le
+  **statut de la facture reste stocké** et recalculé à chaque écriture de
+  ligne/lettre/ajustement (pas de rendu par vue — sinon une vingtaine de filtres
+  `statut` du FIFO et des lectures sont à retoucher). Les cartes prévisionnelles
+  S20/S01 (effectif × barème, sans lecture des factures) **divergeront volontairement**
+  sur les mois rattrapés : non-réécriture ≠ identité, écart documenté.
 - **Périodes et comparaisons (choix contrôleur, validé par le modèle §1.2).**
   `debutEffet = premierDuMois(date)` partout (famille comme membre) ; `finEffet =
   premierDuMois(date de sortie)` avec comparaison d'effectif **inclusive**
@@ -184,6 +234,19 @@ Conséquences fondatrices :
   dont le mois chevauche une période déjà portée par la **même personne dans la même
   famille** (message nommant le mois en conflit) — sinon double ligne active violant le
   §4, et entrée+sortie+réentrée le même mois doit rester impossible sans erreur opaque.
+- **Réconciliation nue (contrainte R3).** `reconcilierLignesFamille` est une fonction
+  **sans sa propre transaction**, appelée dans la transaction du déclencheur — les
+  appels en service l'exigent déjà (« pas de transactions imbriquées ») ; `effectifAu`
+  reçoit une variante rendant les `personne_id` (l'ouverture crée une ligne par tête,
+  pas un compte). L'audit d'ouverture (« n cotisations ») reste une ligne Dart comptant
+  les factures : la ligne de facture **n'émet pas d'audit propre**.
+- **Trop-payé (cas 4) = mécanismes existants.** La réconciliation termine toujours par
+  l'ajustement à la baisse résiduel (cas 4 §1) : l'invariant `montant_payé ≤ Σ lignes −
+  ajustements` est vrai **à chaque commit**, `ObligationMensuelle.avecPaiement` ne peut
+  jamais lever, et l'excédent repart en crédit par `planifierLiberation`/
+  `replayFifo` existants — aucun type de statut exotique. Les triggers protègent
+  montant/`montant_due`/`effectif`/`bareme_id`, **pas** `montant_paye` ni les statuts
+  (déjà modifiés en production).
 - **E5 provider :** `apercuRattrapageProvider = FutureProvider.family` sur le mode lecture
   de la réconciliation ; une requête tarif par mois (≤ 12), pas de N+1 UI.
 - **E8 verrou :** le mécanisme exact (Overlay vs Stack) est laissé au constructeur ; les
@@ -198,7 +261,9 @@ Conséquences fondatrices :
 
 1. **Migration** : invariant centime par famille sur chaque configuration réelle ;
    factures anonymement recomposées journalisées ; ré-exécution idempotente (v6 déjà
-   appliquée ⇒ plus rien ne bouge).
+   appliquée ⇒ plus rien ne bouge) ; **aucun effectif rétroactif** : les périodes vides
+   marqueur « jamais compté » ne génèrent aucune ligne, et les transferts passés
+   restent dans le camp où ils ont été facturés (choix A).
 2. **Idempotence triple** : réconciliation rejouée + passe d'automate + redémarrage ⇒
    rien de plus écrit, crédit consommé une fois (solde relu).
 3. **Crédit** : famille crédit 8 000 Ar, rattrapage 3 × 5 000 ⇒ FIFO chronologique,
