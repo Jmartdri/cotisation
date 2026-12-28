@@ -771,6 +771,21 @@ abstract final class AppTexts {
     String total,
   ) => '$premiereFacture · $tetes × $tarif = $total par mois';
 
+  /// 6.7 T4 (E5) : la carte rattrapage lit l'aperçu du moteur — jamais une
+  /// estimation peinte par l'écran.
+  static String rattrapageApercu(
+    int nbMois,
+    String premier,
+    String dernier,
+    String montant,
+  ) =>
+      'Cette famille devra rattraper $nbMois mois ($premier–$dernier), '
+      'total $montant — le crédit existant s\'imputera automatiquement.';
+
+  /// 6.7 T4 : hint du champ date (format jour/mois/année, jamais de date
+  /// absolue inventée).
+  static const String hintDateEntree = 'Ex : 01/07/2025';
+
   /// Aperçu S09 ajouter (README : « Effet le 1er avril. Cotisation :
   /// 30 → 40 Ar. ») — mois d'effet choisi par le moteur (règles 5 et 7).
   static String impactAjoutMembre(

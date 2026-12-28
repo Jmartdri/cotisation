@@ -94,6 +94,56 @@ class _PlanMois {
   ];
 }
 
+/// Mode lecture pour une famille **qui n'existe pas encore** (feuille de
+/// création, E5) : sans adhésion en base, [apercuReconciliation] n'aurait
+/// rien à lire. Le moteur du rattrapage est le même — chaque mois **ouvert**
+/// de la fenêtre reçoit une ligne par tête, jamais une estimation peinte.
+Future<ApercuReconciliation> apercuRattrapageNouvelleFamille(
+  AppDatabase db, {
+  required int sessionId,
+  required DateTime depuisMois,
+  required DateTime aujourdhui,
+  required int tetes,
+}) async {
+  final baremes = BaremeRepositoryImpl(db);
+  final tarifs = <DateTime, Future<Bareme?>>{};
+  var nbMois = 0, totalBrut = 0;
+  DateTime? premier, dernier;
+  final mois = await db
+      .customSelect(
+        '''SELECT debut FROM session_mois
+       WHERE session_id = ? AND statut = ? AND debut >= ? AND debut <= ?
+       ORDER BY debut''',
+        variables: [
+          DriftVariable.sqlInt(sessionId),
+          DriftVariable.sqlString(StatutSessionMois.ouvert.name),
+          DriftVariable.sqlDateTime(premierDuMois(depuisMois)),
+          DriftVariable.sqlDateTime(premierDuMois(aujourdhui)),
+        ],
+      )
+      .get();
+  for (final m in mois) {
+    final debut = m.read<DateTime>('debut');
+    final tarif = await _tarifAu(
+      tarifs,
+      baremes,
+      sessionId: sessionId,
+      premier: debut,
+    );
+    if (tarif == null) continue;
+    nbMois += 1;
+    totalBrut += tarif.montant.value * tetes;
+    premier ??= debut;
+    dernier = debut;
+  }
+  return ApercuReconciliation(
+    nbMois: nbMois,
+    premier: premier ?? premierDuMois(aujourdhui),
+    dernier: dernier ?? premierDuMois(aujourdhui),
+    totalBrut: totalBrut,
+  );
+}
+
 /// Mode lecture : calcule exactement ce que [reconcilierLignesFamille]
 /// écrirait, sans écrire. [familleId] `null` = toutes les familles actives
 /// de la session (aperçu global).

@@ -89,6 +89,11 @@ void main() {
       await tester.tap(find.byKey(const Key('creer-personne-a-la-volee')));
       await tester.pumpAndSettle();
     }
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('bouton-enregistrer-famille')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.byKey(const Key('bouton-enregistrer-famille')));
     await tester.pumpAndSettle();
 

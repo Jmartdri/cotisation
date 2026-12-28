@@ -38,6 +38,24 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
   /// session active n'existe.
   bool _inscrire = true;
 
+  /// 6.7 T4 : date d'entrée saisie (défaut aujourd'hui — le moteur tranche).
+  /// Initialisée au build : l'horloge est injectée, pas DateTime.now().
+  DateTime? _entree;
+  DateTime get _entreeCourante =>
+      _entree ?? premierDuMois(ref.read(horlogeProvider)());
+
+  Future<void> _choisirEntree() async {
+    final maintenant = ref.read(horlogeProvider)();
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _entreeCourante,
+      firstDate: DateTime(2020),
+      lastDate: maintenant,
+      helpText: AppTexts.dateEntree,
+    );
+    if (choisie != null) setState(() => _entree = choisie);
+  }
+
   @override
   void dispose() {
     _nom.dispose();
@@ -64,13 +82,39 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
     // Échéancier en chargement ou tous les mois ouverts → null : la formule
     // retombe sur le 1ᵉʳ du mois courant (jamais d'aperçu inventé).
     final plancher = premierDuMois(ref.watch(horlogeProvider)());
+    // 6.7 T4 : l'effet suit la date saisie (règle 5 neuve) ; la règle 7
+    // glisse au premier mois non ouvert quand le mois choisi est déjà ouvert.
+    final entree = _entree ?? plancher;
+
+    // 6.7 (règle 5 neuve) : effet = 1ᵉʰ du mois SAISI ; la règle 7
+    // (glissade au premier mois non ouvert) ne vaut que pour la saisie
+    // par défaut — une date choisie est une saisie d’histoire, la
+    // facture annoncée est le 1ᵉʰ de cette date.
+    final saisi = _entree != null;
+    final effetMensuel = premierDuMois(entree);
     final nonOuvert = session?.id == null
         ? null
         : ref.watch(premierMoisNonOuvertProvider(session!.id!));
-    final effet = nonOuvert != null && nonOuvert.isAfter(plancher)
-        ? nonOuvert
-        : plancher;
+    final effet = saisi || nonOuvert == null || !nonOuvert.isAfter(effetMensuel)
+        ? effetMensuel
+        : nonOuvert;
+    // Fenêtre du rattrapage (aperçu du moteur, E5) : du 1ᵉʰ du mois
+    // d'effet jusqu'à aujourd'hui. Par défaut, depuis le premier mois
+    // non ouvert — le moteur ne rattrape que des mois à venir de la
+    // famille ; une date saisie ouvre la fenêtre à son propre 1ᵉʰ.
+    final depuisMois = saisi ? effetMensuel : (nonOuvert ?? effet);
     final inscrire = sessionActive && _inscrire;
+    // Rattrapage (E5) : lecture du moteur pour la date choisie.
+    final rattrapage = inscrire && session?.id != null && _choisis.isNotEmpty
+        ? ref.watch(
+            apercuRattrapageProvider((
+              sessionId: session!.id!,
+              familleId: null,
+              effet: depuisMois,
+              tetes: _choisis.length,
+            )),
+          )
+        : null;
     return Scaffold(
       appBar: AppBar(title: const Text(AppTexts.nouvelleFamille)),
       body: Form(
@@ -103,6 +147,22 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
               ),
             ),
             const SizedBox(height: AppSpacing.m),
+            // 6.7 T4 : la date d'entrée se saisit (défaut aujourd'hui) ;
+            // l'effet et le rattrapage se lisent dans la carte dessous.
+            if (inscrire)
+              InkWell(
+                key: const Key('champ-date-entree'),
+                onTap: _choisirEntree,
+                child: InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: AppTexts.dateEntree,
+                    hintText: AppTexts.hintDateEntree,
+                    suffixIcon: Icon(Icons.calendar_today_outlined),
+                  ),
+                  child: Text(AppFormats.date(entree)),
+                ),
+              ),
+            if (inscrire) const SizedBox(height: AppSpacing.m),
             TextFormField(
               key: const Key('champ-recherche-membre'),
               controller: _recherche,
@@ -135,6 +195,8 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
                   // 6.6 (D1) : la carte annonce le PREMIER MOIS FACTURÉ
                   // (règle 7), plus « effet le 1er du mois prochain » peint à
                   // la date du jour ; le total reste têtes × tarif courant.
+                  // 6.7 T4 : la ligne rattrapage lit l'aperçu du moteur (E5),
+                  // jamais une estimation peinte par l'écran.
                   lignes: [
                     AppTexts.impactCreationFamille(
                       AppTexts.premiereFactureLe(effet),
@@ -142,6 +204,20 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
                       AppFormats.montant(tarif).replaceFirst(' Ar', ''),
                       AppFormats.montant(_choisis.length * tarif),
                     ),
+                    if (rattrapage != null)
+                      ...switch (rattrapage) {
+                        AsyncData(:final value)
+                            when value.nbMois > 0 && value.totalBrut > 0 =>
+                          [
+                            AppTexts.rattrapageApercu(
+                              value.nbMois,
+                              AppFormats.mois(value.premier),
+                              AppFormats.mois(value.dernier),
+                              AppFormats.montant(value.totalBrut),
+                            ),
+                          ],
+                        _ => const <String>[],
+                      },
                   ],
                 ),
               ),
@@ -218,7 +294,9 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
         await service.creerFamille(
           nom: _nom.text.trim(),
           membres: ids,
-          dateEntree: null, // aujourd'hui : le moteur tranche (règles 4/5).
+          // 6.7 T4 : la date SAIISIE part au moteur (défaut aujourd'hui) —
+          // l'effet et les lignes se calculent là, pas à l'écran.
+          dateEntree: _entreeCourante,
         );
       } else {
         // D36 : « ne pas inscrire » — la famille naît sans adhésion de
