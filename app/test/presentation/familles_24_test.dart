@@ -1,4 +1,5 @@
 import 'package:cotisation/composition/providers.dart';
+import 'package:cotisation/core/format/app_formats.dart';
 import 'package:cotisation/core/textes/app_texts.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/domain/values/montant.dart';
@@ -16,7 +17,7 @@ import 'coque_test_helper.dart';
 /// Parcours F2 complet à l'écran (DoD 2.4) : annuaire → famille créée avec
 /// membres à la volée → effet au mois suivant affiché (règle 5) → ajout,
 /// retrait motivé, transfert vers une autre famille. Horloge figée au
-/// 15/03/2025 : l'effet de tout événement saisi aujourd'hui est le 1ᵉʳ avril.
+/// 15/03/2025 : l'effet de tout événement saisi aujourd'hui est le 1ᵉʳ mars (règle 5 neuve 6.7).
 void main() {
   late AppDatabase db;
   late ProviderContainer container;
@@ -98,7 +99,7 @@ void main() {
       findsNothing,
     ); // pop, pas snackBar
 
-    // 3. Fiche : les 2 membres entrent au 1ᵉʳ avril (règle 5, saisie le 15/03)
+    // 3. Fiche : les 2 membres entrent au 1ᵉʳ mars (règle 5 neuve 6.7, saisie 15/03)
     // — marbre S08 (6.5) : la ligne porte la chip verte « arrive le … ».
     await tester.tap(find.text('Rakoto').first);
     await tester.pumpAndSettle();
@@ -106,10 +107,10 @@ void main() {
     // non visibles ne sont pas construits).
     await tester.tap(find.byKey(const Key('onglet-membres')));
     await tester.pumpAndSettle();
-    final arriveAvril = AppTexts.chipMembreArrive(DateTime(2025, 4, 1));
+    final depuisMars = AppTexts.depuisLe(AppFormats.mois(DateTime(2025, 3, 1)));
     expect(find.text('Rana'), findsOneWidget);
     expect(find.text('Bina'), findsOneWidget);
-    expect(find.text(arriveAvril), findsNWidgets(2));
+    expect(find.text(depuisMars), findsNWidgets(2));
 
     // 4. Ajout d'un troisième membre (création à la volée depuis la fiche,
     // puis confirmation — le tap choisit, le bouton écrit, tâche 7 de 6.4).
@@ -134,7 +135,17 @@ void main() {
     // passer avant de compter les membres (sinon il en reste un quatrième).
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    expect(find.text(arriveAvril), findsNWidgets(3));
+    // Règle 7 conservée : mars est déjà ouvert à la famille (obligation
+    // émise à sa création), donc la 3ᵉ tête prend effet au premier mois
+    // non ouvert — avril — et arrive avec sa chip verte.
+    final depuisAvril = AppTexts.depuisLe(
+      AppFormats.mois(DateTime(2025, 4, 1)),
+    );
+    expect(find.text(depuisAvril), findsOneWidget);
+    expect(
+      find.text(AppTexts.chipMembreArrive(DateTime(2025, 4, 1))),
+      findsOneWidget,
+    );
 
     // 5. Retrait motivé de Bina : la feuille rend l'effet (tâche 7) puis le
     // bouton « Retirer Bina » écrit — Bina porte la chip ambre « quitte le »
@@ -148,7 +159,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(AppTexts.membreRetire), findsOneWidget);
     expect(
-      find.text(AppTexts.chipMembreQuitte(DateTime(2025, 4, 1))),
+      find.text(AppTexts.chipMembreQuitte(DateTime(2025, 3, 1))),
       findsOneWidget,
     );
     // Laisser le SnackBar disparaître : la file Material met le suivant en
@@ -181,7 +192,7 @@ void main() {
     // Chez Rakoto, le départ de Rana est tracé (chip ambre, D19) : deux
     // lignes en partance désormais (Bina retirée + Rana transférée).
     expect(
-      find.text(AppTexts.chipMembreQuitte(DateTime(2025, 4, 1))),
+      find.text(AppTexts.chipMembreQuitte(DateTime(2025, 3, 1))),
       findsNWidgets(2),
     );
   });

@@ -369,12 +369,13 @@ void main() {
       await tapKey(tester, const Key('bouton-confirmer-retrait'));
       await attendreSnack(tester, AppTexts.membreRetire);
       await tester.pumpAndSettle();
-      // Relecture du moteur : l'adhésion est close au 1ᵉʳ décembre (règle 6,
-      // le mois courant compte encore à l'écran — « Compte ce mois »).
+      // Relecture du moteur : l'adhésion est close au 1ᵉʳ novembre — fin
+      // inclusive, novembre est le dernier mois compté (règle 6 neuve, 6.7 ;
+      // « compte encore pour novembre » à l'écran dit la même chose).
       final closee = await (db.select(
         db.adhesionFamilles,
       )..where((t) => t.id.equals(semis1.idRana))).getSingle();
-      expect(closee.finEffet, DateTime(2026, 12, 1));
+      expect(closee.finEffet, DateTime(2026, 11, 1));
       expect(tester.takeException(), isNull);
       await coquePropre(tester, container, db);
     },

@@ -62,8 +62,8 @@ class FamilleService {
   /// `CreateFamille` — famille active + adhésion à la session + membres.
   ///
   /// L'adhésion ne s'ouvre que dans la session **active** ; son effet court
-  /// au 1ᵉʳ du mois suivant l'entrée (6.6, D1quater), celui des membres au
-  /// mois suivant aussi (règle 5).
+  /// dès le 1ᵉʳ du mois de l'entrée, comme celui des membres (6.7, règles 4-5
+  /// neuves : le mois de la date compte).
   Future<FamilleCreee> creerFamille({
     required String nom,
     required List<int> membres,
@@ -377,14 +377,13 @@ class FamilleService {
     required int sessionId,
     required DateTime dateDebut,
   }) async {
-    // 6.6 (D1quater) — principe directeur README : tout changement prend effet
-    // au 1ᵉʳ du mois suivant. Un événement daté au 1ᵉʳ part aussi au mois
-    // suivant (même formule, pas de cas particulier).
+    // 6.7 (règle 4 neuve) — l'effet court dès le 1ᵉʳ du mois de l'entrée :
+    // une famille inscrite le 15/07 compte ce mois de juillet.
     final adhesion = AdhesionCotisation.inscrire(
       familleId: familleId,
       sessionId: sessionId,
       dateDebut: dateDebut,
-      debutEffet: moisSuivant(premierDuMois(dateDebut)),
+      debutEffet: premierDuMois(dateDebut),
     );
     final id = await _familles.insererAdhesionCotisation(adhesion);
     return adhesion.copyWith(id: id);

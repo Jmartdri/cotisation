@@ -8,7 +8,7 @@ import '../../core/theme/app_dims.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/impact_preview.dart';
 import '../../domain/models/personne.dart';
-import '../../domain/values/date_effects.dart' show moisSuivant;
+import '../../domain/values/date_effects.dart' show premierDuMois;
 import '../../domain/values/statuts.dart';
 import '../active_session_provider.dart' show sessionCouranteProvider;
 import '../familles_controllers.dart';
@@ -52,7 +52,7 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
         ? const AsyncValue<List<Personne>>.data([])
         : ref.watch(recherchePersonnesProvider(terme));
     // Aperçu d'effets (6.4) : tarif courant lu + premier mois facturé selon
-    // la règle 7 (6.6, D1) — max(1ᵉʳ du mois suivant, premier mois non ouvert
+    // la règle 7 (6.7) — max(1ᵉʳ du mois courant, premier mois non ouvert
     // de la session courante), la même autorité que le moteur. Formulaire
     // incomplet — pas de membre ou pas de tarif — aucune ligne à rendre, pas
     // de carte.
@@ -62,8 +62,8 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
     final session = ref.watch(sessionCouranteProvider);
     final sessionActive = session?.statut == StatutSession.active;
     // Échéancier en chargement ou tous les mois ouverts → null : la formule
-    // retombe sur le 1ᵉʳ du mois suivant (jamais d'aperçu inventé).
-    final plancher = moisSuivant(ref.watch(horlogeProvider)());
+    // retombe sur le 1ᵉʳ du mois courant (jamais d'aperçu inventé).
+    final plancher = premierDuMois(ref.watch(horlogeProvider)());
     final nonOuvert = session?.id == null
         ? null
         : ref.watch(premierMoisNonOuvertProvider(session!.id!));

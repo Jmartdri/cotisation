@@ -12,12 +12,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'coque_test_helper.dart';
 
-/// Lot 6.6 — Tâche 3 (but 4, D1) : l'aperçu S03 annonce le **premier mois
-/// facturé** calculé par la règle 7 — max(1ᵉʳ du mois suivant « aujourd'hui »,
-/// premier mois non ouvert de la session courante), la même autorité que le
-/// moteur — et non plus « effet le 1ᵉʳ du mois prochain » peint à la date du
-/// jour. Session de l'opérateur 2025 (juil. 2025 → juin 2026, tous les mois
-/// ouverts), horloge au 26/12/2026 : premier mois facturé = janvier 2027.
+/// Lot 6.6 (Tâche 3, but 4, D1) retraduit 6.7 (règle 4 neuve) : l'aperçu S03
+/// annonce le **premier mois facturé** calculé par la règle 7 — max(1ᵉʳ du
+/// mois courant « aujourd'hui », premier mois non ouvert de la session
+/// courante), la même autorité que le moteur — et non plus « effet le 1ᵉʳ du
+/// mois prochain » peint à la date du jour. Session de l'opérateur 2025
+/// (juil. 2025 → juin 2026, tous les mois ouverts), horloge au 26/12/2026 :
+/// premier mois facturé = décembre 2026, le mois de la date saisie.
 void main() {
   late AppDatabase db;
   late ProviderContainer container;
@@ -35,7 +36,7 @@ void main() {
 
   testWidgets(
     'S03 (6.6) : session active 2025-2026 entièrement ouverte, « aujourd\'hui » '
-    'déc. 2026 → l\'aperçu annonce « Première facture : janvier 2027 »',
+    'déc. 2026 → l\'aperçu annonce « Première facture : décembre 2026 »',
     (tester) async {
       tester.view.physicalSize = const Size(1200, 4000);
       tester.view.devicePixelRatio = 1;
@@ -95,13 +96,14 @@ void main() {
       await tester.pumpAndSettle();
 
       // Tous les mois de la session sont ouverts → la règle 7 retombe sur le
-      // 1ᵉʳ du mois suivant : janvier 2027, en toutes lettres à l'écran.
+      // 1ᵉʳ du mois courant (règle 4 neuve 6.7) : décembre 2026, en toutes
+      // lettres à l'écran.
       final apercu = find.byKey(const Key('impact-preview'));
       expect(apercu, findsOneWidget);
       expect(
         find.descendant(
           of: apercu,
-          matching: find.textContaining('Première facture : janvier 2027'),
+          matching: find.textContaining('Première facture : décembre 2026'),
         ),
         findsOneWidget,
       );

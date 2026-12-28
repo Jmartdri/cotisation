@@ -213,7 +213,9 @@ void main() {
         expect(active.periode.debutEffet, DateTime(2027, 1, 1));
         final ancienne = familles.adhesions[10]!;
         expect(ancienne.statutAdhesion, StatutAdhesionCotisation.venueATerme);
-        expect(ancienne.periode.finEffet, DateTime(2027, 1, 1));
+        // 6.7 : fin inclusive — décembre dernier mois compté, janvier à la
+        // nouvelle session (aucun trou, aucun doublon).
+        expect(ancienne.periode.finEffet, DateTime(2026, 12, 1));
       },
     );
   });

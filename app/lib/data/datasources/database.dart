@@ -996,7 +996,7 @@ class AppDatabase extends _$AppDatabase {
     WHERE ac.session_id = ? AND ac.statut = 'active'
       AND ac.debut_effet <= (SELECT MAX(debut) FROM session_mois
                              WHERE session_id = ? AND statut = 'ouvert')
-      AND (ac.fin_effet IS NULL OR ac.fin_effet > (SELECT MAX(debut) FROM session_mois
+      AND (ac.fin_effet IS NULL OR ac.fin_effet >= (SELECT MAX(debut) FROM session_mois
                              WHERE session_id = ? AND statut = 'ouvert'))
       AND af.debut_effet <= (SELECT MAX(debut) FROM session_mois
                              WHERE session_id = ? AND statut = 'ouvert')
@@ -1032,7 +1032,7 @@ class AppDatabase extends _$AppDatabase {
          WHERE ac.session_id = ? AND ac.statut = 'active'
            AND ac.debut_effet <= (SELECT MAX(debut) FROM session_mois
                                   WHERE session_id = ? AND statut = 'ouvert')
-           AND (ac.fin_effet IS NULL OR ac.fin_effet > (SELECT MAX(debut) FROM session_mois
+           AND (ac.fin_effet IS NULL OR ac.fin_effet >= (SELECT MAX(debut) FROM session_mois
                                   WHERE session_id = ? AND statut = 'ouvert'))
            AND af.debut_effet <= (SELECT MAX(debut) FROM session_mois
                                   WHERE session_id = ? AND statut = 'ouvert')

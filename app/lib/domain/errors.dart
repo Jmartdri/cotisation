@@ -81,3 +81,17 @@ class PinDejaPrisError extends DomainError {
 class SessionTermineeError extends DomainError {
   const SessionTermineeError(super.message);
 }
+
+/// Transfert refusée car daté d'un **mois passé** (6.7, règle 8 neuve) : le
+/// transfert se saisit au présent ou pour l'avenir — jamais re-attribué après
+/// coup (« on interdit d'aller au mois passé »).
+class TransfertTropAncienError extends DomainError {
+  const TransfertTropAncienError(super.message);
+}
+
+/// Réentrée refusée (6.7) : le mois demandé est **déjà porté** par une autre
+/// période de la même personne dans la même famille — la tête serait comptée
+/// deux fois ce mois-là. Le message nomme le mois en conflit.
+class ReentreeChevauchementError extends DomainError {
+  const ReentreeChevauchementError(super.message);
+}

@@ -92,25 +92,27 @@ void main() {
         expect(adhesion.familleId, f.famille.id);
         expect(adhesion.sessionId, 1);
         expect(adhesion.estActive, isTrue);
-        // 6.6 (D1quater) : l'effet court au 1er du MOIS SUIVANT l'entrée
-        // (l'assertion attendait le mois courant — la mauvaise règle).
-        expect(adhesion.periode.debutEffet, DateTime(2026, 2, 1));
+        // 6.7 (règle 4 neuve) : l'effet court dès le 1ᵉʳ du mois de l'entrée.
+        expect(adhesion.periode.debutEffet, DateTime(2026, 1, 1));
       },
     );
 
-    test('effet des membres au mois suivant (règle 5, O2)', () async {
-      final p = await personne(nom: 'Jean');
-      await service.creerFamille(
-        nom: 'F',
-        membres: [p],
-        dateEntree: DateTime(2026, 1, 10),
-      );
+    test(
+      'effet des membres dès le mois de l\'entrée (règle 5 neuve 6.7)',
+      () async {
+        final p = await personne(nom: 'Jean');
+        await service.creerFamille(
+          nom: 'F',
+          membres: [p],
+          dateEntree: DateTime(2026, 1, 10),
+        );
 
-      final membre = familles.membres.values.single;
-      expect(membre.debut, DateTime(2026, 1, 10));
-      expect(membre.compteAu(DateTime(2026, 1, 1)), isFalse);
-      expect(membre.compteAu(DateTime(2026, 2, 1)), isTrue);
-    });
+        final membre = familles.membres.values.single;
+        expect(membre.debut, DateTime(2026, 1, 10));
+        expect(membre.compteAu(DateTime(2025, 12, 1)), isFalse);
+        expect(membre.compteAu(DateTime(2026, 1, 1)), isTrue);
+      },
+    );
 
     test('la dateEntree doit être dans la session (règle 3)', () async {
       await expectLater(
@@ -177,9 +179,9 @@ void main() {
           dateDebut: DateTime(2026, 2, 1),
         );
         expect(nouvelle.estActive, isTrue);
-        // 6.6 (D1quater) : entrée au 01/02 → effet au 01/03 (mois suivant ;
-        // l'assertion attendait le mois de l'entrée — la mauvaise règle).
-        expect(nouvelle.periode.debutEffet, DateTime(2026, 3, 1));
+        // 6.7 (règle 4 neuve) : entrée au 01/02 → effet au 01/02 — le mois de
+        // l'entrée compte (l'ancienne règle 6.6 le faisait partir au mois suivant).
+        expect(nouvelle.periode.debutEffet, DateTime(2026, 2, 1));
       },
     );
   });
@@ -496,7 +498,10 @@ void main() {
         expect(adhesions, hasLength(2));
         for (final a in adhesions) {
           expect(a.periode.finEffet, isNotNull, reason: 'fin d\'effet posée');
+          // 6.7 : entrée 05/01 à effet 01/01, sortie 15/01 → janvier est son
+          // (unique) mois compté — clôture normale au motif choisi.
           expect(a.motifFin, MotifFinAdhesion.retrait);
+          expect(a.periode.finEffet, DateTime(2026, 1, 1));
           expect(a.estEnCours, isFalse);
         }
         // L'événement est unique : une ligne « Famille », pas une par adhésion.

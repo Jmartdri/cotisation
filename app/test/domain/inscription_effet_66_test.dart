@@ -6,10 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'services/famille_service_fakes.dart';
 
-/// Lot 6.6 — Tâche 3 (R5, D1/D1bis/D1quater) : l'inscription d'une famille
-/// prend effet au **1ᵉʳ du mois suivant** son entrée (principe directeur du
-/// README, jamais le mois courant — un événement daté au 1ᵉʳ part aussi au
-/// mois suivant). Le garde refuse la session **clôturée** (erreur typée,
+/// Lot 6.6 (Tâche 3, R5/D1/D1bis) retraduit 6.7 (règle 4 neuve) : l'effet
+/// d'une inscription court dès le **1ᵉʳ du mois de la date saisie** — le mois
+/// de l'entrée compte. Le garde refuse la session **clôturée** (erreur typée,
 /// message qui nomme la reconduction) mais **accepte** une session active
 /// dont le terme est dépassé (arbitrage utilisateur 26/12 : « active tant que
 /// non clôturée »).
@@ -40,23 +39,23 @@ void main() {
     );
   });
 
-  group('Effet d\'inscription au 1er du mois suivant (D1quater)', () {
+  group('Effet d\'inscription au 1er du mois de la date (règle 4 neuve 6.7)', () {
     test('création « aujourd\'hui » (26/12/2026) dans la session active 2025-'
-        '2026 → effet 01/01/2027, jamais le mois courant', () async {
+        '2026 → effet 01/12/2026, le mois courant compte', () async {
       final creee = await service.creerFamille(
         nom: 'Famille Rabe',
         membres: const [],
       );
 
-      expect(creee.adhesion.periode.debutEffet, DateTime(2027, 1, 1));
+      expect(creee.adhesion.periode.debutEffet, DateTime(2026, 12, 1));
       expect(
         familles.adhesions.values.single.periode.debutEffet,
-        DateTime(2027, 1, 1),
+        DateTime(2026, 12, 1),
         reason: 'c est bien la adhesion ecrite qui porte l effet',
       );
     });
 
-    test('entrée datée au 1er du mois (01/11/2026) → effet 01/12/2026 '
+    test('entrée datée au 1er du mois (01/11/2026) → effet 01/11/2026 '
         '(même formule, pas de cas particulier)', () async {
       final creee = await service.creerFamille(
         nom: 'Famille Vojo',
@@ -64,12 +63,12 @@ void main() {
         dateEntree: DateTime(2026, 11, 1),
       );
 
-      expect(creee.adhesion.periode.debutEffet, DateTime(2026, 12, 1));
+      expect(creee.adhesion.periode.debutEffet, DateTime(2026, 11, 1));
     });
 
     test(
       'session active au terme dépassé (30/06/2026) → inscription autorisée, '
-      'effet au mois suivant (arbitrage 26/12 : active tant que non clôturée)',
+      'effet au mois de la date (arbitrage 26/12 : active tant que non clôturée)',
       () async {
         final hors = await service.creerFamilleHorsSession(
           nom: 'Famille Herinirina',
@@ -82,7 +81,7 @@ void main() {
         );
 
         expect(adhesion.estActive, isTrue);
-        expect(adhesion.periode.debutEffet, DateTime(2027, 1, 1));
+        expect(adhesion.periode.debutEffet, DateTime(2026, 12, 1));
       },
     );
   });

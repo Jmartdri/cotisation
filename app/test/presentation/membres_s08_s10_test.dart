@@ -521,30 +521,20 @@ void main() {
     'feuille S07 de ce mois',
     (tester) async {
       final socle1 = await socle();
-      // L'événement d'aujourd'hui (10 mars) aurait son effet au 1ᵉʳ avril, qui
-      // est déjà ouvert ici : l'effet glisse au 1ᵉʳ mai, mois resté à venir.
-      await (db.update(
-        db.sessionMois,
-      )..where((t) => t.debut.equals(DateTime(2026, 4, 1)))).write(
-        const SessionMoisCompanion(statut: Value(StatutSessionMois.ouvert)),
-      );
-      await mois(
-        socle1.s,
-        5,
-        DateTime(2026, 5, 1),
-        statut: StatutSessionMois.aVenir,
-      );
+      // Règle 7 (6.7) : l'événement d'aujourd'hui (10 mars) aurait son effet
+      // au 1ᵉʳ mars, déjà ouvert ici → l'effet glisse au 1ᵉʳ avril (premier
+      // mois non ouvert) et l'aperçu propose de corriger mars.
 
       final f = await famille('Rakoto');
       final ac = await cotiser(f, socle1.s);
       await adherer(await personne('Rana'), f);
       await adherer(await personne('Bina'), f);
-      final avr = await (db.select(
+      final mar = await (db.select(
         db.sessionMois,
-      )..where((t) => t.debut.equals(DateTime(2026, 4, 1)))).getSingle();
+      )..where((t) => t.debut.equals(DateTime(2026, 3, 1)))).getSingle();
       await obliger(
         adhesionId: ac,
-        moisId: avr.id,
+        moisId: mar.id,
         baremeId: socle1.bar,
         du: 32000,
       );
@@ -564,7 +554,7 @@ void main() {
       expect(
         find.descendant(
           of: apercu,
-          matching: find.textContaining('(avril 2026 est déjà ouvert)'),
+          matching: find.textContaining('(mars 2026 est déjà ouvert)'),
         ),
         findsOneWidget,
       );
@@ -574,7 +564,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const Key('feuille-corriger-mois')),
-          matching: find.text(AppTexts.corrigerMoisTitre('avril 2026')),
+          matching: find.text(AppTexts.corrigerMoisTitre('mars 2026')),
         ),
         findsOneWidget,
       );
@@ -627,12 +617,15 @@ void main() {
       final apercu = find.byKey(const Key('impact-preview'));
       expect(apercu, findsOneWidget);
       // 1 → 2 têtes × 16 000 (barème qui couvre le 1ᵉʳ avril), jamais × 20 000.
+      // Mars (le mois courant) étant ouvert, l'ajout est un événement tardif
+      // (6.7) — la ligne tardif calcule au même tarif du mois d'effet.
       expect(
         find.descendant(
           of: apercu,
           matching: find.text(
-            AppTexts.impactAjoutMembre(
+            AppTexts.impactAjoutMembreTardif(
               AppTexts.effetLe(DateTime(2026, 4, 1)),
+              AppFormats.mois(DateTime(2026, 3, 1)),
               sansUnite(AppFormats.montant(16000)),
               sansUnite(AppFormats.montant(32000)),
             ),
@@ -819,14 +812,16 @@ void main() {
       await tapKey(tester, const Key('bouton-confirmer-transfert'));
       await attendreSnack(tester, AppTexts.membreTransfere);
 
-      // Relecture du moteur : clôture chez F à l'effet commun (règle 8) —
-      // seule la ligne fermée porte la trace, Bina reste ouverte.
+      // Relecture du moteur : clôture chez F — la marche glisse au 1ᵉʳ avril
+      // (mars ouvert, règle 7) ; sous la convention inclusive 6.7, F porte
+      // finEffet au 1ᵉʳ mars, son dernier mois compté. Seule la ligne fermée
+      // porte la trace, Bina reste ouverte.
       final fermee =
           await (db.select(db.adhesionFamilles)
                 ..where((t) => t.familleId.equals(f))
                 ..where((t) => t.finEffet.isNotNull()))
               .getSingle();
-      expect(fermee.finEffet, DateTime(2026, 4, 1));
+      expect(fermee.finEffet, DateTime(2026, 3, 1));
       expect(fermee.motifFin, MotifFinAdhesion.transfert);
       expect(tester.takeException(), isNull);
       await coquePropre(tester, container, db);

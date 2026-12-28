@@ -256,7 +256,8 @@ void main() {
           debutEffet: DateTime(2026, 4, 1),
         );
       }
-      // Sortie prenant effet le 01/04.
+      // Sortie prenant effet le 01/04 — le mois de sortie compte (6.7) :
+      // P est encore une tête en avril.
       await adherer(
         await insertionPersonne(nom: 'P'),
         famille,
@@ -275,7 +276,9 @@ void main() {
           .first;
       expect(c.entrees, 2);
       expect(c.sorties, 1);
-      expect(c.duApres.value, 128000);
+      // Effectif après mouvement = 6 stables + 2 entrées + P (avril compte)
+      // = 9 têtes × 16 000 (6.7, lecture inclusive).
+      expect(c.duApres.value, 144000);
       expect(c.vide, isFalse);
     },
   );

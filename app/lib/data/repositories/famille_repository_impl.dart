@@ -401,14 +401,16 @@ class FamilleRepositoryImpl implements FamilleRepository {
   Future<List<AdhesionCotisation>> adhesionsCouvrantMois(
     DateTime premierDuMois,
   ) async {
-    // Règle 12 : toutes les adhésions dont l'effet couvre le 1er (début inclus,
-    // fin **exclusive**) ; le service filtre par session (adhésion → session →
-    // mois ouvert de cette session).
+    // Règle 12, convention 6.7 : toutes les adhésions dont l'effet couvre le
+    // 1er (début **et** fin inclus — le mois de finEffet compte) ; la sentinelle
+    // « période vide » (fin au mois précédent le début) ne couvre ainsi aucun
+    // mois. Le service filtre par session (adhésion → session → mois ouvert).
     final q = _db.select(_db.adhesionCotisations)
       ..where(
         (t) =>
             t.debutEffet.isSmallerOrEqualValue(premierDuMois) &
-            (t.finEffet.isNull() | t.finEffet.isBiggerThanValue(premierDuMois)),
+            (t.finEffet.isNull() |
+                t.finEffet.isBiggerOrEqualValue(premierDuMois)),
       );
     return (await q.get()).map(_acotisation).toList(growable: false);
   }

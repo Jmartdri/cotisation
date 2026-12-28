@@ -17,11 +17,15 @@ class AdhesionFamille {
     this.motifFin,
   });
 
-  /// Le membre compte à partir du 1er du mois suivant [debut] (règle 5, O2 pending).
+  /// Le membre compte à partir du **mois de [debut]** (règle 5 neuve, 6.7 :
+  /// la date de rejoindre compte, inclusive). [debutEffet] permet au service
+  /// de poser un effet glissé (règle 7 : premier mois non ouvert) sans que le
+  /// modèle connaisse les mois de session.
   factory AdhesionFamille.entree({
     required int personneId,
     required int familleId,
     required DateTime debut,
+    DateTime? debutEffet,
   }) {
     final reelle = dateOnly(debut);
     return AdhesionFamille(
@@ -29,7 +33,7 @@ class AdhesionFamille {
       personneId: personneId,
       familleId: familleId,
       debut: reelle,
-      periode: PeriodeEffet(debutEffet: moisSuivant(reelle)),
+      periode: PeriodeEffet(debutEffet: debutEffet ?? premierDuMois(reelle)),
     );
   }
 

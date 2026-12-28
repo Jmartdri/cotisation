@@ -89,7 +89,7 @@ void main() {
     final creee = await annuaire.creerFamille(
       nom: 'Rakoto',
       membres: [personneId],
-      dateEntree: DateTime(2026, 1, 5),
+      dateEntree: DateTime(2026, 2, 1),
     );
     familleId = creee.famille.id!;
     await container.read(ouvertureMoisServiceProvider).openMonth();

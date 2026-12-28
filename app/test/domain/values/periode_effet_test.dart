@@ -36,44 +36,54 @@ void main() {
       );
     });
 
-    test('finEffet exclusive : couvre debut, pas fin', () {
-      final p = PeriodeEffet.valide(
-        debutEffet: DateTime(2026, 1, 1),
-        finEffet: DateTime(2026, 3, 1),
-      );
-      expect(p.couvre(DateTime(2026, 1, 1)), isTrue);
-      expect(p.couvre(DateTime(2026, 2, 1)), isTrue);
-      expect(p.couvre(DateTime(2026, 3, 1)), isFalse);
-      expect(p.couvre(DateTime(2025, 12, 1)), isFalse);
-    });
-
     test(
-      'période vide (finEffet == debutEffet) ne couvre jamais (règle 9)',
+      'finEffet inclusive : couvre debut, fin et tout entre les deux (6.7)',
       () {
         final p = PeriodeEffet.valide(
-          debutEffet: DateTime(2026, 4, 1),
-          finEffet: DateTime(2026, 4, 1),
+          debutEffet: DateTime(2026, 1, 1),
+          finEffet: DateTime(2026, 3, 1),
         );
+        expect(p.couvre(DateTime(2026, 1, 1)), isTrue);
+        expect(p.couvre(DateTime(2026, 2, 1)), isTrue);
+        // Le mois de finEffet compte (règle 6 neuve) ; le suivant non.
+        expect(p.couvre(DateTime(2026, 3, 1)), isTrue);
         expect(p.couvre(DateTime(2026, 4, 1)), isFalse);
-        expect(p.couvre(DateTime(2026, 3, 1)), isFalse);
+        expect(p.couvre(DateTime(2025, 12, 1)), isFalse);
       },
     );
 
-    test('clôturerA(20/01) → finEffet 01/02 (règle 6)', () {
-      final p = PeriodeEffet.valide(debutEffet: DateTime(2026, 1, 1));
-      expect(p.cloturerA(DateTime(2026, 1, 20)).finEffet, DateTime(2026, 2, 1));
+    test('période vide (finEffet == debutEffet) : compte CE mois-là seulement '
+        '(règle 9 abrogée, 6.7)', () {
+      final p = PeriodeEffet.valide(
+        debutEffet: DateTime(2026, 4, 1),
+        finEffet: DateTime(2026, 4, 1),
+      );
+      expect(p.couvre(DateTime(2026, 4, 1)), isTrue);
+      expect(p.couvre(DateTime(2026, 3, 1)), isFalse);
+      expect(p.couvre(DateTime(2026, 5, 1)), isFalse);
     });
+
+    test(
+      'clôturerA(20/01) → finEffet 01/01, janvier compte (règle 6 neuve)',
+      () {
+        final p = PeriodeEffet.valide(debutEffet: DateTime(2026, 1, 1));
+        expect(
+          p.cloturerA(DateTime(2026, 1, 20)).finEffet,
+          DateTime(2026, 1, 1),
+        );
+      },
+    );
   });
 
   group('AdhesionFamille — moteur d\'effet', () {
-    test('entrée le 15/03 → compte à partir du 01/04 uniquement (règle 5)', () {
+    test('entrée le 15/03 → compte dès le 01/03 (règle 5 neuve 6.7)', () {
       final a = AdhesionFamille.entree(
         personneId: 1,
         familleId: 1,
         debut: DateTime(2026, 3, 15),
       );
-      expect(a.compteAu(DateTime(2026, 3, 1)), isFalse);
-      expect(a.compteAu(DateTime(2026, 4, 1)), isTrue);
+      expect(a.compteAu(DateTime(2026, 2, 1)), isFalse);
+      expect(a.compteAu(DateTime(2026, 3, 1)), isTrue);
       expect(a.compteAu(DateTime(2026, 12, 1)), isTrue);
     });
 
@@ -95,27 +105,21 @@ void main() {
       },
     );
 
-    test(
-      'entrée 05/03 + sortie 25/03 (aucun 1er franchi) → n\'a jamais compté (règle 9)',
-      () {
-        final a =
-            AdhesionFamille.entree(
-              personneId: 1,
-              familleId: 1,
-              debut: DateTime(2026, 3, 5),
-            ).cloturer(
-              finReelle: DateTime(2026, 3, 25),
-              motif: MotifFinAdhesion.retrait,
-            );
-        for (final m in [
-          DateTime(2026, 2, 1),
-          DateTime(2026, 3, 1),
-          DateTime(2026, 4, 1),
-        ]) {
-          expect(a.compteAu(m), isFalse, reason: 'ne doit compter en $m');
-        }
-      },
-    );
+    test('entrée 05/03 + sortie 25/03 (aucun 1er franchi) → une tête en mars '
+        '(règle 9 abrogée 6.7)', () {
+      final a =
+          AdhesionFamille.entree(
+            personneId: 1,
+            familleId: 1,
+            debut: DateTime(2026, 3, 5),
+          ).cloturer(
+            finReelle: DateTime(2026, 3, 25),
+            motif: MotifFinAdhesion.retrait,
+          );
+      expect(a.compteAu(DateTime(2026, 2, 1)), isFalse);
+      expect(a.compteAu(DateTime(2026, 3, 1)), isTrue);
+      expect(a.compteAu(DateTime(2026, 4, 1)), isFalse);
+    });
 
     test('adhésion déjà clôturée → refus de re-clôture', () {
       final a =

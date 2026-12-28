@@ -39,9 +39,10 @@ class ResultatTransfert {
 
 /// Tâche 2.2 — Mouvements de membres : qui compte, quand.
 ///
-/// Règle d'or (D30) : tout changement prend effet au **1er du mois suivant**
-/// l'événement ; un mois ouvert n'est jamais réécrit (règle 7 : effet reporté
-/// au premier mois non ouvert, régularisation par ajustement — tâche 4.3).
+/// Règle d'or 6.7 : tout changement prend effet **dès le 1ᵉʳ du mois de la
+/// date saisie** (entrée comme sortie, inclusif) ; un mois ouvert n'est
+/// jamais réécrit (règle 7 : effet glissé au premier mois non ouvert,
+/// régularisation par ajustement).
 class MembershipService {
   MembershipService(this._familles, this._sessions, {required this.horloge});
 
@@ -51,9 +52,9 @@ class MembershipService {
   /// Horloge injectée (le domaine ne lit jamais l'heure seul).
   final Horloge horloge;
 
-  /// `AddMember` — le membre compte à partir du 1er du mois suivant son
-  /// entrée (règle 5), ou du premier mois non ouvert si l'événement est saisi
-  /// en retard (règle 7).
+  /// `AddMember` — le membre compte à partir du **mois de [dateRejoindre]**
+  /// (règle 5 neuve, 6.7), glissé au premier mois non ouvert si ce mois est
+  /// déjà facturé (règle 7).
   ///
   /// Règle 31 (engagement M1) : le geste se trace dans la **transaction même**
   /// — un crash après l'écriture roule et la ligne avec (ni adhésion, ni
@@ -61,11 +62,11 @@ class MembershipService {
   Future<AdhesionFamille> ajouterMembre({
     required int familleId,
     required int personneId,
-    DateTime? dateReelle,
+    DateTime? dateRejoindre,
     required int auteur,
     required DateTime date,
   }) async {
-    final reelle = dateOnly(dateReelle ?? horloge());
+    final reelle = dateOnly(dateRejoindre ?? horloge());
     final famille = await _familleOuErreur(familleId);
     _familleActive(famille);
     final personne = await _personneOuErreur(personneId);
@@ -81,6 +82,7 @@ class MembershipService {
       final gardee = adhesion.periode.debutEffet == effet
           ? adhesion
           : adhesion.copyWithPeriode(PeriodeEffet(debutEffet: effet));
+      await _verifierReentree(familleId, personne, effet);
       final id = await _familles.insererAdhesionFamille(gardee);
       await _familles.journaliser(
         JournalAudit.tracer(
@@ -172,6 +174,15 @@ class MembershipService {
     final reelle = dateOnly(dateReelle ?? horloge());
     if (familleDeId == familleVersId) {
       throw ValidationError('Transfert vers la même famille.');
+    }
+    // 6.7 (arbitrage 28/12) : le transfert se saisit au présent ou pour
+    // l'avenir — l'histoire facturée est figée, pas de re-attribution
+    // rétroactive entre familles.
+    if (premierDuMois(reelle).isBefore(premierDuMois(dateOnly(horloge())))) {
+      throw TransfertTropAncienError(
+        'Transfert rétroactif refusé : ${libelleMoisFr(reelle)} est un mois '
+        'passé. Un transfert se saisit au présent ou pour l\'avenir.',
+      );
     }
     final familleVers = await _familleOuErreur(familleVersId);
     _familleActive(familleVers);
@@ -266,15 +277,15 @@ class MembershipService {
 
   /// Règle 7 : un mois ouvert n'est jamais réécrit → l'effet glisse au premier
   /// mois non ouvert de la session de la famille, si ce mois est déjà passé.
-  /// La borne basse (moisSuivantEvent) reste l'autorité : l'effet ne remonte
-  /// jamais en arrière (jamais facturé d'avance — règle 16).
-  Future<DateTime> _moisEffet(int familleId, DateTime moisSuivantEvent) async {
+  /// La borne basse ([plancher] = mois de l'événement, 6.7) reste l'autorité :
+  /// l'effet ne remonte jamais en arrière (jamais facturé d'avance — règle 16).
+  Future<DateTime> _moisEffet(int familleId, DateTime plancher) async {
     final adhesion = await _familles.adhesionActive(familleId);
-    if (adhesion == null) return moisSuivantEvent;
+    if (adhesion == null) return plancher;
     final mois = await _sessions.moisDe(adhesion.sessionId);
     final nonOuvert = premierMoisNonOuvert(mois);
-    if (nonOuvert == null) return moisSuivantEvent;
-    return nonOuvert.isAfter(moisSuivantEvent) ? nonOuvert : moisSuivantEvent;
+    if (nonOuvert == null) return plancher;
+    return nonOuvert.isAfter(plancher) ? nonOuvert : plancher;
   }
 
   /// Premier [SessionMois] `aVenir` (jamais ouvert) ; null si tout est ouvert.
@@ -328,6 +339,35 @@ class MembershipService {
       throw OverlapError(
         'La personne $personneId est déjà membre de la famille '
         '${enCours.familleId} (règle 10).',
+      );
+    }
+  }
+
+  /// Réentrée 6.7 : le mois demandé ne doit pas être **déjà porté** par une
+  /// autre période de la même personne dans la même famille — la tête serait
+  /// comptée deux fois ce mois-là. Le refus nomme le mois en conflit.
+  Future<void> _verifierReentree(
+    int familleId,
+    Personne personne,
+    DateTime effet,
+  ) async {
+    for (final a in await _familles.membresDeFamille(familleId)) {
+      if (a.personneId != personne.id) continue;
+      if (!periodesChevauchent(
+        effet,
+        null,
+        a.periode.debutEffet,
+        a.periode.finEffet,
+      )) {
+        continue;
+      }
+      final conflit = effet.isAfter(a.periode.debutEffet)
+          ? effet
+          : a.periode.debutEffet;
+      throw ReentreeChevauchementError(
+        '${personne.nomComplet} compte déjà dans cette famille pour '
+        '${libelleMoisFr(conflit)} : la réentrée ne reprend pas un mois '
+        'déjà porté. Choisissez une date postérieure à cette période.',
       );
     }
   }

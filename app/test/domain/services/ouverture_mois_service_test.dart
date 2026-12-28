@@ -180,17 +180,12 @@ void main() {
         debut: DateTime(2026, 10, 15),
         periode: PeriodeEffet(debutEffet: DateTime(2026, 11, 1)),
       );
-      familles.membres[21] = familles.membres[21]!
-          .cloturer(
-            finReelle: DateTime(2026, 10, 20),
-            motif: MotifFinAdhesion.retrait,
-          )
-          .copyWithPeriode(
-            PeriodeEffet(
-              debutEffet: familles.membres[21]!.periode.debutEffet,
-              finEffet: DateTime(2026, 11, 1),
-            ),
-          );
+      // 6.7 : cloturer pose lui-même finEffet = 01/10 — le mois du départ
+      // compte, novembre ne compte plus (plus besoin de surcrire la période).
+      familles.membres[21] = familles.membres[21]!.cloturer(
+        finReelle: DateTime(2026, 10, 20),
+        motif: MotifFinAdhesion.retrait,
+      );
 
       await service(DateTime(2026, 11, 1)).openMonth();
 

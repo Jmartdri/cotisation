@@ -806,9 +806,10 @@ class FamilleDetailPage extends ConsumerWidget {
     final cible = session != null && session.statut == StatutSession.active
         ? session
         : null;
-    // Effet annoncé (règle 7) : max(1ᵉʳ du mois suivant, premier mois non
-    // ouvert de la session cible) — la formule de T3, pas un calcul parallèle.
-    final plancher = moisSuivant(maintenant);
+    // Effet annoncé (règle 7, 6.7) : max(1ᵉʳ du mois courant, premier mois
+    // non ouvert de la session cible) — la formule du moteur, pas un calcul
+    // parallèle.
+    final plancher = premierDuMois(maintenant);
     final nonOuvert = cible?.id == null
         ? null
         : ref.read(premierMoisNonOuvertProvider(cible!.id!));
@@ -1532,7 +1533,7 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
     if (session?.id == null) return null;
     final mois = ref.watch(echeancierProvider(session!.id!)).value;
     if (mois == null) return null;
-    final plancher = moisSuivant(ref.watch(horlogeProvider)());
+    final plancher = premierDuMois(ref.watch(horlogeProvider)());
     final nonOuvert = MembershipService.premierMoisNonOuvert(mois);
     return nonOuvert != null && nonOuvert.isAfter(plancher)
         ? nonOuvert
@@ -1549,9 +1550,10 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
     final compte = membres.value == null
         ? null
         : _effectifCourant(membres.value!, _premierCourant());
-    // Événement tardif (marbre S09) : le mois d'effet normal (1ᵉʳ suivant)
-    // est déjà ouvert → l'effet glisse et la régularisation se fit par S07.
-    final plancher = moisSuivant(ref.watch(horlogeProvider)());
+    // Événement tardif (marbre S09) : le mois d'effet normal (1ᵉʳ du mois
+    // courant, 6.7) est déjà ouvert → l'effet glisse et la régularisation se
+    // fit par S07.
+    final plancher = premierDuMois(ref.watch(horlogeProvider)());
     final tardif = effet != null && effet.isAfter(plancher);
     final ligneOuverte = tardif
         ? (ref.watch(moisFamilleProvider(widget.familleId)).value ??
@@ -1781,11 +1783,13 @@ class _SuiteRetrait {
 int _effectifCourant(List<MembreAvecNom> lignes, DateTime premier) =>
     lignes.where((l) => l.adhesion.compteAu(premier)).length;
 
-/// Tête encore présente au 1ᵉʳ [premier] : jamais partie (fin d'effet
-/// atteinte = déjà partie, elle descend en « Anciens membres »).
+/// Tête encore présente au 1ᵉʳ [premier] : jamais partie, ou partie dont le
+/// mois de fin compte encore (6.7 : `finEffet` est inclusif — ce mois-là est
+/// son dernier mois compté ; elle ne descend en « Anciens membres » qu'au
+/// mois suivant).
 bool _estPresente(MembreAvecNom l, DateTime premier) {
   final fin = l.adhesion.periode.finEffet;
-  return fin == null || fin.isAfter(premier);
+  return fin == null || !fin.isBefore(premier);
 }
 
 /// Têtes encore présentes (liste S08, cas du dernier membre S12).

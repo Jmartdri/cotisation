@@ -105,7 +105,7 @@ void main() {
     final creee = await annuaire.creerFamille(
       nom: 'Rakoto',
       membres: ids.values.toList(),
-      dateEntree: DateTime(2025, 12, 5),
+      dateEntree: DateTime(2026, 1, 1),
     );
     return (creee.famille.id!, ids);
   }
@@ -232,14 +232,15 @@ void main() {
           traitePar: 1,
         ); // crédit 20 remboursé, crédit 0
 
-        // Un membre quitte la famille au 1er mars → dû de mars = 30.
+        // Un membre quitte la famille en mars — février 2026 est son dernier
+        // mois compté (6.7 : finEffet inclusif) → dû de mars = 30.
         final adhesionD = await (db.select(
           db.adhesionFamilles,
         )..where((t) => t.personneId.equals(p['D']!))).getSingle();
         await (db.update(
           db.adhesionFamilles,
         )..where((t) => t.id.equals(adhesionD.id))).write(
-          AdhesionFamillesCompanion(finEffet: Value(DateTime(2026, 3, 1))),
+          AdhesionFamillesCompanion(finEffet: Value(DateTime(2026, 2, 1))),
         );
         maintenant = DateTime(2026, 3, 1);
         await automate().openMonth(); // mars : 30
