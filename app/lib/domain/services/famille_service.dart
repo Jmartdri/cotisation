@@ -1,3 +1,4 @@
+import '../../data/datasources/database.dart';
 import '../errors.dart';
 import '../models/adhesion_cotisation.dart';
 import '../models/adhesion_famille.dart';
@@ -12,6 +13,7 @@ import '../values/horloge.dart';
 import '../values/motifs.dart';
 import '../values/periode_effet.dart';
 import '../values/statuts.dart';
+import 'facturation_famille_service.dart';
 
 /// Vue de consultation d'une famille : elle reste complète à jamais (D19).
 class FamilleDetail {
@@ -39,10 +41,19 @@ class FamilleCreee {
 /// Toute écriture est signée (règle 31) et la création d'une famille est
 /// atomique : un membre refusé annule famille et adhésion (règle 10).
 class FamilleService {
-  FamilleService(this._sessions, this._familles, {required this.horloge});
+  FamilleService(
+    this._sessions,
+    this._familles, {
+    required this.horloge,
+    AppDatabase? db,
+  }) : _db = db;
 
   final SessionRepository _sessions;
   final FamilleRepository _familles;
+
+  /// Réconciliation des lignes (6.7 T3) : présente dans la composition
+  /// réelle, absente des tests purs du domaine (alors no-op).
+  final AppDatabase? _db;
 
   /// Horloge injectée (le domaine ne lit jamais l'heure seul).
   final Horloge horloge;
@@ -90,6 +101,10 @@ class FamilleService {
           entree: entree,
         );
       }
+
+      // 6.7 T3 : l'entrée datée réconcilie les mois ouverts dans la
+      // transaction même (règle 31) — rien de factice si rien n'est ouvert.
+      await _reconcilier(session.id!, familleId, entree);
 
       final creee = famille.copyWith(id: familleId);
       return FamilleCreee(famille: creee, adhesion: adhesion);
@@ -144,11 +159,21 @@ class FamilleService {
         'lors de la reconduction.',
       );
     }
-    return _inscrire(
-      familleId: familleId,
-      sessionId: sessionId,
-      dateDebut: dateDebut,
-    );
+    // 6.7 : pas de garde borne basse ici — la feuille « Inscrire à la
+    // session » est faite pour la saisie retardataire (entrée antérieure au
+    // début de session acceptée : l'effet suit le 1ᵉʳ du mois saisi,
+    // règle 5). Seule la création de famille, qui choisit elle-même la
+    // session active, refuse l'entrée avant le début de session.
+    return _familles.transaction(() async {
+      final adhesion = await _inscrire(
+        familleId: familleId,
+        sessionId: sessionId,
+        dateDebut: dateDebut,
+      );
+      // 6.7 T3 : réconciliation nue dans la transaction de l'inscription.
+      await _reconcilier(sessionId, familleId, dateDebut);
+      return adhesion;
+    });
   }
 
   /// Renommage tracé (règle 31) : valeur avant / après / auteur journalisés.
@@ -424,12 +449,42 @@ class FamilleService {
     // tant qu'elle n'est pas clôturée — le terme dépassé ne refuse plus
     // l'entrée (l'effet suit : 1ᵉʳ du mois suivant). Seule la borne basse
     // (entrée antérieure à la session) reste refusée.
+    _validerDateEntree(session, entree);
+    return session;
+  }
+
+  /// Garde partagé E4 (6.7) : l'entrée ne peut pas précéder le début de la
+  /// session ; le message nomme la borne. La feuille « Inscrire à la session »
+  /// passe par ici comme la création de famille.
+  static void _validerDateEntree(Session session, DateTime entree) {
     if (dateOnly(entree).isBefore(dateOnly(session.dateDebut))) {
-      throw ValidationError(
-        'La date d\'entrée est antérieure au début de la session active.',
+      final b = session.dateDebut;
+      final borne =
+          '${b.day.toString().padLeft(2, '0')}/'
+          '${b.month.toString().padLeft(2, '0')}/${b.year}';
+      throw EntreeAvantSessionError(
+        'La date d\'entrée est antérieure au début de la session '
+        '(à partir du $borne).',
       );
     }
-    return session;
+  }
+
+  /// Réconciliation nue (6.7 T3) : appelée dans la transaction du geste,
+  /// silencieuse hors composition réelle (pas de db) et hors session.
+  Future<void> _reconcilier(
+    int sessionId,
+    int familleId,
+    DateTime entree,
+  ) async {
+    final db = _db;
+    if (db == null) return;
+    await reconcilierLignesFamille(
+      db,
+      sessionId,
+      familleId,
+      premierDuMois(entree),
+      horloge(),
+    );
   }
 
   Future<Session?> _sessionActive() async {

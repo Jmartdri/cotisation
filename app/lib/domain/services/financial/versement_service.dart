@@ -120,9 +120,15 @@ class VersementService {
   Future<void> imputerCredit() async {
     final date = _horloge();
     for (final familleId in await _cash.famillesImputables()) {
-      await _lettrer(familleId, date);
+      await imputerCreditDeFamille(familleId, date);
     }
   }
+
+  /// Version ciblée (6.7, E3) : imputer le crédit d'**une** famille —
+  /// branchée par la réconciliation des lignes, dans la transaction du
+  /// déclencheur qui vient de créer des dettes.
+  Future<void> imputerCreditDeFamille(int familleId, DateTime date) =>
+      _lettrer(familleId, date);
 
   /// Contre-passation (4.2) : après annulation d'une écriture, le lettrage
   /// n'a plus de raison d'être historique — on remet à plat et on rejoue

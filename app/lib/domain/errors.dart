@@ -82,6 +82,13 @@ class SessionTermineeError extends DomainError {
   const SessionTermineeError(super.message);
 }
 
+/// Entrée refusée (6.7, E4) : la date saisie est antérieure au **début de la
+/// session**. Le message nomme la borne utilisable ; la garde est partagée
+/// par les deux chemins (création de famille, inscription en session).
+class EntreeAvantSessionError extends ValidationError {
+  const EntreeAvantSessionError(super.message);
+}
+
 /// Transfert refusée car daté d'un **mois passé** (6.7, règle 8 neuve) : le
 /// transfert se saisit au présent ou pour l'avenir — jamais re-attribué après
 /// coup (« on interdit d'aller au mois passé »).

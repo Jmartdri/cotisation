@@ -1,3 +1,4 @@
+import '../../data/datasources/database.dart' show AppDatabase;
 import '../errors.dart';
 import '../models/adhesion_famille.dart';
 import '../models/famille.dart';
@@ -11,6 +12,7 @@ import '../values/horloge.dart';
 import '../values/motifs.dart';
 import '../values/periode_effet.dart';
 import '../values/statuts.dart';
+import 'facturation_famille_service.dart';
 
 /// Résultat d'une sortie : la famille est-elle partie, et avec quel crédit à
 /// liquider (§4.6, D20). Le montant exact vient de la 3.x (crédit famille) ;
@@ -44,13 +46,38 @@ class ResultatTransfert {
 /// jamais réécrit (règle 7 : effet glissé au premier mois non ouvert,
 /// régularisation par ajustement).
 class MembershipService {
-  MembershipService(this._familles, this._sessions, {required this.horloge});
+  MembershipService(
+    this._familles,
+    this._sessions, {
+    required this.horloge,
+    AppDatabase? db,
+  }) : _db = db;
 
   final FamilleRepository _familles;
   final SessionRepository _sessions;
 
+  /// Réconciliation des lignes (6.7 T3) : présente dans la composition
+  /// réelle, absente des tests purs du domaine (alors no-op).
+  final AppDatabase? _db;
+
   /// Horloge injectée (le domaine ne lit jamais l'heure seul).
   final Horloge horloge;
+
+  /// Réconciliation nue (6.7 T3), dans la transaction du geste. La session
+  /// est nommée quand l'appelant la connaît déjà (son adhésion peut être
+  /// clôturée plus bas dans la même transaction).
+  Future<void> _reconcilier(
+    int familleId,
+    DateTime depuis, {
+    int? sessionId,
+  }) async {
+    final db = _db;
+    if (db == null) return;
+    final sid =
+        sessionId ?? (await _familles.adhesionActive(familleId))?.sessionId;
+    if (sid == null) return;
+    await reconcilierLignesFamille(db, sid, familleId, depuis, horloge());
+  }
 
   /// `AddMember` — le membre compte à partir du **mois de [dateRejoindre]**
   /// (règle 5 neuve, 6.7), glissé au premier mois non ouvert si ce mois est
@@ -98,6 +125,9 @@ class MembershipService {
               '(effet ${libelleMoisFr(effet)})',
         ),
       );
+      // 6.7 T3 : l'ajout daté réconcilie les mois ouverts, dans la
+      // transaction du geste (règle 31).
+      await _reconcilier(familleId, premierDuMois(reelle));
       return gardee.copyWith(id: id);
     });
   }
@@ -120,6 +150,9 @@ class MembershipService {
     final familleId = adhesion.familleId;
     final famille = await _familleOuErreur(familleId);
     final personne = await _personneOuErreur(adhesion.personneId);
+    // Lu avant la transaction : `_sortieDeLaFamille` clôture cette adhésion
+    // plus bas, la réconciliation a encore besoin de la session.
+    final cotisation = await _familles.adhesionActive(familleId);
 
     return _familles.transaction(() async {
       final cloturee = adhesion.cloturer(finReelle: reelle, motif: motifFin);
@@ -141,6 +174,14 @@ class MembershipService {
               '(motif ${motifFin.name}, '
               'effet ${libelleMoisFr(cloturee.periode.finEffet!)})',
         ),
+      );
+
+      // 6.7 T3 : la sortie datée annule les lignes des mois où la personne
+      // ne compte plus — réconciliation nue, avant le solde du geste.
+      await _reconcilier(
+        familleId,
+        premierDuMois(reelle),
+        sessionId: cotisation?.sessionId,
       );
 
       final restants = (await _familles.membresDeFamille(
@@ -188,6 +229,9 @@ class MembershipService {
     _familleActive(familleVers);
     final familleDe = await _familleOuErreur(familleDeId);
     final personne = await _personneOuErreur(personneId);
+    // Lu avant la transaction : F peut se vider et clôturer son adhésion
+    // plus bas ; la réconciliation de F a encore besoin de la session.
+    final cotisationF = await _familles.adhesionActive(familleDeId);
 
     return _familles.transaction(() async {
       final courante = await _familles.adhesionFamilleEnCours(personneId);
@@ -253,6 +297,16 @@ class MembershipService {
       if (restants == 0) {
         await _sortieDeLaFamille(familleDeId, reelle, auteur);
       }
+
+      // 6.7 T3 : règle 8 neuve aux écrans — le mois du transfert se reprend
+      // chez G (il le paie) et se retire chez F (jamais deux têtes), par la
+      // réconciliation nue des deux familles dans la transaction du geste.
+      await _reconcilier(
+        familleDeId,
+        premierDuMois(reelle),
+        sessionId: cotisationF?.sessionId,
+      );
+      await _reconcilier(familleVersId, premierDuMois(reelle));
 
       return ResultatTransfert(
         finChezF: cloturee,

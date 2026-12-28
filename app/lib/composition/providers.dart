@@ -156,6 +156,7 @@ final familleServiceProvider = Provider(
     ref.watch(sessionRepositoryProvider),
     ref.watch(familleRepositoryProvider),
     horloge: ref.watch(horlogeProvider),
+    db: ref.watch(databaseProvider),
   ),
 );
 
@@ -165,6 +166,7 @@ final membershipServiceProvider = Provider(
     ref.watch(familleRepositoryProvider),
     ref.watch(sessionRepositoryProvider),
     horloge: ref.watch(horlogeProvider),
+    db: ref.watch(databaseProvider),
   ),
 );
 
