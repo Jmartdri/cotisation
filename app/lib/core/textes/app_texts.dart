@@ -994,6 +994,7 @@ abstract final class AppTexts {
       'Les mois déjà dus restent dus ; les échéances futures ne naîtront '
       'jamais. Les membres restent dans la famille.';
   static const String familleQuitteSession = 'Famille sortie de la session.';
+  static const String dateSortie = 'Date de sortie';
   static const String boutonQuitterConfirmer = 'Quitter la session';
 
   // Lot 6.7 T11 — réintégrer une famille sortie (mêmes personnes).

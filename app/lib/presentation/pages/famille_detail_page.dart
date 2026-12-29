@@ -1849,7 +1849,7 @@ class _FeuilleQuitterSessionState
       initialDate: _date ?? widget.maintenant,
       firstDate: DateTime(widget.maintenant.year - 5, 1, 1),
       lastDate: widget.maintenant,
-      helpText: AppTexts.dateEntree,
+      helpText: AppTexts.dateSortie,
     );
     if (choisie != null) {
       setState(() {
@@ -1904,7 +1904,7 @@ class _FeuilleQuitterSessionState
                 controller: _texte,
                 keyboardType: TextInputType.datetime,
                 decoration: InputDecoration(
-                  labelText: AppTexts.dateEntree,
+                  labelText: AppTexts.dateSortie,
                   errorText: _erreurDate,
                   suffixIcon: IconButton(
                     key: const Key('bouton-selecteur-date-quitter'),
