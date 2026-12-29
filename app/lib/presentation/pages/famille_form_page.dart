@@ -54,6 +54,22 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
   final _entreeTexte = TextEditingController();
   String? _erreurEntree;
 
+  /// T10 (arbitrage utilisateur 29/12) : date d'inclusion explicite par
+  /// membre ; sans date, le membre prend la date d'entrée de la famille.
+  final _entreesMembres = <Personne, DateTime>{};
+
+  Future<void> _choisirDateMembre(Personne p) async {
+    final maintenant = ref.read(horlogeProvider)();
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _entreesMembres[p] ?? _entreeCourante,
+      firstDate: DateTime(maintenant.year - 5, 1, 1),
+      lastDate: maintenant,
+      helpText: AppTexts.dateInclusionMembre,
+    );
+    if (choisie != null) setState(() => _entreesMembres[p] = choisie);
+  }
+
   Future<void> _choisirEntree() async {
     final maintenant = ref.read(horlogeProvider)();
     final choisie = await showDatePicker(
@@ -195,36 +211,37 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
             // l'effet et le rattrapage se lisent dans la carte dessous.
             // 6.7 T4/T7 : la date d'entrée se saisit en dur (jj/MM/aaaa, frappe qui
             // REMPLACE) ou au sélecteur français ; invalide ferme le bouton, cause sous le champ.
-            if (inscrire)
-              TextFormField(
-                key: const Key('champ-date-entree'),
-                controller: _entreeTexte,
-                keyboardType: TextInputType.datetime,
-                decoration: InputDecoration(
-                  labelText: AppTexts.dateEntree,
-                  hintText: AppTexts.hintDateEntree,
-                  errorText: _erreurEntree,
-                  suffixIcon: IconButton(
-                    key: const Key('bouton-selecteur-date-entree'),
-                    icon: const Icon(Icons.calendar_today_outlined),
-                    onPressed: _choisirEntree,
-                  ),
+            // T10 (terrain 29/12) : la date se saisit AUSSI hors session —
+            // la famille naît à la date choisie, pas à « aujourd'hui » imposé.
+            TextFormField(
+              key: const Key('champ-date-entree'),
+              controller: _entreeTexte,
+              keyboardType: TextInputType.datetime,
+              decoration: InputDecoration(
+                labelText: AppTexts.dateEntree,
+                hintText: AppTexts.hintDateEntree,
+                errorText: _erreurEntree,
+                suffixIcon: IconButton(
+                  key: const Key('bouton-selecteur-date-entree'),
+                  icon: const Icon(Icons.calendar_today_outlined),
+                  onPressed: _choisirEntree,
                 ),
-                validator: (_) => _erreurEntree,
-                onChanged: (v) => setState(() {
-                  if (v.trim().isEmpty) {
-                    _entree = null;
-                    _erreurEntree = null;
-                  } else {
-                    final date = AppFormats.parseDate(v);
-                    _erreurEntree = date == null
-                        ? AppTexts.erreurDateInvalide
-                        : null;
-                    if (date != null) _entree = date;
-                  }
-                }),
               ),
-            if (inscrire) const SizedBox(height: AppSpacing.m),
+              validator: (_) => _erreurEntree,
+              onChanged: (v) => setState(() {
+                if (v.trim().isEmpty) {
+                  _entree = null;
+                  _erreurEntree = null;
+                } else {
+                  final date = AppFormats.parseDate(v);
+                  _erreurEntree = date == null
+                      ? AppTexts.erreurDateInvalide
+                      : null;
+                  if (date != null) _entree = date;
+                }
+              }),
+            ),
+            const SizedBox(height: AppSpacing.m),
             TextFormField(
               key: const Key('champ-recherche-membre'),
               controller: _recherche,
@@ -245,10 +262,46 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
                 child: Text(AppTexts.choisirPersonne),
               ),
+            // T10 : chaque membre porte SA date d'inclusion (tap = choix) ;
+            // sans date saisie, il suit la date d'entrée de la famille.
             for (final p in _choisis)
-              Chip(
-                label: Text(p.nomComplet),
-                onDeleted: () => setState(() => _choisis.remove(p)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        p.nomComplet,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: Key('date-membre-${p.nomComplet}'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(
+                        Icons.calendar_today_outlined,
+                        size: AppSizes.icone,
+                      ),
+                      label: Text(
+                        _entreesMembres[p] == null
+                            ? AppTexts.dateInclusionMembre
+                            : AppFormats.date(_entreesMembres[p]!),
+                      ),
+                      onPressed: () => _choisirDateMembre(p),
+                    ),
+                    IconButton(
+                      key: Key('retirer-membre-${p.nomComplet}'),
+                      icon: const Icon(Icons.close),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() {
+                        _entreesMembres.remove(p);
+                        _choisis.remove(p);
+                      }),
+                    ),
+                  ],
+                ),
               ),
             if (_choisis.isEmpty && _sansMembre)
               Padding(
@@ -368,11 +421,15 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
         _inscrire;
     try {
       // Membres « à la volée » : personne d'abord, puis la famille les référence.
+      // T10 : la date d'inclusion saisie par personne part au moteur.
       final ids = <int>[];
+      final membreEntrees = <int, DateTime>{};
       for (final p in _choisis) {
-        ids.add(
-          p.id ?? await service.creerPersonne(nom: p.nom, prenom: p.prenom),
-        );
+        final id =
+            p.id ?? await service.creerPersonne(nom: p.nom, prenom: p.prenom);
+        ids.add(id);
+        final date = _entreesMembres[p];
+        if (date != null) membreEntrees[id] = date;
       }
       if (inscrire) {
         await service.creerFamille(
@@ -381,13 +438,17 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
           // 6.7 T4 : la date SAIISIE part au moteur (défaut aujourd'hui) —
           // l'effet et les lignes se calculent là, pas à l'écran.
           dateEntree: _entreeCourante,
+          membreEntrees: membreEntrees,
         );
       } else {
         // D36 : « ne pas inscrire » — la famille naît sans adhésion de
         // session, ses membres rattachés quand même (règle 5 d'effet).
+        // T10 : la date SAIISIE aussi hors session (pas de « aujourd'hui » imposé).
         await service.creerFamilleHorsSession(
           nom: _nom.text.trim(),
           membres: ids,
+          dateEntree: _entreeCourante,
+          membreEntrees: membreEntrees,
         );
       }
       messenger.showSnackBar(

@@ -105,7 +105,12 @@ class MembershipService {
         familleId: familleId,
         debut: reelle,
       );
-      final effet = await _moisEffet(familleId, adhesion.periode.debutEffet);
+      // T10 (arbitrage utilisateur 29/12) : date explicite = saisie
+      // d'histoire, effet au 1ᵉʳ du mois saisi, comme à la création ; la
+      // glissade règle 7 ne vaut que pour le défaut sans date.
+      final effet = dateRejoindre == null
+          ? await _moisEffet(familleId, adhesion.periode.debutEffet)
+          : adhesion.periode.debutEffet;
       final gardee = adhesion.periode.debutEffet == effet
           ? adhesion
           : adhesion.copyWithPeriode(PeriodeEffet(debutEffet: effet));
@@ -129,6 +134,70 @@ class MembershipService {
       // transaction du geste (règle 31).
       await _reconcilier(familleId, premierDuMois(reelle));
       return gardee.copyWith(id: id);
+    });
+  }
+
+  /// T10 (arbitrage utilisateur 29/12) : la date d'inclusion d'un membre en
+  /// cours se **ressaisit** — une date choisie est une saisie d'histoire,
+  /// l'effet est le 1ᵉʳ du mois saisi (jamais la glissade règle 7). Une
+  /// période clôturée est du passé intouchable ; le chevauchement avec une
+  /// autre période de la même personne dans la même famille est refusé.
+  Future<AdhesionFamille> changerDateMembre({
+    required int adhesionId,
+    required DateTime dateRejoindre,
+    required int auteur,
+    required DateTime date,
+  }) async {
+    final reelle = dateOnly(dateRejoindre);
+    if (reelle.isAfter(dateOnly(horloge()))) {
+      throw ValidationError('La date d’inclusion ne peut pas être future.');
+    }
+    final courante = await _familles.adhesionFamilleParId(adhesionId);
+    if (courante == null) {
+      throw ValidationError('Adhésion $adhesionId introuvable.');
+    }
+    if (!courante.estEnCours) {
+      throw IllegalTransitionError(
+        'Période clôturée : le passé d’un membre ne se réécrit pas.',
+      );
+    }
+    final personne = await _personneOuErreur(courante.personneId);
+    final effet = premierDuMois(reelle);
+
+    return _familles.transaction(() async {
+      await _verifierReentree(
+        courante.familleId,
+        personne,
+        effet,
+        exclureId: adhesionId,
+      );
+      final maj = AdhesionFamille(
+        id: courante.id,
+        personneId: courante.personneId,
+        familleId: courante.familleId,
+        debut: reelle,
+        periode: PeriodeEffet(debutEffet: effet),
+      );
+      await _familles.majAdhesionFamille(maj);
+      await _familles.journaliser(
+        JournalAudit.tracer(
+          objet: 'Adhesion',
+          objetId: adhesionId,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: dateOnly(date),
+          champ: 'debutEffet',
+          valeurAvant: libelleMoisFr(courante.periode.debutEffet),
+          valeurApres: libelleMoisFr(effet),
+          motif: '${personne.nomComplet} : date d’inclusion ressaisie',
+        ),
+      );
+      // Les deux fenêtres (avant et après) sont rouvertes à la réconciliation.
+      final depuis = effet.isBefore(courante.periode.debutEffet)
+          ? effet
+          : courante.periode.debutEffet;
+      await _reconcilier(courante.familleId, depuis);
+      return maj;
     });
   }
 
@@ -403,10 +472,11 @@ class MembershipService {
   Future<void> _verifierReentree(
     int familleId,
     Personne personne,
-    DateTime effet,
-  ) async {
+    DateTime effet, {
+    int? exclureId,
+  }) async {
     for (final a in await _familles.membresDeFamille(familleId)) {
-      if (a.personneId != personne.id) continue;
+      if (a.personneId != personne.id || a.id == exclureId) continue;
       if (!periodesChevauchent(
         effet,
         null,

@@ -156,8 +156,11 @@ void main() {
           auteur: 1,
           date: _maintenant,
         );
-        // max(01/02, 01/03) = 01/03 — aucun mois ouvert n'est reecrit.
-        expect(a.periode.debutEffet, DateTime(2026, 3, 1));
+        // T10 (arbitrage terrain 29/12, utilisateur) : une date EXPLICITE est
+        // une saisie d'histoire — effet au 1er du mois saisi, jamais glissé
+        // (la glissade inventait un futur que l'aperçu ne promettait pas).
+        // La regle 7 ne vaut plus que pour l'ajout SANS date (defaut : aujourd'hui).
+        expect(a.periode.debutEffet, DateTime(2026, 1, 1));
         expect(a.debut, DateTime(2026, 1, 15));
       },
     );

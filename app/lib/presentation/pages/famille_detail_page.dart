@@ -953,6 +953,8 @@ class FamilleDetailPage extends ConsumerWidget {
           _retirer(context, ref, famille, l);
         } else if (v == 'transfert') {
           _transfere(context, ref, famille, l);
+        } else if (v == 'date') {
+          _changerDate(context, ref, l);
         } else if (v == 'fiche') {
           // S24 : la fiche personne est la source de son identité ; l'accès
           // passe par le membre, l'écriture reste tracée là-bas.
@@ -960,6 +962,17 @@ class FamilleDetailPage extends ConsumerWidget {
         }
       },
       itemBuilder: (context) => [
+        // T10 : la date d'inclusion d'un membre en cours se ressaisit
+        // (une période clôturée n'a pas de menu — le passé ne se réécrit pas).
+        const PopupMenuItem(
+          key: Key('menu-changer-date-membre'),
+          value: 'date',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.edit_calendar_outlined),
+            title: Text(AppTexts.changerDateInclusion),
+          ),
+        ),
         PopupMenuItem(
           value: 'retirer',
           child: ListTile(
@@ -986,6 +999,32 @@ class FamilleDetailPage extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+
+  /// T10 : le membre en cours voit sa date d'inclusion ressaisie ici ;
+  /// l'effet suit le 1ᵉʳ du mois saisi, la réconciliation suit (domaine).
+  Future<void> _changerDate(
+    BuildContext context,
+    WidgetRef ref,
+    MembreAvecNom l,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: AppSpacing.m,
+            right: AppSpacing.m,
+            top: AppSpacing.s,
+            bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+          ),
+          child: SingleChildScrollView(
+            child: _FeuilleDateMembre(adhesionId: l.adhesion.id!, nom: l.nom),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1666,10 +1705,35 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
   Famille? _choisiAilleurs;
   bool _enCours = false;
 
+  // T10 (arbitrage utilisateur 29/12) : la date d'inclusion se SAISIT
+  // (jj/MM/aaaa ou sélecteur) ; sans frappe, défaut = règle 7 du moteur.
+  DateTime? _entree;
+  final _entreeTexte = TextEditingController();
+  String? _erreurEntree;
+
   @override
   void dispose() {
     _recherche.dispose();
+    _entreeTexte.dispose();
     super.dispose();
+  }
+
+  Future<void> _choisirEntree() async {
+    final maintenant = ref.read(horlogeProvider)();
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _entree ?? premierDuMois(maintenant),
+      firstDate: DateTime(maintenant.year - 5, 1, 1),
+      lastDate: maintenant,
+      helpText: AppTexts.dateInclusionMembre,
+    );
+    if (choisie != null) {
+      setState(() {
+        _entree = choisie;
+        _entreeTexte.text = AppFormats.date(choisie);
+        _erreurEntree = null;
+      });
+    }
   }
 
   /// Le mois d'effet que le moteur choisira (mêmes lectures que lui, même
@@ -1690,7 +1754,11 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
   @override
   Widget build(BuildContext context) {
     final terme = _recherche.text.trim();
-    final effet = _moisEffet(ref);
+    // T10 : date saisie = effet lu par la carte, identique au moteur
+    // (1ᵉʳ du mois saisi, sans glissade) ; sans date, règle 7 inchangée.
+    final effet = _erreurEntree == null && _entree != null
+        ? premierDuMois(_entree!)
+        : _moisEffet(ref);
     // I3 : l'aperçu calcule au tarif du mois d'effet, pas au tarif du jour.
     final tarif = effet == null ? null : _tarifAu(ref, effet);
     final membres = ref.watch(membresAvecNomProvider(widget.familleId));
@@ -1776,6 +1844,38 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
                   ],
                 ),
               ),
+        // T10 : la date d'inclusion se saisit ici (pattern T7 : frappe qui
+        // remplace + sélecteur français) ; invalide ferme le bouton, cause sous le champ.
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+          child: TextFormField(
+            key: const Key('champ-date-ajout-membre'),
+            controller: _entreeTexte,
+            keyboardType: TextInputType.datetime,
+            decoration: InputDecoration(
+              labelText: AppTexts.dateInclusionMembre,
+              hintText: AppTexts.hintDateEntree,
+              errorText: _erreurEntree,
+              suffixIcon: IconButton(
+                key: const Key('bouton-selecteur-date-ajout-membre'),
+                icon: const Icon(Icons.calendar_today_outlined),
+                onPressed: _choisirEntree,
+              ),
+            ),
+            onChanged: (v) => setState(() {
+              if (v.trim().isEmpty) {
+                _entree = null;
+                _erreurEntree = null;
+              } else {
+                final date = AppFormats.parseDate(v);
+                _erreurEntree = date == null
+                    ? AppTexts.erreurDateInvalide
+                    : null;
+                if (date != null) _entree = date;
+              }
+            }),
+          ),
+        ),
         if (_choisiAilleurs != null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
@@ -1847,7 +1947,11 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
           width: double.infinity,
           child: FilledButton(
             key: const Key('bouton-confirmer-ajouter-membre'),
-            onPressed: _choisiId != null && !_enCours && _choisiAilleurs == null
+            onPressed:
+                _choisiId != null &&
+                    !_enCours &&
+                    _choisiAilleurs == null &&
+                    _erreurEntree == null
                 ? _ajouter
                 : null,
             child: Text(
@@ -1892,6 +1996,8 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
       final a = await service.ajouterMembre(
         familleId: widget.familleId,
         personneId: personneId,
+        // T10 : la date SAIISIE part au moteur (défaut = règle 7).
+        dateRejoindre: _entree,
         auteur: auteurIdCourant(ref),
         date: ref.read(horlogeProvider)(),
       );
@@ -1912,6 +2018,127 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
       messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
       if (mounted) setState(() => _enCours = false);
     }
+  }
+}
+
+/// T10 : feuille de ressaisie de la date d'inclusion d'un membre en cours
+/// (menu S08) — pattern T7 : frappe jj/MM/aaaa + sélecteur, invalide ferme
+/// le bouton, la cause se lit sous le champ.
+class _FeuilleDateMembre extends ConsumerStatefulWidget {
+  const _FeuilleDateMembre({required this.adhesionId, required this.nom});
+
+  final int adhesionId;
+  final String nom;
+
+  @override
+  ConsumerState<_FeuilleDateMembre> createState() => _FeuilleDateMembreState();
+}
+
+class _FeuilleDateMembreState extends ConsumerState<_FeuilleDateMembre> {
+  final _texte = TextEditingController();
+  DateTime? _date;
+  String? _erreur;
+  bool _enCours = false;
+
+  @override
+  void dispose() {
+    _texte.dispose();
+    super.dispose();
+  }
+
+  Future<void> _choisir() async {
+    final maintenant = ref.read(horlogeProvider)();
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _date ?? premierDuMois(maintenant),
+      firstDate: DateTime(maintenant.year - 5, 1, 1),
+      lastDate: maintenant,
+      helpText: AppTexts.dateInclusionMembre,
+    );
+    if (choisie != null) {
+      setState(() {
+        _date = choisie;
+        _texte.text = AppFormats.date(choisie);
+        _erreur = null;
+      });
+    }
+  }
+
+  Future<void> _enregistrer() async {
+    if (_date == null || _enCours) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    setState(() => _enCours = true);
+    try {
+      await ref
+          .read(membershipServiceProvider)
+          .changerDateMembre(
+            adhesionId: widget.adhesionId,
+            dateRejoindre: _date!,
+            auteur: auteurIdCourant(ref),
+            date: ref.read(horlogeProvider)(),
+          );
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.dateInclusionModifiee)),
+      );
+      navigator.pop();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+      if (mounted) setState(() => _enCours = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          AppTexts.changerDateInclusion,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(widget.nom),
+        const SizedBox(height: AppSpacing.s),
+        TextFormField(
+          key: const Key('champ-date-changer-membre'),
+          controller: _texte,
+          keyboardType: TextInputType.datetime,
+          decoration: InputDecoration(
+            labelText: AppTexts.dateInclusionMembre,
+            hintText: AppTexts.hintDateEntree,
+            errorText: _erreur,
+            suffixIcon: IconButton(
+              key: const Key('bouton-selecteur-date-changer-membre'),
+              icon: const Icon(Icons.calendar_today_outlined),
+              onPressed: _choisir,
+            ),
+          ),
+          onChanged: (v) => setState(() {
+            if (v.trim().isEmpty) {
+              _date = null;
+              _erreur = null;
+            } else {
+              final date = AppFormats.parseDate(v);
+              _erreur = date == null ? AppTexts.erreurDateInvalide : null;
+              if (date != null) _date = date;
+            }
+          }),
+        ),
+        const SizedBox(height: AppSpacing.s),
+        SizedBox(
+          key: const Key('bouton-confirmer-changer-date'),
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: _date != null && !_enCours && _erreur == null
+                ? _enregistrer
+                : null,
+            child: const Text(AppTexts.enregistrer),
+          ),
+        ),
+      ],
+    );
   }
 }
 

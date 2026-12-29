@@ -1,4 +1,5 @@
 import '../../data/datasources/database.dart';
+import '../../data/datasources/drift_variable.dart';
 import '../errors.dart';
 import '../models/adhesion_cotisation.dart';
 import '../models/adhesion_famille.dart';
@@ -80,6 +81,7 @@ class FamilleService {
     required List<int> membres,
     DateTime? dateEntree,
     int? sessionId,
+    Map<int, DateTime> membreEntrees = const {},
   }) async {
     final entree = dateEntree ?? horloge();
     final session = await _sessionValide(sessionId, entree);
@@ -98,7 +100,7 @@ class FamilleService {
         await _ajouterMembre(
           familleId: familleId,
           personneId: personneId,
-          entree: entree,
+          entree: membreEntrees[personneId] ?? entree,
         );
       }
 
@@ -115,10 +117,13 @@ class FamilleService {
   /// session, ni cotisation ; la famille garde ses membres (règle 5
   /// d'effet) et sa réintégration passe par la reconduction. Aucun contrôle
   /// de session : c'est précisément le geste « ne pas inscrire ».
+  /// [membreEntrees] : date d'inclusion explicite par personne ; à défaut,
+  /// la [dateEntree] de la famille.
   Future<Famille> creerFamilleHorsSession({
     required String nom,
     required List<int> membres,
     DateTime? dateEntree,
+    Map<int, DateTime> membreEntrees = const {},
   }) async {
     final entree = dateEntree ?? horloge();
     final famille = Famille.creer(nom: nom, dateCreation: dateOnly(entree));
@@ -128,7 +133,7 @@ class FamilleService {
         await _ajouterMembre(
           familleId: familleId,
           personneId: personneId,
-          entree: entree,
+          entree: membreEntrees[personneId] ?? entree,
         );
       }
       return famille.copyWith(id: familleId);
@@ -174,6 +179,9 @@ class FamilleService {
         sessionId: sessionId,
         dateDebut: entree,
       );
+      // T10 (terrain 29/12, arbitrage utilisateur) : aucune retouche des
+      // dates de membres ici — la date d'inclusion se SAISIT (création de
+      // famille, + Membre, ou « Changer la date d'inclusion »).
       // 6.7 T3 : réconciliation nue dans la transaction de l'inscription.
       await _reconcilier(sessionId, familleId, entree);
       return adhesion;
@@ -374,12 +382,23 @@ class FamilleService {
   }
 
   /// Consultation : famille + toutes ses adhésions + tous ses membres.
-  Stream<FamilleDetail> watchFamille(int familleId) async* {
-    yield FamilleDetail(
+  /// Avec db, flux vivant (T10) : toute écriture sur ces trois tables relit.
+  Stream<FamilleDetail> watchFamille(int familleId) {
+    Future<FamilleDetail> lire() async => FamilleDetail(
       famille: await _familleOuErreur(familleId),
       adhesionsCotisation: await _familles.adhesionsDeFamille(familleId),
       membres: await _familles.membresDeFamille(familleId),
     );
+    final db = _db;
+    if (db == null) return Stream.fromFuture(lire());
+    return db
+        .customSelect(
+          'SELECT 1 AS n FROM familles WHERE id = ?',
+          variables: [DriftVariable.sqlInt(familleId)],
+          readsFrom: {db.familles, db.adhesionCotisations, db.adhesionFamilles},
+        )
+        .watch()
+        .asyncMap((_) => lire());
   }
 
   /// Familles inscrites dans [sessionId] (une adhésion = une famille).

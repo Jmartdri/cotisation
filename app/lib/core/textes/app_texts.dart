@@ -196,6 +196,9 @@ abstract final class AppTexts {
   static const String motifRetrait = 'Retrait';
   static const String motifAutre = 'Autre';
   static const String dateEntree = 'Date d\'entrée';
+  static const String dateInclusionMembre = 'Date d\'inclusion';
+  static const String changerDateInclusion = 'Changer la date d\'inclusion';
+  static const String dateInclusionModifiee = 'Date d\'inclusion modifiée.';
   static const String aucuneFamille =
       'Aucune famille dans cette session : créez-en une pour cotiser.';
   static const String aucunePersonne = 'Aucune personne trouvée.';
