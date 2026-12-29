@@ -207,18 +207,18 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
               ),
             ),
             const SizedBox(height: AppSpacing.m),
-            // 6.7 T4 : la date d'entrée se saisit (défaut aujourd'hui) ;
-            // l'effet et le rattrapage se lisent dans la carte dessous.
             // 6.7 T4/T7 : la date d'entrée se saisit en dur (jj/MM/aaaa, frappe qui
             // REMPLACE) ou au sélecteur français ; invalide ferme le bouton, cause sous le champ.
             // T10 (terrain 29/12) : la date se saisit AUSSI hors session —
             // la famille naît à la date choisie, pas à « aujourd'hui » imposé.
+            // 29/12 (question terrain) : le libellé dit ce qu'elle fait — une
+            // seule date pour la naissance de la famille ET son entrée session.
             TextFormField(
               key: const Key('champ-date-entree'),
               controller: _entreeTexte,
               keyboardType: TextInputType.datetime,
               decoration: InputDecoration(
-                labelText: AppTexts.dateEntree,
+                labelText: AppTexts.dateEntreeFamille,
                 hintText: AppTexts.hintDateEntree,
                 errorText: _erreurEntree,
                 suffixIcon: IconButton(
