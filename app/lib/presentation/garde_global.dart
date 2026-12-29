@@ -5,25 +5,12 @@ import 'auth_controller.dart';
 import 'verrou_controllers.dart';
 import 'verrou_page.dart';
 
-/// Garde GLOBAL de session (6.3, task 6) : posé AU-DESSUS du routeur, il
-/// remplace TOUTE la navigation (coque ET routes poussées) par la porte S27
-/// quand [porteFermee] est vrai. Une route poussée (fiche, formulaire,
-/// sous-écran de Plus) vit au-dessus du shell : sans ce garde, un verrou
-/// réarmé pendant qu'elle est ouverte la laisserait visible et interactive
-/// avec une session valide — des écritures passeraient porte fermée.
-///
-/// Ne regarde JAMAIS `demarrageOuvertureProvider` : le rattrapage A23
-/// n'appartient qu'au shell (coque montée = déverrouillée). Le garde global
-/// ne fait que laisser passer ou masquer le sous-arbre du routeur.
-///
-/// La levée ([ControleurVerrou.lever], état false) démonte la porte dans le
-/// même frame : la décision est un booléen piloté par l'état, jamais une
-/// navigation post-frame.
+/// Garde GLOBAL (6.7 T6) : peint la porte S27 en couche au-dessus du routeur,
+/// sans le remplacer — le sous-arbre reste monté porte fermée (State survit).
 class GardeGlobal extends ConsumerStatefulWidget {
   const GardeGlobal({required this.enfant, super.key});
 
-  /// Sous-arbre du routeur (chaque page, push compris), peint tel quel quand
-  /// la porte est ouverte.
+  /// Sous-arbre du routeur (chaque page, push compris).
   final Widget enfant;
 
   @override
@@ -31,39 +18,49 @@ class GardeGlobal extends ConsumerStatefulWidget {
 }
 
 class _GardeGlobalState extends ConsumerState<GardeGlobal> {
-  /// Latch de première résolution — la même loi qu'AppShell, appliquée au
-  /// sous-arbre que ce garde POSSÈDE (revue finale 6.3) : le blanc n'existe
-  /// que pour la restauration à froid. Un `AsyncLoading` ultérieur est un
-  /// `connexion` en cours DERRIÈRE la porte ; peindre le blanc à ce moment-
-  /// là démonterait VerrouPage (son Navigator, son champ PIN) en plein
-  /// déverrouillage, et la continuation orpheline (`if (!mounted) return`)
-  /// ne lèverait jamais le verrou — porte éternelle.
+  /// Le blanc n'existe qu'à la restauration à froid ; plus tard ce serait un
+  /// login derrière la porte, et le peindre démonterait VerrouPage en plein PIN.
   bool _identiteResolue = false;
 
   @override
   Widget build(BuildContext context) {
     final identite = ref.watch(authControllerProvider);
-    // Le verrou est monté dès le premier frame : son armement à froid écoute
-    // la résolution de l'identité (voir `ControleurVerrou`).
     final verrou = ref.watch(controleurVerrouProvider);
     if (!_identiteResolue) {
       if (identite.isLoading) {
-        // Restauration à froid : ni porte (elle jugerait pose vs saisie sur
-        // une identité fictive), ni navigation (son contenu attend l'identité).
         return const Scaffold(body: SizedBox.shrink());
       }
       _identiteResolue = true;
     }
-    if (porteFermee(identite, verrou)) {
-      // Le sous-arbre du routeur (et son Navigator/Overlay) est retiré :
-      // la porte est peinte dans SON PROPRE Navigator, sinon son champ PIN
-      // (EditableText) n'a aucun Overlay et casse le framework dès qu'on
-      // interagit avec lui.
-      return Navigator(
-        pages: const [MaterialPage(child: VerrouPage(mode: VerrouMode.porte))],
-        onDidRemovePage: (_) {},
-      );
-    }
-    return widget.enfant;
+    final porte = porteFermee(identite, verrou);
+    // Sous-arbre vivant sous trois verrous complémentaires : Focus (focus +
+    // clavier), Absorb+Ignore (tap), Offstage (peinture).
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: porte,
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            descendantsAreFocusable: !porte,
+            child: AbsorbPointer(
+              absorbing: porte,
+              child: IgnorePointer(ignoring: porte, child: widget.enfant),
+            ),
+          ),
+        ),
+        if (porte)
+          Navigator(
+            // La porte a son propre Navigator : son champ PIN trouve l'Overlay
+            // dont EditableText a besoin, les pages du routeur en étant hors arbre.
+            key: const Key('garde-porte'),
+            pages: const [
+              MaterialPage(child: VerrouPage(mode: VerrouMode.porte)),
+            ],
+            onDidRemovePage: (_) {},
+          ),
+      ],
+    );
   }
 }
