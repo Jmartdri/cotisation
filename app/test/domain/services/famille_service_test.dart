@@ -145,7 +145,7 @@ void main() {
         service.inscrireFamilleDansSession(
           familleId: f.famille.id!,
           sessionId: 1,
-          dateDebut: DateTime(2026, 2, 1),
+          dateEntree: DateTime(2026, 2, 1),
         ),
         throwsA(isA<OverlapError>()),
       );
@@ -176,7 +176,7 @@ void main() {
         final nouvelle = await service.inscrireFamilleDansSession(
           familleId: creee.famille.id!,
           sessionId: 1,
-          dateDebut: DateTime(2026, 2, 1),
+          dateEntree: DateTime(2026, 2, 1),
         );
         expect(nouvelle.estActive, isTrue);
         // 6.7 (règle 4 neuve) : entrée au 01/02 → effet au 01/02 — le mois de

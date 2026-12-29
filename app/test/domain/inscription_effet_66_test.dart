@@ -77,7 +77,7 @@ void main() {
         final adhesion = await service.inscrireFamilleDansSession(
           familleId: hors.id!,
           sessionId: 1,
-          dateDebut: DateTime(2026, 12, 26),
+          dateEntree: DateTime(2026, 12, 26),
         );
 
         expect(adhesion.estActive, isTrue);
@@ -99,7 +99,7 @@ void main() {
         service.inscrireFamilleDansSession(
           familleId: hors.id!,
           sessionId: 1,
-          dateDebut: DateTime(2026, 12, 26),
+          dateEntree: DateTime(2026, 12, 26),
         ),
         throwsA(
           isA<SessionTermineeError>().having(

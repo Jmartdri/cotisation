@@ -140,11 +140,15 @@ class FamilleService {
   /// Garde R5 (6.6, D1bis) : la session **clôturée** refuse l'inscription —
   /// le message nomme la reconduction. Une session active au terme dépassé
   /// reste inscriptible (arbitrage 26/12 : « active tant que non clôturée »).
+  ///
+  /// 6.7 T9 : [dateEntree] optionnelle — l'effet suit le 1ᵉʳ du mois saisi
+  /// et la réconciliation crée les lignes dues (rattrapage) ; défaut : mois courant.
   Future<AdhesionCotisation> inscrireFamilleDansSession({
     required int familleId,
     required int sessionId,
-    required DateTime dateDebut,
+    DateTime? dateEntree,
   }) async {
+    final entree = dateEntree ?? horloge();
     final existante = await _familles.adhesionActive(familleId);
     if (existante != null) {
       throw OverlapError(
@@ -168,10 +172,10 @@ class FamilleService {
       final adhesion = await _inscrire(
         familleId: familleId,
         sessionId: sessionId,
-        dateDebut: dateDebut,
+        dateDebut: entree,
       );
       // 6.7 T3 : réconciliation nue dans la transaction de l'inscription.
-      await _reconcilier(sessionId, familleId, dateDebut);
+      await _reconcilier(sessionId, familleId, entree);
       return adhesion;
     });
   }

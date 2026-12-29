@@ -286,7 +286,7 @@ void main() {
       await annuaire.inscrireFamilleDansSession(
         familleId: f,
         sessionId: s,
-        dateDebut: DateTime(2026, 12, 1),
+        dateEntree: DateTime(2026, 12, 1),
       );
 
       final r = await reconcilier(s, f, DateTime(2026, 11, 1));
@@ -535,7 +535,7 @@ void main() {
       final retardee = await annuaire.inscrireFamilleDansSession(
         familleId: horsSession.id!,
         sessionId: s,
-        dateDebut: DateTime(2026, 8, 15),
+        dateEntree: DateTime(2026, 8, 15),
       );
       expect(retardee.estActive, isTrue);
 

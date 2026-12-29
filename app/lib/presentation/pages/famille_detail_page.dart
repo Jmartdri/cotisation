@@ -15,6 +15,7 @@ import '../../core/widgets/status_chip.dart';
 import '../../data/datasources/database.dart'
     show MoisFamille, TransactionEntry;
 import '../../domain/models/famille.dart';
+import '../../domain/models/session.dart';
 import '../../domain/services/famille_service.dart' show FamilleDetail;
 import '../../domain/services/membership_service.dart' show MembershipService;
 import '../../domain/values/date_effects.dart' show moisSuivant, premierDuMois;
@@ -794,28 +795,17 @@ class FamilleDetailPage extends ConsumerWidget {
   /// confirmation possible. Les gardes « déjà inscrite » (OverlapError) et
   /// session clôturée (SessionTermineeError) vivent dans le moteur (T3) ;
   /// l'erreur remontée s'affiche telle quelle via `messageErreur`.
+  /// 6.7 T9 : la date d'adhésion se saisit (patron T7, défaut 1ᵉʳ du mois
+  /// courant) et le rattrapage se lit sur la carte de l'aperçu du moteur.
   Future<void> _feuilleInscrireSession(
     BuildContext context,
     WidgetRef ref,
     Famille famille,
   ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final service = ref.read(familleServiceProvider);
-    final maintenant = ref.read(horlogeProvider)();
     final session = ref.read(sessionCouranteProvider);
     final cible = session != null && session.statut == StatutSession.active
         ? session
         : null;
-    // Effet annoncé (règle 7, 6.7) : max(1ᵉʳ du mois courant, premier mois
-    // non ouvert de la session cible) — la formule du moteur, pas un calcul
-    // parallèle.
-    final plancher = premierDuMois(maintenant);
-    final nonOuvert = cible?.id == null
-        ? null
-        : ref.read(premierMoisNonOuvertProvider(cible!.id!));
-    final effet = nonOuvert != null && nonOuvert.isAfter(plancher)
-        ? nonOuvert
-        : plancher;
     // D2 — sans session active, la feuille NOMME la cause (jamais muette).
     String? explication;
     if (cible == null) {
@@ -830,96 +820,23 @@ class FamilleDetailPage extends ConsumerWidget {
           ? AppTexts.inscrireAucuneSessionExplication
           : AppTexts.inscrireSessionClotureeExplication(clotureeLibelle);
     }
-    if (!context.mounted) return;
-    Object? erreur;
-    var enCours = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: StatefulBuilder(
-          builder: (sheetContext, rejoue) => Padding(
-            key: const Key('feuille-inscrire-session'),
-            padding: const EdgeInsets.all(AppSpacing.m),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppTexts.inscrireASession,
-                  style: Theme.of(sheetContext).textTheme.titleMedium,
-                ),
-                const SizedBox(height: AppSpacing.s),
-                if (cible != null) ...[
-                  Text(AppTexts.inscrireSessionCible(cible.libelle)),
-                  Text(
-                    AppTexts.inscrireSessionDates(
-                      AppFormats.date(cible.dateDebut),
-                      AppFormats.date(cible.dateFin),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.s),
-                  Text(AppTexts.premiereFactureLe(effet)),
-                  if (erreur != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.s),
-                      child: Text(
-                        messageErreur(erreur!),
-                        key: const Key('message-erreur-inscrire'),
-                        style: TextStyle(
-                          color: AppSemantiques.de(sheetContext).attention,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: AppSpacing.s),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      key: const Key('bouton-inscrire-confirmer'),
-                      onPressed: enCours
-                          ? null
-                          : () async {
-                              rejoue(() => enCours = true);
-                              try {
-                                await service.inscrireFamilleDansSession(
-                                  familleId: famille.id!,
-                                  sessionId: cible.id!,
-                                  dateDebut: maintenant,
-                                );
-                                if (sheetContext.mounted) {
-                                  Navigator.of(sheetContext).pop();
-                                }
-                                messenger.showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      AppTexts.familleInscriteSession,
-                                    ),
-                                  ),
-                                );
-                                // Les deux listes bougent : la famille quitte
-                                // la section hors session, entre dans la
-                                // session (streams + invalidation explicite).
-                                ref
-                                  ..invalidate(famillesSessionProvider)
-                                  ..invalidate(famillesHorsSessionProvider);
-                              } catch (e) {
-                                if (sheetContext.mounted) {
-                                  rejoue(() {
-                                    erreur = e;
-                                    enCours = false;
-                                  });
-                                }
-                              }
-                            },
-                      child: const Text(AppTexts.inscrireASession),
-                    ),
-                  ),
-                ] else
-                  Text(
-                    explication!,
-                    key: const Key('message-inscrire-sans-session'),
-                  ),
-              ],
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: AppSpacing.m,
+            right: AppSpacing.m,
+            top: AppSpacing.s,
+            bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+          ),
+          child: SingleChildScrollView(
+            child: _FeuilleInscrireSession(
+              famille: famille,
+              cible: cible,
+              explication: explication,
+              maintenant: ref.read(horlogeProvider)(),
             ),
           ),
         ),
@@ -1498,6 +1415,236 @@ class FamilleDetailPage extends ConsumerWidget {
 /// premier mois non ouvert) se peint AU-DESSUS du bouton, qui reprend la
 /// personne engagée. Rien n'est écrit avant le bouton. Une fois écrit, la
 /// feuille se referme (l'ajout est dans la liste des membres, plus bas).
+/// 6.7 T9 — date d'adhésion saisie (patron T7, défaut 1ᵉʳ du mois courant),
+/// invalide = bouton fermé et cause nommée ; carte rattrapage lue du moteur (E5).
+class _FeuilleInscrireSession extends ConsumerStatefulWidget {
+  const _FeuilleInscrireSession({
+    required this.famille,
+    required this.cible,
+    required this.explication,
+    required this.maintenant,
+  });
+
+  final Famille famille;
+  final Session? cible;
+  final String? explication;
+  final DateTime maintenant;
+
+  @override
+  ConsumerState<_FeuilleInscrireSession> createState() =>
+      _FeuilleInscrireSessionState();
+}
+
+class _FeuilleInscrireSessionState
+    extends ConsumerState<_FeuilleInscrireSession> {
+  final _entreeTexte = TextEditingController();
+
+  /// Date SAIISIE (null = défaut 1ᵉʳ du mois courant) ; `_touche` distingue
+  /// une saisie d'histoire du défaut qui glisse à la règle 7 (mois non ouvert).
+  DateTime? _entree;
+  bool _touche = false;
+  String? _erreurEntree;
+  bool _enCours = false;
+  Object? _erreur;
+
+  @override
+  void initState() {
+    super.initState();
+    _entreeTexte.text = AppFormats.date(premierDuMois(widget.maintenant));
+  }
+
+  @override
+  void dispose() {
+    _entreeTexte.dispose();
+    super.dispose();
+  }
+
+  /// Source de vérité unique de l'entrée : l'objet `DateTime`, peint dans le
+  /// champ en remplacement — jamais d'append (patron T7).
+  void _poserEntree(DateTime d) {
+    setState(() {
+      _entree = d;
+      _touche = true;
+      _entreeTexte.text = AppFormats.date(d);
+      _erreurEntree = null;
+    });
+  }
+
+  Future<void> _choisirEntree() async {
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _entree ?? premierDuMois(widget.maintenant),
+      firstDate: DateTime(widget.maintenant.year - 5, 1, 1),
+      lastDate: widget.maintenant,
+      helpText: AppTexts.dateEntree,
+    );
+    if (choisie != null) _poserEntree(choisie);
+  }
+
+  Future<void> _confirmer(int sessionId, DateTime entree) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(familleServiceProvider);
+    setState(() => _enCours = true);
+    try {
+      await service.inscrireFamilleDansSession(
+        familleId: widget.famille.id!,
+        sessionId: sessionId,
+        dateEntree: entree,
+      );
+      if (mounted) Navigator.of(context).pop();
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.familleInscriteSession)),
+      );
+      // Les deux listes bougent : la famille quitte la section hors session,
+      // entre dans la session (streams + invalidation explicite).
+      ref
+        ..invalidate(famillesSessionProvider)
+        ..invalidate(famillesHorsSessionProvider);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _erreur = e;
+          _enCours = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cible = widget.cible;
+    final plancher = premierDuMois(widget.maintenant);
+    final entree = _entree ?? plancher;
+    final effetMensuel = premierDuMois(entree);
+    final nonOuvert = cible?.id == null
+        ? null
+        : ref.watch(premierMoisNonOuvertProvider(cible!.id!));
+    // Le défaut suit la règle 7 (glissade au premier mois non ouvert) ; une
+    // date touchée est une saisie d'histoire — facture annoncée = 1ᵉʳ saisi.
+    final effet =
+        !_touche && nonOuvert != null && nonOuvert.isAfter(effetMensuel)
+        ? nonOuvert
+        : effetMensuel;
+    final depuisMois = _touche ? effetMensuel : (nonOuvert ?? effet);
+    final exploitable =
+        _erreurEntree == null && !effetMensuel.isAfter(plancher);
+    final tetes = cible == null
+        ? 0
+        : ref.watch(effectifFamilleProvider(widget.famille.id!)).value ?? 0;
+    // Carte rattrapage (E5) : familleId null — pas encore d'adhésion en base,
+    // le moteur compte une ligne par tête et par mois ouvert de la fenêtre.
+    final rattrapage = cible != null && exploitable && tetes > 0
+        ? ref.watch(
+            apercuRattrapageProvider((
+              sessionId: cible.id!,
+              familleId: null,
+              effet: depuisMois,
+              tetes: tetes,
+            )),
+          )
+        : null;
+    return Column(
+      key: const Key('feuille-inscrire-session'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          AppTexts.inscrireASession,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: AppSpacing.s),
+        if (cible != null) ...[
+          Text(AppTexts.inscrireSessionCible(cible.libelle)),
+          Text(
+            AppTexts.inscrireSessionDates(
+              AppFormats.date(cible.dateDebut),
+              AppFormats.date(cible.dateFin),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s),
+          TextFormField(
+            key: const Key('champ-date-inscrire'),
+            controller: _entreeTexte,
+            keyboardType: TextInputType.datetime,
+            decoration: InputDecoration(
+              labelText: AppTexts.dateEntree,
+              hintText: AppTexts.hintDateEntree,
+              errorText: _erreurEntree,
+              suffixIcon: IconButton(
+                key: const Key('bouton-selecteur-date-inscrire'),
+                icon: const Icon(Icons.calendar_today_outlined),
+                onPressed: _choisirEntree,
+              ),
+            ),
+            onChanged: (v) => setState(() {
+              if (v.trim().isEmpty) {
+                _entree = null;
+                _touche = false;
+                _erreurEntree = null;
+              } else {
+                final date = AppFormats.parseDate(v);
+                _erreurEntree = date == null
+                    ? AppTexts.erreurDateInvalide
+                    : null;
+                _touche = date != null;
+                if (date != null) _entree = date;
+              }
+            }),
+          ),
+          const SizedBox(height: AppSpacing.s),
+          Text(AppTexts.premiereFactureLe(effet)),
+          if (rattrapage != null)
+            ...switch (rattrapage) {
+              AsyncData(:final value)
+                  when value.nbMois > 0 && value.totalBrut > 0 =>
+                [
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.s),
+                    child: ImpactPreview(
+                      key: const Key('carte-rattrapage-inscrire'),
+                      lignes: [
+                        AppTexts.rattrapageApercu(
+                          value.nbMois,
+                          AppFormats.mois(value.premier),
+                          AppFormats.mois(value.dernier),
+                          AppFormats.montant(value.totalBrut),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              _ => const <Widget>[],
+            },
+          if (_erreur != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s),
+              child: Text(
+                messageErreur(_erreur!),
+                key: const Key('message-erreur-inscrire'),
+                style: TextStyle(color: AppSemantiques.de(context).attention),
+              ),
+            ),
+          const SizedBox(height: AppSpacing.s),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              key: const Key('bouton-inscrire-confirmer'),
+              onPressed: _enCours || !exploitable
+                  ? null
+                  : () => _confirmer(cible.id!, entree),
+              child: const Text(AppTexts.inscrireASession),
+            ),
+          ),
+        ] else
+          Text(
+            widget.explication!,
+            key: const Key('message-inscrire-sans-session'),
+          ),
+      ],
+    );
+  }
+}
+
 class _AjoutMembre extends ConsumerStatefulWidget {
   const _AjoutMembre({required this.familleId, this.onProposerTransfert});
 

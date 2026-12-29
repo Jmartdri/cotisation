@@ -134,7 +134,7 @@ void main() {
       final adhesion1 = await annuaire.inscrireFamilleDansSession(
         familleId: famille1.id!,
         sessionId: s1,
-        dateDebut: DateTime(2025, 6, 30),
+        dateEntree: DateTime(2025, 6, 30),
       );
       expect(adhesion1.estActive, isTrue);
       expect(
