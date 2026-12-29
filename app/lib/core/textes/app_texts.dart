@@ -986,6 +986,26 @@ abstract final class AppTexts {
   /// SnackBar de succès après l'écriture du moteur.
   static const String familleInscriteSession = 'Famille inscrite à la session.';
 
+  // Lot 6.7 T12 — quitter la session (hors session, dettes gardées).
+  static const String quitterLaSession = 'Quitter la session';
+  static String quitterSessionCible(String libelle) =>
+      'La famille quitte la session $libelle.';
+  static const String quitterSessionEcheances =
+      'Les mois déjà dus restent dus ; les échéances futures ne naîtront '
+      'jamais. Les membres restent dans la famille.';
+  static const String familleQuitteSession = 'Famille sortie de la session.';
+  static const String boutonQuitterConfirmer = 'Quitter la session';
+
+  // Lot 6.7 T11 — réintégrer une famille sortie (mêmes personnes).
+  static const String reintegrerLaFamille = 'Réintégrer la famille';
+  static String reintegrerSessionCible(String libelle) =>
+      'La famille retrouve la session $libelle.';
+  static const String reintegrerMembresInchanges =
+      'Les mêmes personnes repartent : aucune personne ajoutée.';
+  static const String dateReintegration = 'Date de réintégration';
+  static const String familleReintegree = 'Famille réintégrée dans la session.';
+  static const String boutonReintegrerConfirmer = 'Réintégrer';
+
   // --- 6.6 T5 (R3, D4ter) : « Encaisser » sur le détail du mois ---------------
 
   /// Action d'en-tête du détail du mois : ouvre la liste des familles qui

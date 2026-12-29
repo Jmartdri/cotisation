@@ -22,7 +22,7 @@ import '../../domain/values/date_effects.dart' show moisSuivant, premierDuMois;
 import '../../domain/values/motifs.dart';
 import '../../domain/values/statuts.dart';
 import '../active_session_provider.dart'
-    show sessionCouranteProvider, sessionsClasseesProvider;
+    show sessionCouranteProvider, sessionsClasseesProvider, sessionsProvider;
 import '../auth_controller.dart' show auteurIdCourant;
 import '../caisse_controllers.dart' show TypeEcriture;
 import '../corriger_mois_feuille.dart';
@@ -797,6 +797,100 @@ class FamilleDetailPage extends ConsumerWidget {
   /// l'erreur remontée s'affiche telle quelle via `messageErreur`.
   /// 6.7 T9 : la date d'adhésion se saisit (patron T7, défaut 1ᵉʳ du mois
   /// courant) et le rattrapage se lit sur la carte de l'aperçu du moteur.
+  /// T12 — feuille « Quitter la session » : elle NOMME la session quittée et
+  /// dit le sort des échéances (dettes gardées, futures jamais dues), avec la
+  /// date de sortie éditable (défaut : aujourd'hui).
+  Future<void> _feuilleQuitterSession(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+  ) async {
+    final ouverte = ref
+        .read(familleDetailProvider(familleId))
+        .value
+        ?.adhesionsCotisation
+        .where((a) => a.periode.finEffet == null)
+        .toList();
+    final sessionOuverte = (ouverte == null || ouverte.isEmpty)
+        ? null
+        : (ref.read(sessionsProvider).value ?? const <Session>[]).firstWhere(
+            (sess) => sess.id == ouverte.first.sessionId,
+            orElse: () => Session(
+              id: ouverte.first.sessionId,
+              libelle: 'session ${ouverte.first.sessionId}',
+              dateDebut: DateTime(2000),
+              dateFin: DateTime(2000),
+              nbMois: 0,
+              statut: StatutSession.active,
+            ),
+          );
+    if (sessionOuverte == null || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(familleServiceProvider);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _FeuilleQuitterSession(
+        famille: famille,
+        session: sessionOuverte,
+        maintenant: ref.read(horlogeProvider)(),
+        onConfirmer: (date) async {
+          await service.quitterSessionFamille(
+            familleId: famille.id!,
+            dateSortie: date,
+          );
+          messenger.showSnackBar(
+            const SnackBar(content: Text(AppTexts.familleQuitteSession)),
+          );
+          ref
+            ..invalidate(famillesSessionProvider)
+            ..invalidate(famillesHorsSessionProvider);
+        },
+      ),
+    );
+  }
+
+  /// T11 — feuille « Réintégrer la famille » : mêmes personnes, session
+  /// courante, date éditée (défaut : aujourd'hui), carte effet comme T9.
+  Future<void> _feuilleReintegrer(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+  ) async {
+    final session = ref.read(sessionCouranteProvider);
+    final cible = session != null && session.statut == StatutSession.active
+        ? session
+        : null;
+    if (cible == null || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(familleServiceProvider);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _FeuilleReintegrer(
+        famille: famille,
+        session: cible,
+        maintenant: ref.read(horlogeProvider)(),
+        onConfirmer: (date) async {
+          await service.reintegrerFamille(
+            familleId: famille.id!,
+            sessionId: cible.id!,
+            dateReintegration: date,
+          );
+          messenger.showSnackBar(
+            const SnackBar(content: Text(AppTexts.familleReintegree)),
+          );
+          ref
+            ..invalidate(famillesSessionProvider)
+            ..invalidate(famillesHorsSessionProvider);
+        },
+      ),
+    );
+  }
+
+  /// T12 — feuille « Quitter la session » : nomme la session, dit le sort des
+  /// échéances, date de sortie éditable (défaut : aujourd'hui).
+
   Future<void> _feuilleInscrireSession(
     BuildContext context,
     WidgetRef ref,
@@ -869,6 +963,8 @@ class FamilleDetailPage extends ConsumerWidget {
         'secours' => context.push('/decaissement/nouveau?familleId=$familleId'),
         'renommer' => _renommer(context, ref, famille),
         'sortie' => _marquerSortie(context, ref, famille),
+        'quitter' => _feuilleQuitterSession(context, ref, famille),
+        'reintegrer' => _feuilleReintegrer(context, ref, famille),
         'historique' => context.push('/plus/audit?familleId=$familleId'),
         _ => null,
       },
@@ -924,6 +1020,31 @@ class FamilleDetailPage extends ConsumerWidget {
               contentPadding: EdgeInsets.zero,
               leading: Icon(Icons.logout),
               title: Text(AppTexts.marquerSortie),
+            ),
+          ),
+        // T12 (terrain 29/12) : quitter LA session nommée ≠ dissoudre — la
+        // famille part hors session, dettes gardées, membres inchangés.
+        if (famille.estActive && !sansAdhesionOuverte)
+          const PopupMenuItem(
+            key: Key('menu-quitter-session'),
+            value: 'quitter',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.meeting_room_outlined),
+              title: Text(AppTexts.quitterLaSession),
+            ),
+          ),
+        // T11 : la famille sortie se réintègre (mêmes personnes, date éditée).
+        if (!famille.estActive)
+          const PopupMenuItem(
+            key: Key('menu-reintegrer-famille'),
+            value: 'reintegrer',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.group_add_outlined),
+              title: Text(AppTexts.reintegrerLaFamille),
             ),
           ),
         const PopupMenuItem(
@@ -1680,6 +1801,307 @@ class _FeuilleInscrireSessionState
             key: const Key('message-inscrire-sans-session'),
           ),
       ],
+    );
+  }
+}
+
+class _FeuilleQuitterSession extends ConsumerStatefulWidget {
+  const _FeuilleQuitterSession({
+    required this.famille,
+    required this.session,
+    required this.maintenant,
+    required this.onConfirmer,
+  });
+
+  final Famille famille;
+  final Session session;
+  final DateTime maintenant;
+  final Future<void> Function(DateTime date) onConfirmer;
+
+  @override
+  ConsumerState<_FeuilleQuitterSession> createState() =>
+      _FeuilleQuitterSessionState();
+}
+
+class _FeuilleQuitterSessionState
+    extends ConsumerState<_FeuilleQuitterSession> {
+  final _texte = TextEditingController();
+  DateTime? _date;
+  String? _erreurDate;
+  bool _enCours = false;
+  Object? _erreur;
+
+  @override
+  void initState() {
+    super.initState();
+    _texte.text = AppFormats.date(widget.maintenant);
+  }
+
+  @override
+  void dispose() {
+    _texte.dispose();
+    super.dispose();
+  }
+
+  Future<void> _choisir() async {
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _date ?? widget.maintenant,
+      firstDate: DateTime(widget.maintenant.year - 5, 1, 1),
+      lastDate: widget.maintenant,
+      helpText: AppTexts.dateEntree,
+    );
+    if (choisie != null) {
+      setState(() {
+        _date = choisie;
+        _erreurDate = null;
+        _texte.text = AppFormats.date(choisie);
+      });
+    }
+  }
+
+  Future<void> _confirmer() async {
+    setState(() => _enCours = true);
+    try {
+      await widget.onConfirmer(_date ?? widget.maintenant);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _erreur = e;
+          _enCours = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: AppSpacing.m,
+          right: AppSpacing.m,
+          top: AppSpacing.s,
+          bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            key: const Key('feuille-quitter-session'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                AppTexts.quitterLaSession,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppSpacing.s),
+              Text(AppTexts.quitterSessionCible(widget.session.libelle)),
+              Text(AppTexts.quitterSessionEcheances),
+              const SizedBox(height: AppSpacing.s),
+              TextFormField(
+                key: const Key('champ-date-quitter'),
+                controller: _texte,
+                keyboardType: TextInputType.datetime,
+                decoration: InputDecoration(
+                  labelText: AppTexts.dateEntree,
+                  errorText: _erreurDate,
+                  suffixIcon: IconButton(
+                    key: const Key('bouton-selecteur-date-quitter'),
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    onPressed: _choisir,
+                  ),
+                ),
+                onChanged: (v) => setState(() {
+                  if (v.trim().isEmpty) {
+                    _date = null;
+                    _erreurDate = null;
+                  } else {
+                    final date = AppFormats.parseDate(v);
+                    _erreurDate = date == null
+                        ? AppTexts.erreurDateInvalide
+                        : null;
+                    if (date != null) _date = date;
+                  }
+                }),
+              ),
+              if (_erreur != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.s),
+                  child: Text(
+                    messageErreur(_erreur!),
+                    key: const Key('message-erreur-quitter'),
+                    style: TextStyle(
+                      color: AppSemantiques.de(context).attention,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: AppSpacing.s),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('bouton-quitter-confirmer'),
+                  onPressed: _enCours || _erreurDate != null
+                      ? null
+                      : _confirmer,
+                  child: const Text(AppTexts.boutonQuitterConfirmer),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// T11 — feuille « Réintégrer la famille » : la session cible est nommée, les
+/// personnes ne bougent pas (le texte le dit), la date se saisit (défaut :
+/// aujourd'hui, pattern T7).
+class _FeuilleReintegrer extends ConsumerStatefulWidget {
+  const _FeuilleReintegrer({
+    required this.famille,
+    required this.session,
+    required this.maintenant,
+    required this.onConfirmer,
+  });
+
+  final Famille famille;
+  final Session session;
+  final DateTime maintenant;
+  final Future<void> Function(DateTime date) onConfirmer;
+
+  @override
+  ConsumerState<_FeuilleReintegrer> createState() => _FeuilleReintegrerState();
+}
+
+class _FeuilleReintegrerState extends ConsumerState<_FeuilleReintegrer> {
+  final _texte = TextEditingController();
+  DateTime? _date;
+  String? _erreurDate;
+  bool _enCours = false;
+  Object? _erreur;
+
+  @override
+  void initState() {
+    super.initState();
+    _texte.text = AppFormats.date(widget.maintenant);
+  }
+
+  @override
+  void dispose() {
+    _texte.dispose();
+    super.dispose();
+  }
+
+  Future<void> _choisir() async {
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _date ?? widget.maintenant,
+      firstDate: DateTime(widget.maintenant.year - 5, 1, 1),
+      lastDate: widget.maintenant,
+      helpText: AppTexts.dateReintegration,
+    );
+    if (choisie != null) {
+      setState(() {
+        _date = choisie;
+        _erreurDate = null;
+        _texte.text = AppFormats.date(choisie);
+      });
+    }
+  }
+
+  Future<void> _confirmer() async {
+    setState(() => _enCours = true);
+    try {
+      await widget.onConfirmer(_date ?? widget.maintenant);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _erreur = e;
+          _enCours = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: AppSpacing.m,
+          right: AppSpacing.m,
+          top: AppSpacing.s,
+          bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            key: const Key('feuille-reintegrer-famille'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                AppTexts.reintegrerLaFamille,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppSpacing.s),
+              Text(AppTexts.reintegrerSessionCible(widget.session.libelle)),
+              Text(AppTexts.reintegrerMembresInchanges),
+              const SizedBox(height: AppSpacing.s),
+              TextFormField(
+                key: const Key('champ-date-reintegrer'),
+                controller: _texte,
+                keyboardType: TextInputType.datetime,
+                decoration: InputDecoration(
+                  labelText: AppTexts.dateReintegration,
+                  errorText: _erreurDate,
+                  suffixIcon: IconButton(
+                    key: const Key('bouton-selecteur-date-reintegrer'),
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    onPressed: _choisir,
+                  ),
+                ),
+                onChanged: (v) => setState(() {
+                  if (v.trim().isEmpty) {
+                    _date = null;
+                    _erreurDate = null;
+                  } else {
+                    final date = AppFormats.parseDate(v);
+                    _erreurDate = date == null
+                        ? AppTexts.erreurDateInvalide
+                        : null;
+                    if (date != null) _date = date;
+                  }
+                }),
+              ),
+              if (_erreur != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.s),
+                  child: Text(
+                    messageErreur(_erreur!),
+                    key: const Key('message-erreur-reintegrer'),
+                    style: TextStyle(
+                      color: AppSemantiques.de(context).attention,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: AppSpacing.s),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('bouton-reintegrer-confirmer'),
+                  onPressed: _enCours || _erreurDate != null
+                      ? null
+                      : _confirmer,
+                  child: const Text(AppTexts.boutonReintegrerConfirmer),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -510,6 +510,176 @@ class FamilleService {
     );
   }
 
+  /// T12 (terrain 29/12, arbitrage utilisateur) — la famille QUITTE la session
+  /// **courante** (celle dont elle a une adhésion ouverte) sans se dissoudre :
+  /// adhésion close au 1ᵉʳ du mois saisi (mois de sortie inclus, règle 6),
+  /// membres inchangés, dettes des mois ouverts gardées ; les échéances futures
+  /// ne naîtront jamais (`adhesionsCouvrantMois` ne la retient plus). La
+  /// famille devient « hors session », pas « sortie ».
+  Future<void> quitterSessionFamille({
+    required int familleId,
+    required DateTime dateSortie,
+  }) async {
+    final courante = await _familleOuErreur(familleId);
+    final adhesion = await _familles.adhesionActive(familleId);
+    if (adhesion == null) {
+      throw ValidationError(
+        'La famille ${courante.nom} est déjà hors session : rien à quitter.',
+      );
+    }
+    final session = await _sessions.parId(adhesion.sessionId);
+    final libelle = session?.libelle ?? 'session ${adhesion.sessionId}';
+    final reelle = dateOnly(dateSortie);
+    await _familles.transaction(() async {
+      await _familles.majAdhesionCotisation(
+        adhesion.terminer(
+          StatutAdhesionCotisation.sortieFamille,
+          dateReelle: reelle,
+        ),
+      );
+      await _journaliser(
+        JournalAudit.tracer(
+          objet: 'Famille',
+          objetId: familleId,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: reelle,
+          champ: 'session',
+          valeurAvant: libelle,
+          valeurApres: 'hors session',
+          motif:
+              'A quitté la session $libelle — échéances futures jamais dues, '
+              'mois ouverts restent dus.',
+        ),
+      );
+    });
+  }
+
+  /// T11 (terrain 29/12, arbitrage utilisateur) — réintégrer une famille
+  /// sortie ne change PAS ses personnes : seules les périodes closes par la
+  /// sortie (§4.6, motif `retrait` + `fin` datée) sont rouvertes ; les
+  /// départs personnels ne reviennent pas. La session repart à la date éditée
+  /// (défaut : date de l'action), comme une inscription T9.
+  Future<AdhesionCotisation> reintegrerFamille({
+    required int familleId,
+    required int sessionId,
+    required DateTime dateReintegration,
+  }) async {
+    final courante = await _familleOuErreur(familleId);
+    if (courante.estActive) {
+      throw IllegalTransitionError(
+        'La famille ${courante.nom} est déjà active : '
+        'réintégrer est réservé aux familles sorties.',
+      );
+    }
+    // La S12 ne clôture pas la cotisation : la réintégration la solde ici
+    // (règle 3 : une seule adhésion active) avant de réinscrire.
+    final restante = await _familles.adhesionActive(familleId);
+    final session = await _sessions.parId(sessionId);
+    if (session == null) throw ValidationError('Session introuvable.');
+    if (session.statut == StatutSession.cloturee) {
+      throw SessionTermineeError(
+        'La session ${session.libelle} est clôturée — inscrivez la famille '
+        'lors de la reconduction.',
+      );
+    }
+    final reelle = dateOnly(dateReintegration);
+    // Les périodes closes par la SORTIE (§4.6 : motif retrait + `fin` datée)
+    // reviennent ; les départs personnels (jamaisCompte ou fin sans clôture
+    // de sortie) restent clos.
+    final rouvertes = (await _familles.membresDeFamille(familleId))
+        .where(
+          (a) =>
+              !a.estEnCours &&
+              a.motifFin == MotifFinAdhesion.retrait &&
+              a.fin != null,
+        )
+        .toList();
+    final derniereFin = rouvertes
+        .map((a) => a.periode.finEffet!)
+        .fold<DateTime?>(null, (m, d) => m == null || d.isAfter(m) ? d : m);
+    // Solde à la frontière des têtes : clôturer au 1ᵉʳ du mois de sortie
+    // (inclusif) laisse la ligne de ce mois à l'ancienne adhésion, jamais
+    // annulée par la suite. Sans tête, la veille du premier effet.
+    final cloturerReelle = restante == null
+        ? null
+        : (derniereFin ?? restante.periode.debutEffet);
+    return _familles.transaction(() async {
+      if (restante != null && cloturerReelle != null) {
+        await _familles.majAdhesionCotisation(
+          restante.terminer(
+            StatutAdhesionCotisation.sortieFamille,
+            dateReelle: cloturerReelle,
+          ),
+        );
+      }
+      await _familles.majFamille(
+        courante.copyWith(statut: StatutFamille.active),
+      );
+      await _journaliser(
+        JournalAudit.tracer(
+          objet: 'Famille',
+          objetId: familleId,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: reelle,
+          champ: 'statut',
+          valeurAvant: courante.statut.name,
+          valeurApres: StatutFamille.active.name,
+          motif: 'Réintégrée dans la session ${session.libelle}',
+        ),
+      );
+      for (final a in rouvertes) {
+        // La tête reprend au 1ᵉʳ du mois de sortie (sa propre fin) : le mois
+        // de sortie reste la frontière de l'ancienne adhésion, la réouverture
+        // rend la personne présente pour les mois d'après.
+        await _familles.majAdhesionFamille(
+          AdhesionFamille(
+            id: a.id,
+            personneId: a.personneId,
+            familleId: a.familleId,
+            debut: a.debut,
+            periode: PeriodeEffet(debutEffet: a.periode.finEffet!),
+            motifFin: null,
+          ),
+        );
+      }
+      // Repartir AVANT le mois de sortie serait une réécriture d'histoire
+      // déjà facturée ; repartir AU mois de sortie reprend la frontière sans
+      // re-facturer (la nouvelle adhésion n'ouvre que les mois d'après).
+      final depuis = premierDuMois(reelle);
+      if (derniereFin != null && depuis.isBefore(derniereFin)) {
+        throw ValidationError(
+          'La réintégration repart au plus tôt en ${libelleMoisFr(derniereFin)} '
+          ': la famille compte jusqu’en ${libelleMoisFr(derniereFin)} au titre '
+          'de l’ancienne adhésion.',
+        );
+      }
+      final adhesion = await _inscrire(
+        familleId: familleId,
+        sessionId: sessionId,
+        dateDebut: reelle,
+      );
+      if (rouvertes.isNotEmpty) {
+        await _journaliser(
+          JournalAudit.tracer(
+            objet: 'Famille',
+            objetId: familleId,
+            operation: OperationAudit.modification,
+            auteur: auteur,
+            date: reelle,
+            champ: 'membres',
+            valeurAvant: 'périodes closes à la sortie',
+            valeurApres: '${rouvertes.length} période(s) réouverte(s)',
+            motif: 'Réintégration — mêmes personnes, aucune ajoutée',
+          ),
+        );
+      }
+      await _reconcilier(sessionId, familleId, reelle);
+      return adhesion;
+    });
+  }
+
   Future<Session?> _sessionActive() async {
     for (final s in await _sessions.tout()) {
       if (s.statut == StatutSession.active) return s;
