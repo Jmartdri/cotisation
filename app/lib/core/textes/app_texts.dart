@@ -197,7 +197,7 @@ abstract final class AppTexts {
   static const String motifAutre = 'Autre';
   static const String dateEntree = 'Date d\'entrée';
   static const String dateEntreeFamille =
-      'Date d\'entrée (naissance + session)';
+      'Date de création (naissance + session)';
   static const String dateInclusionMembre = 'Date d\'inclusion';
   static const String changerDateInclusion = 'Changer la date d\'inclusion';
   static const String dateInclusionModifiee = 'Date d\'inclusion modifiée.';
