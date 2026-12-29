@@ -101,18 +101,19 @@ void main() {
       await semer();
       await ouvrirFormulaire(tester);
 
-      // Le champ date d'entrée existe et porte le défaut (1ᵉʳ du mois
-      // courant — l'écran ne peint jamais une date qu'il n'appliquera pas).
+      // 6.7 T7 : le champ date se saisit en dur — vide, il laisse le défaut
+      // (aujourd'hui, tranché par le moteur) et le calendrier est derrière
+      // un bouton ; la carte dessous annonce l'effet (test suivant).
       final champ = find.byKey(const Key('champ-date-entree'));
       expect(champ, findsOneWidget);
       expect(
-        find.descendant(of: champ, matching: find.text('01/12/2026')),
+        find.byKey(const Key('bouton-selecteur-date-entree')),
         findsOneWidget,
       );
 
       // Saisie : novembre 2026 (calendrier ouvert sur décembre → flèche
       // gauche, jour 1, bouton d'acceptation).
-      await tester.tap(champ);
+      await tester.tap(find.byKey(const Key('bouton-selecteur-date-entree')));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.chevron_left));
       await tester.pumpAndSettle();

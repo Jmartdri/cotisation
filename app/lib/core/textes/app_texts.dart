@@ -73,6 +73,7 @@ abstract final class AppTexts {
 
   // Messages d'action réussie (SnackBar)
   static const String sessionValidee = 'Session validée : échéancier créé.';
+  static const String sessionEnregistree = 'Session enregistrée.';
   static const String sessionCloturee = 'Session clôturée.';
 
   // Étiquettes de composition (formate un rendu, jamais de phrase figée)
@@ -782,6 +783,11 @@ abstract final class AppTexts {
   ) =>
       'Cette famille devra rattraper $nbMois mois ($premier–$dernier), '
       'total $montant — le crédit existant s\'imputera automatiquement.';
+
+  /// 6.7 T7 : la saisie manuelle « jj/MM/aaaa » remplace (jamais append) ;
+  /// une date invalide bloque l'action et nomme sa cause.
+  static const String erreurDateInvalide =
+      'Date invalide : format attendu jj/MM/aaaa, ex. 01/07/2025.';
 
   /// 6.7 T4 : hint du champ date (format jour/mois/année, jamais de date
   /// absolue inventée).

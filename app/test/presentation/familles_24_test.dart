@@ -99,10 +99,11 @@ void main() {
 
     // La liste montre la famille, active.
     expect(find.text('Rakoto'), findsWidgets);
-    expect(
-      find.text(AppTexts.familleEnregistree),
-      findsNothing,
-    ); // pop, pas snackBar
+    // 6.7 (écrans qui parlent) : le succès se dit — snack « Famille créée. »
+    // porté par le ScaffoldMessenger racine, en plus du pop.
+    expect(find.text(AppTexts.familleEnregistree), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
 
     // 3. Fiche : les 2 membres entrent au 1ᵉʳ mars (règle 5 neuve 6.7, saisie 15/03)
     // — marbre S08 (6.5) : la ligne porte la chip verte « arrive le … ».

@@ -22,6 +22,21 @@ abstract final class AppFormats {
   static String date(DateTime d) =>
       '${_deux(d.day)}/${_deux(d.month)}/${d.year}';
 
+  /// `jj/MM/aaaa` saisi en dur → date, `null` si la forme est invalide — saisie
+  /// stricte (pas de `DateTime.parse`) : ni ISO, ni append, ni glissement de mois.
+  static DateTime? parseDate(String brut) {
+    final t = RegExp(r'^(\d{2})/(\d{2})/(\d{4})$').firstMatch(brut.trim());
+    if (t == null) return null;
+    final jour = int.parse(t.group(1)!);
+    final mois = int.parse(t.group(2)!);
+    final annee = int.parse(t.group(3)!);
+    if (mois < 1 || mois > 12 || annee < 1) return null;
+    // Un jour hors du mois (31 avril) ne doit pas glisser sur le mois
+    // suivant : le calendrier rejetterait la date, le parseur aussi.
+    if (jour < 1 || jour > DateTime(annee, mois + 1, 0).day) return null;
+    return DateTime(annee, mois, jour);
+  }
+
   /// « janvier 2026 » — pour les mois de l'échéancier.
   static String mois(DateTime d) => '${_mois[d.month - 1]} ${d.year}';
 

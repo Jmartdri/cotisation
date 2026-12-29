@@ -43,30 +43,52 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
   /// membre est choisi (le champ n'est plus fautif).
   bool _sansMembre = false;
 
-  /// 6.7 T4 : date d'entrée saisie (défaut aujourd'hui — le moteur tranche).
+  /// 6.7 T4 : date d'entrée saisie (défaut aujourd'hui - le moteur tranche).
   /// Initialisée au build : l'horloge est injectée, pas DateTime.now().
   DateTime? _entree;
   DateTime get _entreeCourante =>
       _entree ?? premierDuMois(ref.read(horlogeProvider)());
+
+  /// 6.7 T7 : la date d'entrée se saisit AUSSI en dur (jj/MM/aaaa, frappe qui
+  /// remplace) ; une date invalide bloque la création et nomme sa cause.
+  final _entreeTexte = TextEditingController();
+  String? _erreurEntree;
 
   Future<void> _choisirEntree() async {
     final maintenant = ref.read(horlogeProvider)();
     final choisie = await showDatePicker(
       context: context,
       initialDate: _entreeCourante,
-      firstDate: DateTime(2020),
+      // 6.7 T7 : `firstDate` = aujourd'hui - 5 ans (fenêtre réelle de la
+      // saisie d'histoire) — 2020 inventait une plage morte.
+      firstDate: DateTime(maintenant.year - 5, 1, 1),
       lastDate: maintenant,
       helpText: AppTexts.dateEntree,
     );
-    if (choisie != null) setState(() => _entree = choisie);
+    if (choisie != null) _poserEntree(choisie);
   }
 
   @override
   void dispose() {
     _nom.dispose();
     _recherche.dispose();
+    _entreeTexte.dispose();
     super.dispose();
   }
+
+  /// Source de vérité unique de l'entrée (saisie ou sélecteur) : l'objet
+  /// `DateTime`, peint dans le champ en remplacement — jamais d'append.
+  void _poserEntree(DateTime d) {
+    setState(() {
+      _entree = d;
+      _entreeTexte.text = AppFormats.date(d);
+      _erreurEntree = null;
+    });
+  }
+
+  /// Le bouton est fermé tant que la date saisie est invalide, la cause se lit
+  /// sous le champ (§1.7) ; sans date tapée le défaut est valide : le sélecteur reste la porte.
+  bool get _peutCreer => _erreurEntree == null;
 
   @override
   Widget build(BuildContext context) {
@@ -95,22 +117,39 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
     // (glissade au premier mois non ouvert) ne vaut que pour la saisie
     // par défaut — une date choisie est une saisie d’histoire, la
     // facture annoncée est le 1ᵉʰ de cette date.
-    final saisi = _entree != null;
     final effetMensuel = premierDuMois(entree);
+    // 6.7 T7 : une date tapée compte comme saisie — elle pose _entree comme le
+    // ferait le sélecteur ; sans frappe, le défaut reste régi par la règle 7.
+    final saisi = _entree != null;
     final nonOuvert = session?.id == null
         ? null
         : ref.watch(premierMoisNonOuvertProvider(session!.id!));
-    final effet = saisi || nonOuvert == null || !nonOuvert.isAfter(effetMensuel)
+    // La carte ne se peint que sur une date exploitable : saisie valide (§1.7,
+    // la cause s'affiche sinon) et jamais future (le sélecteur ne la permet pas).
+    final entreeExploitable =
+        _erreurEntree == null && !effetMensuel.isAfter(plancher);
+    final effet = !entreeExploitable
+        ? null
+        : saisi || nonOuvert == null || !nonOuvert.isAfter(effetMensuel)
         ? effetMensuel
         : nonOuvert;
     // Fenêtre du rattrapage (aperçu du moteur, E5) : du 1ᵉʰ du mois
     // d'effet jusqu'à aujourd'hui. Par défaut, depuis le premier mois
     // non ouvert — le moteur ne rattrape que des mois à venir de la
     // famille ; une date saisie ouvre la fenêtre à son propre 1ᵉʰ.
-    final depuisMois = saisi ? effetMensuel : (nonOuvert ?? effet);
+    final depuisMois = effet == null
+        ? null
+        : saisi
+        ? effetMensuel
+        : (nonOuvert ?? effet);
     final inscrire = sessionActive && _inscrire;
-    // Rattrapage (E5) : lecture du moteur pour la date choisie.
-    final rattrapage = inscrire && session?.id != null && _choisis.isNotEmpty
+    // Rattrapage (E5) : lecture du moteur pour la date choisie. Une saisie
+    // invalide ne peint AUCUNE carte — jamais d'aperçu calculé sur une date fausse.
+    final rattrapage =
+        inscrire &&
+            depuisMois != null &&
+            session?.id != null &&
+            _choisis.isNotEmpty
         ? ref.watch(
             apercuRattrapageProvider((
               sessionId: session!.id!,
@@ -154,18 +193,36 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
             const SizedBox(height: AppSpacing.m),
             // 6.7 T4 : la date d'entrée se saisit (défaut aujourd'hui) ;
             // l'effet et le rattrapage se lisent dans la carte dessous.
+            // 6.7 T4/T7 : la date d'entrée se saisit en dur (jj/MM/aaaa, frappe qui
+            // REMPLACE) ou au sélecteur français ; invalide ferme le bouton, cause sous le champ.
             if (inscrire)
-              InkWell(
+              TextFormField(
                 key: const Key('champ-date-entree'),
-                onTap: _choisirEntree,
-                child: InputDecorator(
-                  decoration: const InputDecoration(
-                    labelText: AppTexts.dateEntree,
-                    hintText: AppTexts.hintDateEntree,
-                    suffixIcon: Icon(Icons.calendar_today_outlined),
+                controller: _entreeTexte,
+                keyboardType: TextInputType.datetime,
+                decoration: InputDecoration(
+                  labelText: AppTexts.dateEntree,
+                  hintText: AppTexts.hintDateEntree,
+                  errorText: _erreurEntree,
+                  suffixIcon: IconButton(
+                    key: const Key('bouton-selecteur-date-entree'),
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    onPressed: _choisirEntree,
                   ),
-                  child: Text(AppFormats.date(entree)),
                 ),
+                validator: (_) => _erreurEntree,
+                onChanged: (v) => setState(() {
+                  if (v.trim().isEmpty) {
+                    _entree = null;
+                    _erreurEntree = null;
+                  } else {
+                    final date = AppFormats.parseDate(v);
+                    _erreurEntree = date == null
+                        ? AppTexts.erreurDateInvalide
+                        : null;
+                    if (date != null) _entree = date;
+                  }
+                }),
               ),
             if (inscrire) const SizedBox(height: AppSpacing.m),
             TextFormField(
@@ -202,7 +259,10 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
-            if (_choisis.isNotEmpty && tarif != null && inscrire)
+            if (_choisis.isNotEmpty &&
+                tarif != null &&
+                inscrire &&
+                effet != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.m),
                 child: ImpactPreview(
@@ -240,7 +300,9 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
               key: const Key('bouton-enregistrer-famille'),
               label: AppTexts.creerLaFamille,
               variante: VarianteButton.primaire,
-              onPressed: _enCours ? null : _enregistrer,
+              // 6.7 T7 : date invalide ⇒ bouton fermé (la cause se lit sous
+              // le champ), jamais de création muette.
+              onPressed: _enCours || !_peutCreer ? null : _enregistrer,
             ),
           ],
         ),
@@ -296,6 +358,7 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
       setState(() => _sansMembre = true);
       return;
     }
+    if (!_peutCreer) return;
     setState(() => _enCours = true);
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
@@ -327,6 +390,9 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
           membres: ids,
         );
       }
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.familleEnregistree)),
+      );
       navigator.pop(true);
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));

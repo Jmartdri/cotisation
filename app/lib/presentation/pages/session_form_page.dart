@@ -30,7 +30,11 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
   final _libelle = TextEditingController();
   final _nbMois = TextEditingController(text: '12');
   final _bareme = TextEditingController();
+  // 6.7 T7 : la date de début se saisit AUSSI en dur (jj/MM/aaaa, saisie qui
+  // remplace) ou au sélecteur ; l'état vrai reste l'objet `DateTime`.
+  final _debutTexte = TextEditingController();
   DateTime? _debut;
+  String? _erreurDate;
   bool _enCours = false;
 
   Session? _sessionChargee;
@@ -62,6 +66,8 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
         _libelle.text = s.libelle;
         _nbMois.text = '${s.nbMois}';
         _debut = s.dateDebut;
+        // 6.7 T7 : le champ texte porte la date reprise (jj/MM/aaaa).
+        _debutTexte.text = AppFormats.date(s.dateDebut);
         if (baremeActif != null) {
           _bareme.text = '${baremeActif.montant.value}';
         }
@@ -76,6 +82,7 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
     _libelle.dispose();
     _nbMois.dispose();
     _bareme.dispose();
+    _debutTexte.dispose();
     super.dispose();
   }
 
@@ -84,6 +91,16 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
     // domaine compte les mois inclusifs).
     final n = int.tryParse(_nbMois.text.trim()) ?? 0;
     return DateTime(_debut!.year, _debut!.month + n, 0);
+  }
+
+  /// Source de vérité unique de la date (saisie ou sélecteur) : l'objet
+  /// `DateTime` peint dans le champ, en remplacement — jamais d'append.
+  void _poserDate(DateTime d) {
+    setState(() {
+      _debut = d;
+      _debutTexte.text = AppFormats.date(d);
+      _erreurDate = null;
+    });
   }
 
   @override
@@ -123,23 +140,52 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
                   : null,
             ),
             const SizedBox(height: AppSpacing.m),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(AppTexts.dateDebut),
-              subtitle: Text(
-                _debut == null
-                    ? AppTexts.choisirDate
-                    : AppFormats.date(_debut!),
+            // 6.7 T7 : la date se saisit en dur — frappe qui REMPLACE (jamais append),
+            // parse stricte, cause affichée si invalide ; le sélecteur borné reste la porte.
+            TextFormField(
+              key: const Key('champ-date-debut'),
+              controller: _debutTexte,
+              keyboardType: TextInputType.datetime,
+              decoration: InputDecoration(
+                labelText: AppTexts.dateDebut,
+                hintText: AppTexts.hintDateEntree,
+                errorText: _erreurDate,
+                suffixIcon: IconButton(
+                  key: const Key('bouton-selecteur-date'),
+                  icon: const Icon(Icons.calendar_today),
+                  onPressed: () async {
+                    final choisie = await showDatePicker(
+                      context: context,
+                      initialDate: _debut ?? ref.read(horlogeProvider)(),
+                      firstDate: DateTime(2020),
+                      // 6.7 T7 : lastDate borné — 2100 affichait huit siècles de flèches ;
+                      // deux ans d'avance suffisent (la décision 19/12 autorise le passé).
+                      lastDate: DateTime(
+                        ref.read(horlogeProvider)().year + 2,
+                        12,
+                        31,
+                      ),
+                    );
+                    if (choisie != null) _poserDate(choisie);
+                  },
+                ),
               ),
-              trailing: const Icon(Icons.calendar_today),
-              onTap: () async {
-                final choisie = await showDatePicker(
-                  context: context,
-                  initialDate: _debut ?? ref.read(horlogeProvider)(),
-                  firstDate: DateTime(2020),
-                  lastDate: DateTime(2100),
-                );
-                if (choisie != null) setState(() => _debut = choisie);
+              validator: (_) => _erreurDate,
+              onChanged: (v) {
+                setState(() {
+                  if (v.trim().isEmpty) {
+                    _debut = null;
+                    _erreurDate = null;
+                  } else {
+                    final date = AppFormats.parseDate(v);
+                    if (date == null) {
+                      _erreurDate = AppTexts.erreurDateInvalide;
+                    } else {
+                      _debut = date;
+                      _erreurDate = null;
+                    }
+                  }
+                });
               },
             ),
             TextFormField(
@@ -180,6 +226,7 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
             ),
             const SizedBox(height: AppSpacing.l),
             AppButton(
+              key: const Key('bouton-enregistrer-session'),
               label: widget.enCreation
                   ? AppTexts.nouvelleSession
                   : AppTexts.enregistrer,
@@ -192,8 +239,12 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
     );
   }
 
+  /// Le bouton d'action est fermé tant que la date est invalide (ou vide) —
+  /// `validator` nomme la cause ; la date du brouillon chargé est déjà valide.
+  bool get _peutCreer => _erreurDate == null && _debut != null;
+
   Future<void> _enregistrer() async {
-    if (!_formKey.currentState!.validate() || _debut == null) return;
+    if (!_formKey.currentState!.validate() || !_peutCreer) return;
     setState(() => _enCours = true);
     try {
       final session = widget.enCreation
@@ -215,8 +266,14 @@ class _SessionFormPageState extends ConsumerState<SessionFormPage> {
               montantBareme: int.tryParse(_bareme.text.trim()),
             );
       if (!mounted) return;
+      // Le messenger survit au pop : le retour d'action se lit après
+      // le retour à l'écran, jamais en silence.
+      final messenger = ScaffoldMessenger.of(context);
       ref.read(activeSessionProvider.notifier).selectionner(session.id!);
       context.pop();
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.sessionEnregistree)),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _enCours = false);

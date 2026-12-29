@@ -149,11 +149,15 @@ class _DecaissementPageState extends ConsumerState<DecaissementPage> {
   );
 
   Future<void> _choisirDate() async {
+    // 6.7 T7 : `firstDate` suit la fenêtre réelle de l'écran (la date proposée,
+    // borne basse de l'audit) — 2020 inventait une plage que le moteur refuserait.
+    final maintenant = ref.read(horlogeProvider)();
+    final premier = _date.isBefore(maintenant) ? _date : maintenant;
     final choisie = await showDatePicker(
       context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020),
-      lastDate: ref.read(horlogeProvider)(),
+      initialDate: _date.isAfter(maintenant) ? maintenant : _date,
+      firstDate: premier,
+      lastDate: maintenant,
     );
     if (choisie != null) setState(() => _date = choisie);
   }

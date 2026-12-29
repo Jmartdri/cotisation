@@ -306,7 +306,7 @@ void main() {
     (tester) async {
       // Session 2026 cloturee (le 31/12 est sa derniere journee utilisable),
       // horloge figee au 26/02/2027 : aujourd hui ne tombe dans AUCUNE session.
-      final s = await db
+      await db
           .into(db.sessions)
           .insert(
             SessionsCompanion.insert(
@@ -360,6 +360,78 @@ void main() {
       expect(find.text('S-2026'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
+      await coquePropre(tester, container, db);
+    },
+  );
+
+  // --- #6/#7 — le succès se dit aussi (retour d'action après enregistrement) --
+
+  testWidgets(
+    'Enregistrement de session réussi : lécran le dit (« Session enregistrée. »), '
+    'pas seulement les refus',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await coqueDeverrouillee(tester, container);
+      container.read(navigateurProvider).pousser('/plus/sessions/nouvelle');
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const Key('champ-libelle')), 'S-2026');
+      await tester.enterText(
+        find.byKey(const Key('champ-date-debut')),
+        '01/01/2026',
+      );
+      await tester.enterText(find.byKey(const Key('champ-bareme')), '5000');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('bouton-enregistrer-session')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(
+        find.text(AppTexts.sessionEnregistree),
+        findsOneWidget,
+        reason: 'le succès d enregistrement se lit, pas seulement l erreur',
+      );
+
+      await tester.pumpAndSettle();
+      await coquePropre(tester, container, db);
+    },
+  );
+
+  testWidgets(
+    'Enregistrement de famille réussi : la liste le dit (« Famille créée. »), '
+    'pas seulement les refus',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await coqueDeverrouillee(tester, container);
+      container.read(navigateurProvider).pousser('/familles/nouvelle');
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('champ-nom-famille')),
+        'Rabe',
+      );
+      await tester.enterText(
+        find.byKey(const Key('champ-recherche-membre')),
+        'Kro',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('creer-personne-a-la-volee')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('bouton-enregistrer-famille')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(
+        find.text(AppTexts.familleEnregistree),
+        findsOneWidget,
+        reason: 'le succès de création se lit après le retour à la liste',
+      );
+
+      await tester.pumpAndSettle();
       await coquePropre(tester, container, db);
     },
   );

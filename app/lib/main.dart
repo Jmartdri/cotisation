@@ -1,5 +1,6 @@
 import 'package:cotisation/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/datasources/session_stockage.dart';
@@ -32,6 +33,15 @@ class CotisationApp extends ConsumerWidget {
       theme: AppTheme.de(Brightness.light),
       darkTheme: AppTheme.de(Brightness.dark),
       themeMode: themeMode,
+      // 6.7 T7 : l'app est française — sélecteurs de date et textes système
+      // Material/Cupertino suivent la locale, pas l'anglais de l'émulateur.
+      locale: const Locale('fr'),
+      supportedLocales: const [Locale('fr')],
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       routerConfig: ref.watch(goRouterProvider),
       debugShowCheckedModeBanner: false,
       // Garde GLOBAL (6.3 revue) : la porte S27 doit couvrir les routes
