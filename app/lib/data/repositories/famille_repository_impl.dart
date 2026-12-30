@@ -401,14 +401,16 @@ class FamilleRepositoryImpl implements FamilleRepository {
   Future<List<AdhesionCotisation>> adhesionsCouvrantMois(
     DateTime premierDuMois,
   ) async {
-    // Règle 12 : toutes les adhésions dont l'effet couvre le 1er (début inclus,
-    // fin **exclusive**) ; le service filtre par session (adhésion → session →
-    // mois ouvert de cette session).
+    // Règle 12, convention 6.7 : toutes les adhésions dont l'effet couvre le
+    // 1er (début **et** fin inclus — le mois de finEffet compte) ; la sentinelle
+    // « période vide » (fin au mois précédent le début) ne couvre ainsi aucun
+    // mois. Le service filtre par session (adhésion → session → mois ouvert).
     final q = _db.select(_db.adhesionCotisations)
       ..where(
         (t) =>
             t.debutEffet.isSmallerOrEqualValue(premierDuMois) &
-            (t.finEffet.isNull() | t.finEffet.isBiggerThanValue(premierDuMois)),
+            (t.finEffet.isNull() |
+                t.finEffet.isBiggerOrEqualValue(premierDuMois)),
       );
     return (await q.get()).map(_acotisation).toList(growable: false);
   }
@@ -428,7 +430,7 @@ class FamilleRepositoryImpl implements FamilleRepository {
     required DateTime ouvertLe,
   }) => _db.transaction(() async {
     for (final o in obligations) {
-      await _db
+      final obligationId = await _db
           .into(_db.obligationMensuelles)
           .insert(
             ObligationMensuellesCompanion.insert(
@@ -441,6 +443,7 @@ class FamilleRepositoryImpl implements FamilleRepository {
               statut: o.statut,
             ),
           );
+      await _insererLignesDuMois(obligationId, o, mois.debut);
     }
     await (_db.update(
       _db.sessionMois,
@@ -451,4 +454,43 @@ class FamilleRepositoryImpl implements FamilleRepository {
       ),
     );
   });
+
+  /// 6.7 T1 : une ligne par tête du mois, au tarif de la facture
+  /// (`montant_due ~/ n`), la dernière ligne absorbante pour que
+  /// Σ lignes = dû exactement. Le cas « 0 tête » ne passe jamais par
+  /// l'ouverture (le service ne facture pas un effectif nul) mais reçoit
+  /// une ligne anonyme par sécurité d'invariant.
+  Future<void> _insererLignesDuMois(
+    int obligationId,
+    ObligationMensuelle o,
+    DateTime moisDebut,
+  ) async {
+    final cotisation = await (_db.select(
+      _db.adhesionCotisations,
+    )..where((t) => t.id.equals(o.adhesionCotisationId))).getSingle();
+    final tetes = await _db.tetesDuMois(cotisation.familleId, moisDebut);
+    final du = o.montantDue.value;
+    Future<void> ligne(int? membreId, int montant) => _db
+        .into(_db.obligationLignes)
+        .insert(
+          ObligationLignesCompanion.insert(
+            obligationId: obligationId,
+            membreId: Value(membreId),
+            montant: montant,
+            statut: StatutLigneObligation.active,
+            cree: moisDebut,
+          ),
+        );
+    if (tetes.isEmpty) {
+      await ligne(null, du);
+      return;
+    }
+    final part = du ~/ tetes.length;
+    for (final (i, membreId) in tetes.indexed) {
+      await ligne(
+        membreId,
+        i == tetes.length - 1 ? du - part * (tetes.length - 1) : part,
+      );
+    }
+  }
 }

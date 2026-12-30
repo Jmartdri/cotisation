@@ -92,7 +92,9 @@ void main() {
       final historique = await familles.adhesionsDeFamille(f.famille.id!);
       final ancienne = historique.firstWhere((a) => a.sessionId == 1);
       expect(ancienne.statutAdhesion, StatutAdhesionCotisation.venueATerme);
-      expect(ancienne.periode.finEffet, DateTime(2027, 1, 1));
+      // 6.7 : fin inclusive — décembre est le dernier mois compté chez
+      // l'ancienne session, janvier appartient à la nouvelle.
+      expect(ancienne.periode.finEffet, DateTime(2026, 12, 1));
     },
   );
 

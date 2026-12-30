@@ -65,7 +65,7 @@ class _AuditPageState extends ConsumerState<AuditPage> {
                         horizontal: AppSpacing.m,
                       ),
                       itemCount: liste.length,
-                      itemBuilder: (context, i) => _tuile(context, liste[i]),
+                      itemBuilder: (context, i) => TuileAudit(ligne: liste[i]),
                     ),
             ),
           ),
@@ -94,7 +94,7 @@ class _AuditPageState extends ConsumerState<AuditPage> {
             for (final o in ObjetAudit.values)
               FilterChip(
                 key: Key('filtre-objet-${o.name}'),
-                label: Text(_libelleObjet(o)),
+                label: Text(libelleObjetAudit(o)),
                 selected: f.objet == o,
                 onSelected: (_) => n.toggleObjet(o),
               ),
@@ -143,18 +143,6 @@ class _AuditPageState extends ConsumerState<AuditPage> {
     );
   }
 
-  String _libelleObjet(ObjetAudit o) => switch (o) {
-    ObjetAudit.famille => AppTexts.auditObjetFamille,
-    ObjetAudit.personne => AppTexts.auditObjetPersonne,
-    ObjetAudit.session => AppTexts.auditObjetSession,
-    ObjetAudit.bareme => AppTexts.auditObjetBareme,
-    ObjetAudit.mois => AppTexts.auditObjetMois,
-    ObjetAudit.versement => AppTexts.auditObjetVersement,
-    ObjetAudit.decaissement => AppTexts.auditObjetDecaissement,
-    ObjetAudit.adhesion => AppTexts.auditObjetAdhesion,
-    ObjetAudit.autre => AppTexts.auditObjetAutre,
-  };
-
   String _libellePeriode(PeriodeAudit p) => switch (p) {
     PeriodeAudit.ceMois => AppTexts.periodeCeMois,
     PeriodeAudit.session => AppTexts.periodeChoixSession,
@@ -184,28 +172,9 @@ class _AuditPageState extends ConsumerState<AuditPage> {
 
   // ------------------------------------------------------------------- liste
 
-  Widget _tuile(BuildContext context, LigneAudit l) => ListTile(
-    key: Key('ligne-audit-${l.id}'),
-    contentPadding: EdgeInsets.zero,
-    title: Text(l.resume()),
-    // Libellé FR de l'objet, jamais la valeur brute de la base.
-    subtitle: Text(
-      '${_libelleObjet(objetAuditDepuis(l.objet))} · ${AppFormats.date(l.date)} '
-      '${_heureDe(l.date)} · ${l.auteurNom}',
-    ),
-    onTap: () => _feuilleDetail(context, l),
-  );
-
-  /// Feuille détail : avant / après / motif, date complète, auteur. Les
-  /// valeurs sont celles de la ligne déjà sous la main — pas de relecture,
-  /// pas de future, jamais un futur pendant que la feuille se construit.
-  void _feuilleDetail(BuildContext context, LigneAudit l) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _FeuilleDetail(ligne: l),
-    );
-  }
+  /// Tuiles et feuille détail du journal vivent en widgets publics (`TuileAudit`,
+  /// `ouvrirFeuilleAuditDetail`) : l'onglet Audit de la fiche famille repeint
+  /// exactement la même présentation.
 }
 
 class _FeuilleFamille extends ConsumerWidget {
@@ -274,7 +243,7 @@ class _FeuilleDetail extends StatelessWidget {
               context,
               AppTexts.auditDate,
               '${AppFormats.date(l.date)} '
-              '${_heureDe(l.date)}',
+              '${heureDeAudit(l.date)}',
             ),
             _ligne(
               context,
@@ -322,5 +291,49 @@ class _FeuilleDetail extends StatelessWidget {
   );
 }
 
-String _heureDe(DateTime d) =>
+String heureDeAudit(DateTime d) =>
     '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+/// Libellé FR de l'objet tracé, jamais la valeur brute de la base.
+String libelleObjetAudit(ObjetAudit o) => switch (o) {
+  ObjetAudit.famille => AppTexts.auditObjetFamille,
+  ObjetAudit.personne => AppTexts.auditObjetPersonne,
+  ObjetAudit.session => AppTexts.auditObjetSession,
+  ObjetAudit.bareme => AppTexts.auditObjetBareme,
+  ObjetAudit.mois => AppTexts.auditObjetMois,
+  ObjetAudit.versement => AppTexts.auditObjetVersement,
+  ObjetAudit.decaissement => AppTexts.auditObjetDecaissement,
+  ObjetAudit.adhesion => AppTexts.auditObjetAdhesion,
+  ObjetAudit.autre => AppTexts.auditObjetAutre,
+};
+
+/// Tuile d'une ligne d'audit (S25 et onglet Audit de la fiche famille) :
+/// résumé en titre, objet · date · heure · auteur en sous-titre.
+class TuileAudit extends StatelessWidget {
+  const TuileAudit({required this.ligne, super.key});
+
+  final LigneAudit ligne;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    key: Key('ligne-audit-${ligne.id}'),
+    contentPadding: EdgeInsets.zero,
+    title: Text(ligne.resume()),
+    subtitle: Text(
+      '${libelleObjetAudit(objetAuditDepuis(ligne.objet))} · '
+      '${AppFormats.date(ligne.date)} '
+      '${heureDeAudit(ligne.date)} · ${ligne.auteurNom}',
+    ),
+    onTap: () => ouvrirFeuilleAuditDetail(context, ligne),
+  );
+}
+
+/// Feuille détail (lecture seule stricte) : avant / après / motif, date
+/// complète, auteur. Les valeurs viennent de la ligne sous la main — pas de
+/// relecture, pas de future, jamais un futur pendant que la feuille se pose.
+Future<void> ouvrirFeuilleAuditDetail(BuildContext context, LigneAudit l) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _FeuilleDetail(ligne: l),
+    );

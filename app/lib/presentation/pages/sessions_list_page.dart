@@ -5,9 +5,11 @@ import 'package:go_router/go_router.dart';
 import '../../composition/providers.dart';
 import '../../core/format/app_formats.dart';
 import '../../core/textes/app_texts.dart';
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_dims.dart';
 import '../../core/widgets/confirm_sheet.dart';
 import '../../core/widgets/month_strip.dart';
+import '../../core/widgets/statut_session.dart';
 import '../../core/widgets/status_chip.dart';
 import '../../domain/models/session.dart';
 import '../../domain/values/statuts.dart';
@@ -76,18 +78,25 @@ class SessionsListPage extends ConsumerWidget {
             Card(
               key: Key('ligne-session-cloturee-${s.id}'),
               margin: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-              child: ListTile(
-                title: Text(s.libelle),
-                subtitle: Text(
-                  AppTexts.periodeSession(
-                    AppFormats.date(s.dateDebut),
-                    AppFormats.date(s.dateFin),
-                    s.nbMois,
-                  ),
+              clipBehavior: Clip.antiAlias,
+              child: RubanStatut(
+                couleur: couleurStatutSession(
+                  context,
+                  statutSessionUi(s.statut),
                 ),
-                trailing: StatusChip(statutSessionUi(s.statut)),
-                // Lecture seule : un détail, jamais le menu d'actions.
-                onTap: () => _detailCloturee(context, s),
+                enfant: ListTile(
+                  title: Text(s.libelle),
+                  subtitle: Text(
+                    AppTexts.periodeSession(
+                      AppFormats.date(s.dateDebut),
+                      AppFormats.date(s.dateFin),
+                      s.nbMois,
+                    ),
+                  ),
+                  trailing: StatusChip(statutSessionUi(s.statut)),
+                  // Lecture seule : un détail, jamais le menu d'actions.
+                  onTap: () => _detailCloturee(context, s),
+                ),
               ),
             ),
         ],
@@ -111,6 +120,11 @@ class SessionsListPage extends ConsumerWidget {
   ) {
     final id = session.id!;
     switch (action) {
+      case 'reconduction':
+        // L'assistant travaille sur la session courante : basculer la
+        // sélection sur le brouillon avant d'ouvrir S23.
+        ref.read(activeSessionProvider.notifier).selectionner(id);
+        context.push('/plus/reconduction');
       case 'modifier':
         context.push('/plus/sessions/$id/modifier');
       case 'valider':
@@ -252,71 +266,92 @@ class _CarteSessionActive extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final id = session.id!;
     final theme = Theme.of(context);
+    final maintenant = ref.watch(horlogeProvider)();
     return Card(
       key: const Key('carte-session-active'),
       margin: const EdgeInsets.symmetric(vertical: AppSpacing.s),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.m),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    session.libelle,
-                    style: theme.textTheme.titleMedium,
+      clipBehavior: Clip.antiAlias,
+      child: RubanStatut(
+        couleur: couleurStatutSession(context, statutSessionUi(session.statut)),
+        enfant: Padding(
+          padding: const EdgeInsets.all(AppSpacing.m),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      session.libelle,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                  StatusChip(statutSessionUi(session.statut)),
+                ],
+              ),
+              Text(
+                AppTexts.periodeSession(
+                  AppFormats.date(session.dateDebut),
+                  AppFormats.date(session.dateFin),
+                  session.nbMois,
+                ),
+                style: theme.textTheme.bodySmall,
+              ),
+              // 30/12 : active expirée = avertissement distinct, même texte
+              // que l'accueil (« terminée depuis le … — à clôturer »).
+              if (sessionTermee(session, maintenant)) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  AppTexts.sessionTermeeDepuis(
+                    AppFormats.date(session.dateFin),
+                  ),
+                  key: const Key('alerte-session-termee'),
+                  style: TextStyle(
+                    color: AppSemantiques.de(context).sortie,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                StatusChip(statutSessionUi(session.statut)),
               ],
-            ),
-            Text(
-              AppTexts.periodeSession(
-                AppFormats.date(session.dateDebut),
-                AppFormats.date(session.dateFin),
-                session.nbMois,
+              const SizedBox(height: AppSpacing.s),
+              ref
+                  .watch(echeancierProvider(id))
+                  .when(
+                    data: (mois) =>
+                        MonthStrip(key: const Key('month-strip'), mois: mois),
+                    // Pas de spinner : le chargement ne doit jamais bloquer
+                    // `pumpAndSettle` (piège fake-async hérité de 6.1).
+                    loading: () => const SizedBox.shrink(),
+                    error: (_, _) => const SizedBox.shrink(),
+                  ),
+              ref
+                  .watch(effectifInscritProvider(id))
+                  .when(
+                    data: (n) => Text(AppTexts.famillesInscrites(n)),
+                    loading: () => const SizedBox.shrink(),
+                    error: (_, _) => const SizedBox.shrink(),
+                  ),
+              ref
+                  .watch(duMensuelProvider(id))
+                  .when(
+                    data: (v) =>
+                        Text(AppTexts.duMensuel(AppFormats.montant(v))),
+                    loading: () => const SizedBox.shrink(),
+                    error: (_, _) => const SizedBox.shrink(),
+                  ),
+              const SizedBox(height: AppSpacing.s),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
+                  // Le seul bouton de clôture de l'écran (jamais sur brouillon
+                  // ni clôturée) — A22 : déclenchement uniquement par l'humain.
+                  key: const Key('bouton-cloturer'),
+                  icon: const Icon(Icons.lock_outline),
+                  label: const Text(AppTexts.cloturer),
+                  onPressed: () => _confirmerCloture(context, ref, id),
+                ),
               ),
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: AppSpacing.s),
-            ref
-                .watch(echeancierProvider(id))
-                .when(
-                  data: (mois) =>
-                      MonthStrip(key: const Key('month-strip'), mois: mois),
-                  // Pas de spinner : le chargement ne doit jamais bloquer
-                  // `pumpAndSettle` (piège fake-async hérité de 6.1).
-                  loading: () => const SizedBox.shrink(),
-                  error: (_, _) => const SizedBox.shrink(),
-                ),
-            ref
-                .watch(effectifInscritProvider(id))
-                .when(
-                  data: (n) => Text(AppTexts.famillesInscrites(n)),
-                  loading: () => const SizedBox.shrink(),
-                  error: (_, _) => const SizedBox.shrink(),
-                ),
-            ref
-                .watch(duMensuelProvider(id))
-                .when(
-                  data: (v) => Text(AppTexts.duMensuel(AppFormats.montant(v))),
-                  loading: () => const SizedBox.shrink(),
-                  error: (_, _) => const SizedBox.shrink(),
-                ),
-            const SizedBox(height: AppSpacing.s),
-            Align(
-              alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                // Le seul bouton de clôture de l'écran (jamais sur brouillon
-                // ni clôturée) — A22 : déclenchement uniquement par l'humain.
-                key: const Key('bouton-cloturer'),
-                icon: const Icon(Icons.lock_outline),
-                label: const Text(AppTexts.cloturer),
-                onPressed: () => _confirmerCloture(context, ref, id),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -470,62 +505,58 @@ class _CarteBrouillon extends ConsumerWidget {
     return Card(
       key: const Key('carte-brouillon-reconduction'),
       margin: const EdgeInsets.symmetric(vertical: AppSpacing.s),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.m),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    session.libelle,
-                    style: theme.textTheme.titleMedium,
+      clipBehavior: Clip.antiAlias,
+      child: RubanStatut(
+        couleur: couleurStatutSession(context, statutSessionUi(session.statut)),
+        enfant: Padding(
+          padding: const EdgeInsets.all(AppSpacing.m),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      session.libelle,
+                      style: theme.textTheme.titleMedium,
+                    ),
                   ),
-                ),
-                StatusChip(statutSessionUi(session.statut)),
-                PopupMenuButton<String>(
-                  tooltip: AppTexts.modifier,
-                  icon: const Icon(Icons.more_vert),
-                  onSelected: onAction,
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(
-                      value: 'modifier',
-                      child: Text(AppTexts.modifier),
-                    ),
-                    PopupMenuItem(
-                      value: 'valider',
-                      child: Text(AppTexts.valider),
-                    ),
-                    PopupMenuItem(
-                      value: 'supprimer',
-                      child: Text(AppTexts.supprimer),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            if (precedente?.id != null)
-              _CompteurReconduction(
-                brouillonId: id,
-                precedenteId: precedente!.id!,
-                libelle: session.libelle,
+                  StatusChip(statutSessionUi(session.statut)),
+                  PopupMenuButton<String>(
+                    tooltip: AppTexts.modifier,
+                    icon: const Icon(Icons.more_vert),
+                    onSelected: onAction,
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(
+                        // 30/12 : le gros bouton « Continuer » de la carte a
+                        // laissé place à cette entrée du menu ⋯ (mêmes effets).
+                        value: 'reconduction',
+                        child: Text(AppTexts.continuerReconduction),
+                      ),
+                      PopupMenuItem(
+                        value: 'modifier',
+                        child: Text(AppTexts.modifier),
+                      ),
+                      PopupMenuItem(
+                        value: 'valider',
+                        child: Text(AppTexts.valider),
+                      ),
+                      PopupMenuItem(
+                        value: 'supprimer',
+                        child: Text(AppTexts.supprimer),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                key: const Key('bouton-continuer-reconduction'),
-                icon: const Icon(Icons.sync),
-                label: const Text(AppTexts.continuer),
-                onPressed: () {
-                  // L'assistant travaille sur la session courante : basculer
-                  // la sélection sur le brouillon avant d'ouvrir S23.
-                  ref.read(activeSessionProvider.notifier).selectionner(id);
-                  context.push('/plus/reconduction');
-                },
-              ),
-            ),
-          ],
+              if (precedente?.id != null)
+                _CompteurReconduction(
+                  brouillonId: id,
+                  precedenteId: precedente!.id!,
+                  libelle: session.libelle,
+                ),
+            ],
+          ),
         ),
       ),
     );

@@ -92,7 +92,7 @@ void main() {
 
   test(
     'scénario opérateur 27/12/2026 : rattrapage 12 mois au tarif, famille du '
-    'jour facturée en janvier seulement, crédit d\'août 2025 épongé à l\'ouverture',
+    'jour hors des mois ouverts, crédit d\'août 2025 épongé à l\'ouverture',
     () async {
       // Les 12 1ers échus de la session, chronologiques (juil. 2025 → juin 2026).
       final echus = List.generate(12, (i) => DateTime(2025, 7 + i, 1));
@@ -134,18 +134,20 @@ void main() {
       final adhesion1 = await annuaire.inscrireFamilleDansSession(
         familleId: famille1.id!,
         sessionId: s1,
-        dateDebut: DateTime(2025, 6, 30),
+        dateEntree: DateTime(2025, 7, 1),
       );
       expect(adhesion1.estActive, isTrue);
       expect(
         adhesion1.periode.debutEffet,
         DateTime(2025, 7, 1),
-        reason: 'inscrite avant juillet → facturée dès le premier mois',
+        reason:
+            'règle 38 : la saisie est bornée au premier jour de la session ; '
+            'la famille compte dès juillet 2025',
       );
 
-      // — Étape 3 (R5) : famille créée « aujourd'hui » (27/12/2026) dans la
-      // session active au terme dépassé → autorisée (arbitrage 26/12), effet
-      // au 01/01/2027, jamais avant.
+      // — Étape 3 (règle 4 neuve 6.7) : famille créée « aujourd'hui »
+      // (27/12/2026) dans la session finie mais non clôturée → l'effet suit
+      // le 1er du mois de la date.
       final faniry = await annuaire.creerPersonne(nom: 'Faniry');
       final creee2 = await annuaire.creerFamille(
         nom: 'Rasoazara',
@@ -155,8 +157,8 @@ void main() {
       expect(creee2.adhesion.estActive, isTrue);
       expect(
         creee2.adhesion.periode.debutEffet,
-        DateTime(2027, 1, 1),
-        reason: '6.6 (D1quater) : effet au 1er du mois suivant, pas ce mois-ci',
+        DateTime(2026, 12, 1),
+        reason: '6.7 : effet dès le 1er du mois de la date saisie',
       );
 
       // — Étape 4 (R1) : versement famille 1 daté août 2025, saisi alors
@@ -225,15 +227,18 @@ void main() {
       expect(lettres.map((l) => l.montant), [10000, 10000, 5000]);
       expect(lettres.map((l) => l.seqFifo), [1, 2, 3]);
 
-      // — Étape 7 (R5) : la famille du 27/12 n'a AUCUNE obligation avant
-      // janvier 2027 — pas même pour les mois qui viennent de s'ouvrir.
+      // — Étape 7 (règle 4 neuve 6.7) : la famille du 27/12 n'a AUCUNE ligne
+      // — son effet (décembre 2026) ne recouvre aucun des mois ouverts, tous
+      // antérieurs (juil. 2025 → juin 2026).
       final lignesF2 = (await lignesDuMois())
           .where((row) => row.read<int>('famille_id') == creee2.famille.id)
           .toList();
       expect(
         lignesF2,
         isEmpty,
-        reason: 'effet 01/01/2027 : aucune facture avant janvier 2027',
+        reason:
+            'effet 01/12/2026 : aucun mois ouvert de la session ne la '
+            'couvre, elle ne paie rien dans ce rattrapage',
       );
     },
   );

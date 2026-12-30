@@ -48,20 +48,26 @@ const List<String> _moisFr = [
 String libelleMoisFr(DateTime date) =>
     '${_moisFr[date.month - 1]} ${date.year}';
 
+/// « 05/03/2026 » — jour court pour les messages qui nomment une date borne.
+String libelleJourFr(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')}/'
+    '${d.month.toString().padLeft(2, '0')}/${d.year}';
+
 /// Écart de mois entre deux dates, mois bornes inclus
 /// (01/01/2026 → 31/12/2026 = 12).
 int ecartMois(DateTime debut, DateTime fin) =>
     (fin.year - debut.year) * 12 + (fin.month - debut.month) + 1;
 
-/// Les périodes [debutA, finA) et [debutB, finB) partagent-elles un instant ?
-/// Une fin `null` = période ouverte.
+/// Les périodes d'effet [debutA, finA] et [debutB, finB] partagent-elles un
+/// mois ? Comparaison **inclusive** depuis 6.7 : une fin = 1ᵉʳ du mois de
+/// sortie, ce mois compte. Une fin `null` = période ouverte.
 bool periodesChevauchent(
   DateTime debutA,
   DateTime? finA,
   DateTime debutB,
   DateTime? finB,
 ) {
-  final aCommenceAvantFinB = finB == null || debutA.isBefore(finB);
-  final bCommenceAvantFinA = finA == null || debutB.isBefore(finA);
-  return aCommenceAvantFinB && bCommenceAvantFinA;
+  final aCouvreDebutB = finA == null || !debutB.isAfter(finA);
+  final bCouvreDebutA = finB == null || !debutA.isAfter(finB);
+  return aCouvreDebutB && bCouvreDebutA;
 }

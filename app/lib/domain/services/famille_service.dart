@@ -1,3 +1,5 @@
+import '../../data/datasources/database.dart';
+import '../../data/datasources/drift_variable.dart';
 import '../errors.dart';
 import '../models/adhesion_cotisation.dart';
 import '../models/adhesion_famille.dart';
@@ -12,6 +14,7 @@ import '../values/horloge.dart';
 import '../values/motifs.dart';
 import '../values/periode_effet.dart';
 import '../values/statuts.dart';
+import 'facturation_famille_service.dart';
 
 /// Vue de consultation d'une famille : elle reste complète à jamais (D19).
 class FamilleDetail {
@@ -39,10 +42,19 @@ class FamilleCreee {
 /// Toute écriture est signée (règle 31) et la création d'une famille est
 /// atomique : un membre refusé annule famille et adhésion (règle 10).
 class FamilleService {
-  FamilleService(this._sessions, this._familles, {required this.horloge});
+  FamilleService(
+    this._sessions,
+    this._familles, {
+    required this.horloge,
+    AppDatabase? db,
+  }) : _db = db;
 
   final SessionRepository _sessions;
   final FamilleRepository _familles;
+
+  /// Réconciliation des lignes (6.7 T3) : présente dans la composition
+  /// réelle, absente des tests purs du domaine (alors no-op).
+  final AppDatabase? _db;
 
   /// Horloge injectée (le domaine ne lit jamais l'heure seul).
   final Horloge horloge;
@@ -62,13 +74,14 @@ class FamilleService {
   /// `CreateFamille` — famille active + adhésion à la session + membres.
   ///
   /// L'adhésion ne s'ouvre que dans la session **active** ; son effet court
-  /// au 1ᵉʳ du mois suivant l'entrée (6.6, D1quater), celui des membres au
-  /// mois suivant aussi (règle 5).
+  /// dès le 1ᵉʳ du mois de l'entrée, comme celui des membres (6.7, règles 4-5
+  /// neuves : le mois de la date compte).
   Future<FamilleCreee> creerFamille({
     required String nom,
     required List<int> membres,
     DateTime? dateEntree,
     int? sessionId,
+    Map<int, DateTime> membreEntrees = const {},
   }) async {
     final entree = dateEntree ?? horloge();
     final session = await _sessionValide(sessionId, entree);
@@ -87,9 +100,13 @@ class FamilleService {
         await _ajouterMembre(
           familleId: familleId,
           personneId: personneId,
-          entree: entree,
+          entree: membreEntrees[personneId] ?? entree,
         );
       }
+
+      // 6.7 T3 : l'entrée datée réconcilie les mois ouverts dans la
+      // transaction même (règle 31) — rien de factice si rien n'est ouvert.
+      await _reconcilier(session.id!, familleId, entree);
 
       final creee = famille.copyWith(id: familleId);
       return FamilleCreee(famille: creee, adhesion: adhesion);
@@ -100,10 +117,13 @@ class FamilleService {
   /// session, ni cotisation ; la famille garde ses membres (règle 5
   /// d'effet) et sa réintégration passe par la reconduction. Aucun contrôle
   /// de session : c'est précisément le geste « ne pas inscrire ».
+  /// [membreEntrees] : date d'inclusion explicite par personne ; à défaut,
+  /// la [dateEntree] de la famille.
   Future<Famille> creerFamilleHorsSession({
     required String nom,
     required List<int> membres,
     DateTime? dateEntree,
+    Map<int, DateTime> membreEntrees = const {},
   }) async {
     final entree = dateEntree ?? horloge();
     final famille = Famille.creer(nom: nom, dateCreation: dateOnly(entree));
@@ -113,7 +133,7 @@ class FamilleService {
         await _ajouterMembre(
           familleId: familleId,
           personneId: personneId,
-          entree: entree,
+          entree: membreEntrees[personneId] ?? entree,
         );
       }
       return famille.copyWith(id: familleId);
@@ -125,30 +145,90 @@ class FamilleService {
   /// Garde R5 (6.6, D1bis) : la session **clôturée** refuse l'inscription —
   /// le message nomme la reconduction. Une session active au terme dépassé
   /// reste inscriptible (arbitrage 26/12 : « active tant que non clôturée »).
+  ///
+  /// Règle 38 (D43, retour R12) : [dateEntree] est bornée à la **fenêtre** de
+  /// la session (session finie non clôturée comprise) ; défaut =
+  /// max(naissance de la famille, 1ᵉʳ jour de session). L'effet suit le 1ᵉʳ du
+  /// mois retenu et la réconciliation crée les lignes dues (rattrapage).
   Future<AdhesionCotisation> inscrireFamilleDansSession({
     required int familleId,
     required int sessionId,
-    required DateTime dateDebut,
+    DateTime? dateEntree,
   }) async {
-    final existante = await _familles.adhesionActive(familleId);
-    if (existante != null) {
-      throw OverlapError(
-        'La famille a déjà une adhésion active (session ${existante.sessionId}).',
-      );
-    }
     final session = await _sessions.parId(sessionId);
     if (session == null) throw ValidationError('Session introuvable.');
+    final famille = await _familleOuErreur(familleId);
+    // D1bis prima sur D43 : une session clôturée se refuse avant même de
+    // regarder la date saisie.
     if (session.statut == StatutSession.cloturee) {
       throw SessionTermineeError(
         'La session ${session.libelle} est clôturée — inscrivez la famille '
         'lors de la reconduction.',
       );
     }
-    return _inscrire(
-      familleId: familleId,
-      sessionId: sessionId,
-      dateDebut: dateDebut,
-    );
+    final debut = dateOnly(session.dateDebut);
+    final fin = dateOnly(session.dateFin);
+    final naissance = dateOnly(famille.dateCreation);
+    final defaut = naissance.isAfter(debut) ? naissance : debut;
+    final entree = dateEntree == null ? defaut : dateOnly(dateEntree);
+    if (entree.isBefore(debut) || entree.isAfter(fin)) {
+      throw EntreeHorsFenetreError(
+        'La date d\'entrée ${libelleJourFr(entree)} est hors de la fenêtre de la '
+        'session ${session.libelle} (du ${libelleJourFr(debut)} au ${libelleJourFr(fin)}) '
+        '— une session finie mais non clôturée reste bornée à sa fenêtre.',
+      );
+    }
+    // T13 (terrain 29/12, arbitrage utilisateur) : une famille tient UNE
+    // session en cours ET des sessions à venir. « À venir » se juge sur
+    // AUJOURD'HUI (le geste), jamais sur la date saisie — sinon la saisie
+    // retardataire T9 (entrée avant le début d'une session en cours)
+    // tomberait ici par erreur. La règle 3 (une seule adhésion active) tient
+    // toujours : la session à venir naît `planifiee`, son effet au 1ᵉʳ du
+    // mois de début de session — l'automate (bascule O4) l'éveille et clos
+    // l'actuelle à son heure. La même session tenue deux fois reste refusée.
+    final aujourdHui = horloge();
+    final sessionAVenir = premierDuMois(
+      session.dateDebut,
+    ).isAfter(premierDuMois(aujourdHui));
+    if (session.statut == StatutSession.active && !sessionAVenir) {
+      final tene = await _familles.adhesionActive(familleId);
+      if (tene != null && tene.sessionId == sessionId) {
+        throw OverlapError(
+          'La famille tient déjà la session ${session.libelle}.',
+        );
+      }
+      if (tene != null) {
+        throw OverlapError(
+          'La famille a déjà une adhésion active (session ${tene.sessionId}) : '
+          'la nouvelle doit commencer après le début de la session en cours.',
+        );
+      }
+    }
+    final aVenir = session.statut == StatutSession.active && sessionAVenir;
+    if (session.statut == StatutSession.cloturee) {
+      throw SessionTermineeError(
+        'La session ${session.libelle} est clôturée — inscrivez la famille '
+        'lors de la reconduction.',
+      );
+    }
+    // Règle 38 : la fenêtre [début, fin] est gardée ci-dessus — la saisie
+    // retardataire reste libre DANS la fenêtre (même sur une session finie
+    // non clôturée), jamais avant son début ni après son terme.
+    return _familles.transaction(() async {
+      final adhesion = aVenir
+          ? await _inscrirePlanifiee(familleId: familleId, session: session)
+          : await _inscrire(
+              familleId: familleId,
+              sessionId: sessionId,
+              dateDebut: entree,
+            );
+      // T10 (terrain 29/12, arbitrage utilisateur) : aucune retouche des
+      // dates de membres ici — la date d'inclusion se SAISIT (création de
+      // famille, + Membre, ou « Changer la date d'inclusion »).
+      // 6.7 T3 : réconciliation nue dans la transaction de l'inscription.
+      await _reconcilier(sessionId, familleId, entree);
+      return adhesion;
+    });
   }
 
   /// Renommage tracé (règle 31) : valeur avant / après / auteur journalisés.
@@ -318,17 +398,16 @@ class FamilleService {
   }
 
   /// Clôture d'une adhésion ouverte par la sortie de sa famille : `fin_effet`
-  /// reste **un 1ᵉʳ de mois exclusif** (README §2 — jamais une date en plein
-  /// mois), au 1ᵉʳ du mois suivant la date réelle : le membre compte encore
-  /// pour le mois de la résiliation, dû en entier (règle 6, comme la carte
-  /// S12). Une adhésion à effet futur se clôt à son propre effet (période
-  /// vide, jamais comptée). Motif `retrait` : l'enum ne connaît pas la
-  /// résiliation — « transfert » mentirait (aucune adhésion nouvelle), la
-  /// raison FR de la clôture vit dans la ligne d'audit « Famille ».
+  /// reste **un 1ᵉʳ de mois**, désormais **inclusif** (6.7) : le mois de la
+  /// résiliation compte encore, dû en entier (règle 6 neuve, comme la carte
+  /// S12). Une adhésion à effet futur se clôt marquée « jamais compté » à son
+  /// propre effet (miroir de la migration v6 et d'`AdhesionFamille.cloturer`).
+  /// Motif `retrait` : l'enum ne connaît pas la résiliation — « transfert »
+  /// mentirait (aucune adhésion nouvelle), la raison FR de la clôture vit
+  /// dans la ligne d'audit « Famille ».
   AdhesionFamille _clorePourSortie(AdhesionFamille a, DateTime reelle) {
-    final finEffet = moisSuivant(reelle).isBefore(a.periode.debutEffet)
-        ? a.periode.debutEffet
-        : moisSuivant(reelle);
+    final premier = premierDuMois(reelle);
+    final jamaisCompte = premier.isBefore(a.periode.debutEffet);
     return AdhesionFamille(
       id: a.id,
       personneId: a.personneId,
@@ -336,20 +415,33 @@ class FamilleService {
       debut: a.debut,
       periode: PeriodeEffet(
         debutEffet: a.periode.debutEffet,
-        finEffet: finEffet,
+        finEffet: jamaisCompte ? a.periode.debutEffet : premier,
       ),
       fin: reelle.isBefore(a.debut) ? a.debut : reelle,
-      motifFin: MotifFinAdhesion.retrait,
+      motifFin: jamaisCompte
+          ? MotifFinAdhesion.jamaisCompte
+          : MotifFinAdhesion.retrait,
     );
   }
 
   /// Consultation : famille + toutes ses adhésions + tous ses membres.
-  Stream<FamilleDetail> watchFamille(int familleId) async* {
-    yield FamilleDetail(
+  /// Avec db, flux vivant (T10) : toute écriture sur ces trois tables relit.
+  Stream<FamilleDetail> watchFamille(int familleId) {
+    Future<FamilleDetail> lire() async => FamilleDetail(
       famille: await _familleOuErreur(familleId),
       adhesionsCotisation: await _familles.adhesionsDeFamille(familleId),
       membres: await _familles.membresDeFamille(familleId),
     );
+    final db = _db;
+    if (db == null) return Stream.fromFuture(lire());
+    return db
+        .customSelect(
+          'SELECT 1 AS n FROM familles WHERE id = ?',
+          variables: [DriftVariable.sqlInt(familleId)],
+          readsFrom: {db.familles, db.adhesionCotisations, db.adhesionFamilles},
+        )
+        .watch()
+        .asyncMap((_) => lire());
   }
 
   /// Familles inscrites dans [sessionId] (une adhésion = une famille).
@@ -376,14 +468,30 @@ class FamilleService {
     required int sessionId,
     required DateTime dateDebut,
   }) async {
-    // 6.6 (D1quater) — principe directeur README : tout changement prend effet
-    // au 1ᵉʳ du mois suivant. Un événement daté au 1ᵉʳ part aussi au mois
-    // suivant (même formule, pas de cas particulier).
+    // 6.7 (règle 4 neuve) — l'effet court dès le 1ᵉʳ du mois de l'entrée :
+    // une famille inscrite le 15/07 compte ce mois de juillet.
     final adhesion = AdhesionCotisation.inscrire(
       familleId: familleId,
       sessionId: sessionId,
       dateDebut: dateDebut,
-      debutEffet: moisSuivant(premierDuMois(dateDebut)),
+      debutEffet: premierDuMois(dateDebut),
+    );
+    final id = await _familles.insererAdhesionCotisation(adhesion);
+    return adhesion.copyWith(id: id);
+  }
+
+  /// T13 — adhésion `planifiee` à une session à venir : effet au 1ᵉʳ du mois
+  /// de début de session (jamais avant), l'automate la bascule à son heure.
+  Future<AdhesionCotisation> _inscrirePlanifiee({
+    required int familleId,
+    required Session session,
+  }) async {
+    final adhesion = AdhesionCotisation.inscrire(
+      familleId: familleId,
+      sessionId: session.id!,
+      dateDebut: horloge(),
+      debutEffet: premierDuMois(session.dateDebut),
+      statut: StatutAdhesionCotisation.planifiee,
     );
     final id = await _familles.insererAdhesionCotisation(adhesion);
     return adhesion.copyWith(id: id);
@@ -424,12 +532,219 @@ class FamilleService {
     // tant qu'elle n'est pas clôturée — le terme dépassé ne refuse plus
     // l'entrée (l'effet suit : 1ᵉʳ du mois suivant). Seule la borne basse
     // (entrée antérieure à la session) reste refusée.
+    _validerDateEntree(session, entree);
+    return session;
+  }
+
+  /// Garde partagé E4 (6.7) : l'entrée ne peut pas précéder le début de la
+  /// session ; le message nomme la borne. Chemin création de famille —
+  /// l'inscription en session est bornée par la fenêtre (règle 38).
+  static void _validerDateEntree(Session session, DateTime entree) {
     if (dateOnly(entree).isBefore(dateOnly(session.dateDebut))) {
-      throw ValidationError(
-        'La date d\'entrée est antérieure au début de la session active.',
+      throw EntreeAvantSessionError(
+        'La date d\'entrée est antérieure au début de la session '
+        '(à partir du ${libelleJourFr(session.dateDebut)}).',
       );
     }
-    return session;
+  }
+
+  /// Réconciliation nue (6.7 T3) : appelée dans la transaction du geste,
+  /// silencieuse hors composition réelle (pas de db) et hors session.
+  Future<void> _reconcilier(
+    int sessionId,
+    int familleId,
+    DateTime entree,
+  ) async {
+    final db = _db;
+    if (db == null) return;
+    await reconcilierLignesFamille(
+      db,
+      sessionId,
+      familleId,
+      premierDuMois(entree),
+      horloge(),
+    );
+  }
+
+  /// T12 (terrain 29/12, arbitrage utilisateur) — la famille QUITTE la session
+  /// **courante** (celle dont elle a une adhésion ouverte) sans se dissoudre :
+  /// adhésion close au 1ᵉʳ du mois saisi (mois de sortie inclus, règle 6),
+  /// membres inchangés, dettes des mois ouverts gardées ; les échéances futures
+  /// ne naîtront jamais (`adhesionsCouvrantMois` ne la retient plus). La
+  /// famille devient « hors session », pas « sortie ».
+  Future<void> quitterSessionFamille({
+    required int familleId,
+    required DateTime dateSortie,
+  }) async {
+    final courante = await _familleOuErreur(familleId);
+    final adhesion = await _familles.adhesionActive(familleId);
+    if (adhesion == null) {
+      throw ValidationError(
+        'La famille ${courante.nom} est déjà hors session : rien à quitter.',
+      );
+    }
+    final session = await _sessions.parId(adhesion.sessionId);
+    final libelle = session?.libelle ?? 'session ${adhesion.sessionId}';
+    final reelle = dateOnly(dateSortie);
+    // Rempart (retour terrain 30/12) : on ne quitte pas une session après sa
+    // fin — la date saisie ne peut pas dépasser la date de fin de session.
+    if (session != null && reelle.isAfter(dateOnly(session.dateFin))) {
+      final f = dateOnly(session.dateFin);
+      final fin =
+          '${f.day.toString().padLeft(2, '0')}/'
+          '${f.month.toString().padLeft(2, '0')}/${f.year}';
+      throw ValidationError(
+        'La sortie ne peut pas être après la fin de la session ($fin).',
+      );
+    }
+    await _familles.transaction(() async {
+      await _familles.majAdhesionCotisation(
+        adhesion.terminer(
+          StatutAdhesionCotisation.sortieFamille,
+          dateReelle: reelle,
+        ),
+      );
+      await _journaliser(
+        JournalAudit.tracer(
+          objet: 'Famille',
+          objetId: familleId,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: reelle,
+          champ: 'session',
+          valeurAvant: libelle,
+          valeurApres: 'hors session',
+          motif:
+              'A quitté la session $libelle — échéances futures jamais dues, '
+              'mois ouverts restent dus.',
+        ),
+      );
+    });
+  }
+
+  /// T11 (terrain 29/12, arbitrage utilisateur) — réintégrer une famille
+  /// sortie ne change PAS ses personnes : seules les périodes closes par la
+  /// sortie (§4.6, motif `retrait` + `fin` datée) sont rouvertes ; les
+  /// départs personnels ne reviennent pas. La session repart à la date éditée
+  /// (défaut : date de l'action), comme une inscription T9.
+  Future<AdhesionCotisation> reintegrerFamille({
+    required int familleId,
+    required int sessionId,
+    required DateTime dateReintegration,
+  }) async {
+    final courante = await _familleOuErreur(familleId);
+    if (courante.estActive) {
+      throw IllegalTransitionError(
+        'La famille ${courante.nom} est déjà active : '
+        'réintégrer est réservé aux familles sorties.',
+      );
+    }
+    // La S12 ne clôture pas la cotisation : la réintégration la solde ici
+    // (règle 3 : une seule adhésion active) avant de réinscrire.
+    final restante = await _familles.adhesionActive(familleId);
+    final session = await _sessions.parId(sessionId);
+    if (session == null) throw ValidationError('Session introuvable.');
+    if (session.statut == StatutSession.cloturee) {
+      throw SessionTermineeError(
+        'La session ${session.libelle} est clôturée — inscrivez la famille '
+        'lors de la reconduction.',
+      );
+    }
+    final reelle = dateOnly(dateReintegration);
+    // Les périodes closes par la SORTIE (§4.6 : motif retrait + `fin` datée)
+    // reviennent ; les départs personnels (jamaisCompte ou fin sans clôture
+    // de sortie) restent clos.
+    final rouvertes = (await _familles.membresDeFamille(familleId))
+        .where(
+          (a) =>
+              !a.estEnCours &&
+              a.motifFin == MotifFinAdhesion.retrait &&
+              a.fin != null,
+        )
+        .toList();
+    final derniereFin = rouvertes
+        .map((a) => a.periode.finEffet!)
+        .fold<DateTime?>(null, (m, d) => m == null || d.isAfter(m) ? d : m);
+    // Solde à la frontière des têtes : clôturer au 1ᵉʳ du mois de sortie
+    // (inclusif) laisse la ligne de ce mois à l'ancienne adhésion, jamais
+    // annulée par la suite. Sans tête, la veille du premier effet.
+    final cloturerReelle = restante == null
+        ? null
+        : (derniereFin ?? restante.periode.debutEffet);
+    return _familles.transaction(() async {
+      if (restante != null && cloturerReelle != null) {
+        await _familles.majAdhesionCotisation(
+          restante.terminer(
+            StatutAdhesionCotisation.sortieFamille,
+            dateReelle: cloturerReelle,
+          ),
+        );
+      }
+      await _familles.majFamille(
+        courante.copyWith(statut: StatutFamille.active),
+      );
+      await _journaliser(
+        JournalAudit.tracer(
+          objet: 'Famille',
+          objetId: familleId,
+          operation: OperationAudit.modification,
+          auteur: auteur,
+          date: reelle,
+          champ: 'statut',
+          valeurAvant: courante.statut.name,
+          valeurApres: StatutFamille.active.name,
+          motif: 'Réintégrée dans la session ${session.libelle}',
+        ),
+      );
+      for (final a in rouvertes) {
+        // La tête reprend au 1ᵉʳ du mois de sortie (sa propre fin) : le mois
+        // de sortie reste la frontière de l'ancienne adhésion, la réouverture
+        // rend la personne présente pour les mois d'après.
+        await _familles.majAdhesionFamille(
+          AdhesionFamille(
+            id: a.id,
+            personneId: a.personneId,
+            familleId: a.familleId,
+            debut: a.debut,
+            periode: PeriodeEffet(debutEffet: a.periode.finEffet!),
+            motifFin: null,
+          ),
+        );
+      }
+      // Repartir AVANT le mois de sortie serait une réécriture d'histoire
+      // déjà facturée ; repartir AU mois de sortie reprend la frontière sans
+      // re-facturer (la nouvelle adhésion n'ouvre que les mois d'après).
+      final depuis = premierDuMois(reelle);
+      if (derniereFin != null && depuis.isBefore(derniereFin)) {
+        throw ValidationError(
+          'La réintégration repart au plus tôt en ${libelleMoisFr(derniereFin)} '
+          ': la famille compte jusqu’en ${libelleMoisFr(derniereFin)} au titre '
+          'de l’ancienne adhésion.',
+        );
+      }
+      final adhesion = await _inscrire(
+        familleId: familleId,
+        sessionId: sessionId,
+        dateDebut: reelle,
+      );
+      if (rouvertes.isNotEmpty) {
+        await _journaliser(
+          JournalAudit.tracer(
+            objet: 'Famille',
+            objetId: familleId,
+            operation: OperationAudit.modification,
+            auteur: auteur,
+            date: reelle,
+            champ: 'membres',
+            valeurAvant: 'périodes closes à la sortie',
+            valeurApres: '${rouvertes.length} période(s) réouverte(s)',
+            motif: 'Réintégration — mêmes personnes, aucune ajoutée',
+          ),
+        );
+      }
+      await _reconcilier(sessionId, familleId, reelle);
+      return adhesion;
+    });
   }
 
   Future<Session?> _sessionActive() async {

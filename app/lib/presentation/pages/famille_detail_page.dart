@@ -10,25 +10,27 @@ import '../../core/theme/app_dims.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/impact_preview.dart';
 import '../../core/widgets/ledger_row.dart';
+import '../../core/widgets/legende_statuts.dart';
 import '../../core/widgets/month_strip.dart';
 import '../../core/widgets/status_chip.dart';
 import '../../data/datasources/database.dart'
     show MoisFamille, TransactionEntry;
 import '../../domain/models/famille.dart';
+import '../../domain/models/session.dart';
 import '../../domain/services/famille_service.dart' show FamilleDetail;
 import '../../domain/services/membership_service.dart' show MembershipService;
-import '../../domain/values/date_effects.dart' show moisSuivant, premierDuMois;
+import '../../domain/values/date_effects.dart' show dateOnly, premierDuMois;
 import '../../domain/values/motifs.dart';
 import '../../domain/values/statuts.dart';
 import '../active_session_provider.dart'
-    show sessionCouranteProvider, sessionsClasseesProvider;
+    show sessionCouranteProvider, sessionsClasseesProvider, sessionsProvider;
+import '../audit_page.dart' show TuileAudit;
 import '../auth_controller.dart' show auteurIdCourant;
 import '../caisse_controllers.dart' show TypeEcriture;
 import '../corriger_mois_feuille.dart';
 import '../ecriture_detail_sheet.dart';
 import '../familles_controllers.dart';
 import '../mois_detail_feuille.dart';
-import '../ouverture_mois_controllers.dart' show StatutObligationUi;
 import '../personnes_controllers.dart' show familleActuelleProvider;
 import '../resiliation_feuille.dart';
 import '../sessions_controllers.dart'
@@ -38,18 +40,64 @@ import '../versement_controllers.dart' show retardsFamillesProvider;
 
 /// S04 — Fiche famille en HUB (6.5) : en-tête à trois chiffres (lectures
 /// seules), frise des mois de la famille, bandeau de changements à venir,
-/// onglets Mois · Membres · Argent, barre d'actions fixe (Versement ·
-/// + Membre · ⋯). Famille sortie : en-tête grisé, bandeaux date et crédit
-/// en attente, « + Membre » masqué, Versement conservé (recouvrement).
+/// onglets Mois · Membres · Transactions · Audit, barre d'actions fixe
+/// (Versement · + Membre · ⋯). Famille sortie : en-tête grisé, bandeaux date,
+/// crédit en attente, « + Membre » masqué, Versement conservé (recouvrement).
 /// Consultation éternelle (D19).
-class FamilleDetailPage extends ConsumerWidget {
-  const FamilleDetailPage({required this.familleId, super.key});
+class FamilleDetailPage extends ConsumerStatefulWidget {
+  const FamilleDetailPage({
+    required this.familleId,
+    this.inscritMaintenant = false,
+    this.ongletInitial,
+    super.key,
+  });
 
   final int familleId;
 
+  /// Onglet demandé par l'URL (`?tab=`) : `mois` (défaut), `membres`,
+  /// `transactions` — `argent` accepté par compatibilité (ancien libellé) —
+  /// ou `audit`. Une valeur inconnue tombe sur Mois, jamais un crash.
+  final String? ongletInitial;
+
+  /// Index de l'onglet demandé (ordre : Mois · Membres · Transactions · Audit).
+  int get indexOngletInitial => switch (ongletInitial) {
+    'membres' => 1,
+    'transactions' || 'argent' => 2,
+    'audit' => 3,
+    _ => 0,
+  };
+
+  /// T13 (terrain 29/12) : la création de famille mène ici avec le drapeau
+  /// posé — l'adhésion à la session est l'étape suivante (la feuille se pose
+  /// UNE fois, dès la première donnée lue ; pas de session → la feuille le
+  /// dit elle-même).
+  final bool inscritMaintenant;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FamilleDetailPage> createState() => _FamilleDetailPageState();
+}
+
+class _FamilleDetailPageState extends ConsumerState<FamilleDetailPage> {
+  bool _etapePosee = false;
+
+  int get familleId => widget.familleId;
+
+  @override
+  Widget build(BuildContext context) {
     final detail = ref.watch(familleDetailProvider(familleId));
+    if (widget.inscritMaintenant && detail.hasValue && !_etapePosee) {
+      // L'étape se pose UNE fois, sur la donnée lue (jamais sur un flux vide).
+      _etapePosee = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _feuilleInscrireSession(
+            context,
+            ref,
+            familleLue: detail.value!.famille,
+          );
+        }
+      });
+    }
     return detail.when(
       // Loading → rien (contrat 6.5 : jamais de spinner sous pumpAndSettle).
       loading: () => const Scaffold(body: SizedBox.shrink()),
@@ -73,6 +121,15 @@ class FamilleDetailPage extends ConsumerWidget {
     final credit = ref.watch(soldeFamilleProvider(familleId));
     return Scaffold(
       appBar: AppBar(
+        // Retour explicite vers la liste (retour R12) : après une création,
+        // « revenir aux familles » ne doit pas dépendre du seul geste système.
+        leading: TextButton.icon(
+          key: const Key('bouton-retour-familles'),
+          onPressed: () => context.go('/familles'),
+          icon: const Icon(Icons.arrow_back),
+          label: const Text(AppTexts.retourFamilles),
+        ),
+        leadingWidth: 132,
         title: Row(
           children: [
             Expanded(
@@ -91,38 +148,53 @@ class FamilleDetailPage extends ConsumerWidget {
         ),
       ),
       body: DefaultTabController(
-        length: 3,
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(AppSpacing.m),
-                children: [
+        length: 4,
+        initialIndex: widget.indexOngletInitial,
+        // R12 : la section haute vit à sa hauteur naturelle (deux `Expanded`
+        // réservaient la moitié de l'écran pour une famille hors session) ;
+        // la frise et les bandeaux défilent, les onglets restent épinglés.
+        child: NestedScrollView(
+          headerSliverBuilder: (context, _) => [
+            SliverPadding(
+              padding: const EdgeInsets.all(AppSpacing.m),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate([
                   _entete(context, ref, famille, credit),
                   if (sortie) _bandeauSortie(context, ref),
                   if (sortie) _bandeauCreditSortie(context, credit),
                   _friseFamille(context, ref),
                   _bandeauChangements(context, ref),
-                ],
+                ]),
               ),
             ),
-            TabBar(
-              tabs: const [
-                Tab(key: Key('onglet-mois'), text: AppTexts.ongletMois),
-                Tab(key: Key('onglet-membres'), text: AppTexts.ongletMembres),
-                Tab(key: Key('onglet-argent'), text: AppTexts.ongletArgent),
-              ],
-            ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  _ongletMois(context, ref),
-                  _ongletMembres(context, ref, famille),
-                  _ongletArgent(context, ref),
-                ],
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _TabBarPersistant(
+                TabBar(
+                  tabs: const [
+                    Tab(key: Key('onglet-mois'), text: AppTexts.ongletMois),
+                    Tab(
+                      key: Key('onglet-membres'),
+                      text: AppTexts.ongletMembres,
+                    ),
+                    Tab(
+                      key: Key('onglet-transactions'),
+                      text: AppTexts.ongletTransactions,
+                    ),
+                    Tab(key: Key('onglet-audit'), text: AppTexts.ongletAudit),
+                  ],
+                ),
               ),
             ),
           ],
+          body: TabBarView(
+            children: [
+              _ongletMois(context, ref, famille),
+              _ongletMembres(context, ref, famille),
+              _ongletArgent(context, ref),
+              _ongletAudit(context, ref),
+            ],
+          ),
         ),
       ),
       bottomNavigationBar: _barreActions(
@@ -396,36 +468,96 @@ class FamilleDetailPage extends ConsumerWidget {
 
   // -------------------------------------------------------------- les onglets
 
-  /// Onglet Mois (S05) : les mois de la session pour cette famille, **du plus
-  /// récent à l'ancien** — sous-titre « {dû net} · {effectif figé} membres »,
-  /// payé avec mini-barre proportionnelle, `StatusPill` ; à venir = ligne
-  /// pointillée non cliquable ; annulé = libellé barré. Tap → S06.
-  Widget _ongletMois(BuildContext context, WidgetRef ref) {
+  /// Onglet Mois (S05, refonte R12/D44) : une ligne par mois, du plus récent à
+  /// l'ancien — sous-titre « {dû net} · {effectif figé} membres », payé avec
+  /// mini-barre proportionnelle. Le statut ne se peint plus en pastille-texte :
+  /// ruban de couleur + légende commune avec S28 (même mot, même couleur) ; à
+  /// venir = ligne pointillée non cliquable ; annulé = libellé barré. Tap → S06.
+  Widget _ongletMois(BuildContext context, WidgetRef ref, Famille famille) {
     final lignes = ref.watch(moisFamilleProvider(familleId));
     return lignes.when(
       loading: () => const SizedBox.shrink(),
       error: (e, _) => Center(child: Text(messageErreur(e))),
-      data: (mois) => ListView(
-        padding: const EdgeInsets.all(AppSpacing.m),
-        children: [
-          for (final l in mois.reversed)
+      data: (mois) {
+        // D38 : famille sortie (ou résiliée) avec mois non soldé → la ligne
+        // est « en recouvrement », pas « en attente ».
+        final sortie = !famille.estActive;
+        StatutEcheanceUi statutDe(MoisFamille l) {
+          if (!l.facturee) return StatutEcheanceUi.enAttente;
+          if (l.annulee) return StatutEcheanceUi.annulee;
+          if (l.manque <= 0) return StatutEcheanceUi.solde;
+          if (sortie) return StatutEcheanceUi.enRecouvrement;
+          return l.paye > 0
+              ? StatutEcheanceUi.partiel
+              : StatutEcheanceUi.enAttente;
+        }
+
+        final presents = <StatutEcheanceUi>{
+          for (final l in mois)
             if (l.facturee)
-              _ligneMois(context, ref, l)
+              statutDe(l)
             else if (l.statutMois == StatutSessionMois.aVenir)
-              _ligneAVenir(context, l)
+              StatutEcheanceUi.aVenir
             else
-              ListTile(
-                key: Key('ligne-mois-${l.sessionMoisId}'),
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(AppFormats.mois(l.debut)),
-                subtitle: Text(AppTexts.obligationEnAttente),
-                trailing: const ObligationStatusChip(
-                  StatutObligationUi.enAttente,
-                ),
+              StatutEcheanceUi.enAttente,
+        };
+        return ListView(
+          padding: const EdgeInsets.all(AppSpacing.m),
+          children: [
+            LegendeStatuts(
+              key: const Key('mois-legende'),
+              statuts: [
+                for (final s in StatutEcheanceUi.values)
+                  if (presents.contains(s)) s,
+              ],
+            ),
+            for (final l in mois.reversed)
+              if (l.facturee)
+                _ligneMois(context, ref, l, statutDe(l))
+              else if (l.statutMois == StatutSessionMois.aVenir)
+                _ligneAVenir(context, l)
+              else
                 // Mois ouvert non encore facturé : rien à détailler.
-                onTap: null,
-              ),
+                _avecRuban(
+                  context,
+                  StatutEcheanceUi.enAttente,
+                  Key('ruban-mois-${l.sessionMoisId}'),
+                  ListTile(
+                    key: Key('ligne-mois-${l.sessionMoisId}'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AppFormats.mois(l.debut)),
+                    subtitle: Text(AppTexts.statutEcheanceEnAttente),
+                    onTap: null,
+                  ),
+                ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Ligne de liste coiffée de son ruban de statut (patron S28 : 4 px, jamais
+  /// de fond coloré) ; la légende au-dessus de la liste porte le mot.
+  Widget _avecRuban(
+    BuildContext context,
+    StatutEcheanceUi statut,
+    Key cleRuban,
+    Widget ligne,
+  ) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Tooltip(
+            message: libelleStatutEcheance(statut),
+            child: Container(
+              key: cleRuban,
+              width: AppSizes.ruban,
+              color: couleurStatutEcheance(context, statut),
+            ),
+          ),
+          Expanded(child: ligne),
         ],
       ),
     );
@@ -433,45 +565,57 @@ class FamilleDetailPage extends ConsumerWidget {
 
   /// Ligne d'un mois facturé : valeurs lues (`watchMoisFamille`), annulée
   /// barrée, tap → feuille S06.
-  Widget _ligneMois(BuildContext context, WidgetRef ref, MoisFamille l) {
-    return ListTile(
-      key: Key('ligne-mois-${l.sessionMoisId}'),
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      title: Text(
-        AppFormats.mois(l.debut),
-        style: l.annulee
-            ? const TextStyle(decoration: TextDecoration.lineThrough)
-            : null,
-      ),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            AppTexts.moisEffectif(AppFormats.montant(l.duNet), l.effectif ?? 0),
-          ),
-          if (!l.annulee)
-            Row(
-              children: [
-                Text(AppTexts.moisPaye(AppFormats.montant(l.paye))),
-                const SizedBox(width: AppSpacing.s),
-                Expanded(
-                  child: SizedBox(
-                    height: 6,
-                    child: LinearProgressIndicator(
-                      key: Key('mini-barre-${l.sessionMoisId}'),
-                      value: l.duNet > 0
-                          ? (l.paye / l.duNet).clamp(0.0, 1.0)
-                          : 1.0,
+  Widget _ligneMois(
+    BuildContext context,
+    WidgetRef ref,
+    MoisFamille l,
+    StatutEcheanceUi statut,
+  ) {
+    return _avecRuban(
+      context,
+      statut,
+      Key('ruban-mois-${l.sessionMoisId}'),
+      ListTile(
+        key: Key('ligne-mois-${l.sessionMoisId}'),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          AppFormats.mois(l.debut),
+          style: l.annulee
+              ? const TextStyle(decoration: TextDecoration.lineThrough)
+              : null,
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              AppTexts.moisEffectif(
+                AppFormats.montant(l.duNet),
+                l.effectif ?? 0,
+              ),
+            ),
+            if (!l.annulee)
+              Row(
+                children: [
+                  Text(AppTexts.moisPaye(AppFormats.montant(l.paye))),
+                  const SizedBox(width: AppSpacing.s),
+                  Expanded(
+                    child: SizedBox(
+                      height: 6,
+                      child: LinearProgressIndicator(
+                        key: Key('mini-barre-${l.sessionMoisId}'),
+                        value: l.duNet > 0
+                            ? (l.paye / l.duNet).clamp(0.0, 1.0)
+                            : 1.0,
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-        ],
+                ],
+              ),
+          ],
+        ),
+        onTap: () => showMoisDetailSheet(context, ref, l, familleId: familleId),
       ),
-      trailing: ObligationStatusChip(_statutObligationUi(l)),
-      onTap: () => showMoisDetailSheet(context, ref, l, familleId: familleId),
     );
   }
 
@@ -509,14 +653,6 @@ class FamilleDetailPage extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  StatutObligationUi _statutObligationUi(MoisFamille l) {
-    if (l.annulee) return StatutObligationUi.annulee;
-    if (l.manque <= 0) return StatutObligationUi.solde;
-    return l.paye > 0
-        ? StatutObligationUi.partiel
-        : StatutObligationUi.enAttente;
   }
 
   /// Onglet Membres (S08) : en-tête « Effectif actuel … · au 1ᵉʳ {mois} »
@@ -695,6 +831,12 @@ class FamilleDetailPage extends ConsumerWidget {
     return _OngletArgent(familleId: familleId);
   }
 
+  /// Onglet Audit : histoire de la famille (lecture seule stricte — le journal
+  /// ne se corrige pas), la plus récente en haut, mêmes tuiles que S25.
+  Widget _ongletAudit(BuildContext context, WidgetRef ref) {
+    return _OngletAudit(familleId: familleId);
+  }
+
   // ------------------------------------------------- barre d'actions fixe
 
   /// [ Versement ] [ + Membre ] [ ⋯ ] — sortie : + Membre masqué, Versement
@@ -775,7 +917,10 @@ class FamilleDetailPage extends ConsumerWidget {
                   nom: nom,
                   personneId: personneId,
                   familleDe: familleActuelle,
-                  familleVers: famille,
+                  // Le candidat ne peut pas entrer chez F avant sa naissance.
+                  entreeMembre: dateOnly(familleActuelle.dateCreation),
+                  candidates: [famille],
+                  versInitial: famille,
                 );
               },
             ),
@@ -794,27 +939,114 @@ class FamilleDetailPage extends ConsumerWidget {
   /// confirmation possible. Les gardes « déjà inscrite » (OverlapError) et
   /// session clôturée (SessionTermineeError) vivent dans le moteur (T3) ;
   /// l'erreur remontée s'affiche telle quelle via `messageErreur`.
-  Future<void> _feuilleInscrireSession(
+  /// 6.7 T9 : la date d'adhésion se saisit (patron T7, défaut 1ᵉʳ du mois
+  /// courant) et le rattrapage se lit sur la carte de l'aperçu du moteur.
+  /// T12 — feuille « Quitter la session » : elle NOMME la session quittée et
+  /// dit le sort des échéances (dettes gardées, futures jamais dues), avec la
+  /// date de sortie éditable (défaut : aujourd'hui).
+  Future<void> _feuilleQuitterSession(
     BuildContext context,
     WidgetRef ref,
     Famille famille,
   ) async {
+    final ouverte = ref
+        .read(familleDetailProvider(familleId))
+        .value
+        ?.adhesionsCotisation
+        .where((a) => a.periode.finEffet == null)
+        .toList();
+    final sessionOuverte = (ouverte == null || ouverte.isEmpty)
+        ? null
+        : (ref.read(sessionsProvider).value ?? const <Session>[]).firstWhere(
+            (sess) => sess.id == ouverte.first.sessionId,
+            orElse: () => Session(
+              id: ouverte.first.sessionId,
+              libelle: 'session ${ouverte.first.sessionId}',
+              dateDebut: DateTime(2000),
+              dateFin: DateTime(2000),
+              nbMois: 0,
+              statut: StatutSession.active,
+            ),
+          );
+    if (sessionOuverte == null || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     final service = ref.read(familleServiceProvider);
-    final maintenant = ref.read(horlogeProvider)();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _FeuilleQuitterSession(
+        famille: famille,
+        session: sessionOuverte,
+        maintenant: ref.read(horlogeProvider)(),
+        onConfirmer: (date) async {
+          await service.quitterSessionFamille(
+            familleId: famille.id!,
+            dateSortie: date,
+          );
+          messenger.showSnackBar(
+            const SnackBar(content: Text(AppTexts.familleQuitteSession)),
+          );
+          ref
+            ..invalidate(famillesSessionProvider)
+            ..invalidate(famillesHorsSessionProvider);
+        },
+      ),
+    );
+  }
+
+  /// T11 — feuille « Réintégrer la famille » : mêmes personnes, session
+  /// courante, date éditée (défaut : aujourd'hui), carte effet comme T9.
+  Future<void> _feuilleReintegrer(
+    BuildContext context,
+    WidgetRef ref,
+    Famille famille,
+  ) async {
     final session = ref.read(sessionCouranteProvider);
     final cible = session != null && session.statut == StatutSession.active
         ? session
         : null;
-    // Effet annoncé (règle 7) : max(1ᵉʳ du mois suivant, premier mois non
-    // ouvert de la session cible) — la formule de T3, pas un calcul parallèle.
-    final plancher = moisSuivant(maintenant);
-    final nonOuvert = cible?.id == null
-        ? null
-        : ref.read(premierMoisNonOuvertProvider(cible!.id!));
-    final effet = nonOuvert != null && nonOuvert.isAfter(plancher)
-        ? nonOuvert
-        : plancher;
+    if (cible == null || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(familleServiceProvider);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _FeuilleReintegrer(
+        famille: famille,
+        session: cible,
+        maintenant: ref.read(horlogeProvider)(),
+        onConfirmer: (date) async {
+          await service.reintegrerFamille(
+            familleId: famille.id!,
+            sessionId: cible.id!,
+            dateReintegration: date,
+          );
+          messenger.showSnackBar(
+            const SnackBar(content: Text(AppTexts.familleReintegree)),
+          );
+          ref
+            ..invalidate(famillesSessionProvider)
+            ..invalidate(famillesHorsSessionProvider);
+        },
+      ),
+    );
+  }
+
+  /// T12 — feuille « Quitter la session » : nomme la session, dit le sort des
+  /// échéances, date de sortie éditable (défaut : aujourd'hui).
+
+  Future<void> _feuilleInscrireSession(
+    BuildContext context,
+    WidgetRef ref, {
+    Famille? familleLue,
+  }) async {
+    final famille =
+        familleLue ?? ref.read(familleDetailProvider(familleId)).value?.famille;
+    if (famille == null) return;
+    final session = ref.read(sessionCouranteProvider);
+    final cible = session != null && session.statut == StatutSession.active
+        ? session
+        : null;
     // D2 — sans session active, la feuille NOMME la cause (jamais muette).
     String? explication;
     if (cible == null) {
@@ -829,96 +1061,26 @@ class FamilleDetailPage extends ConsumerWidget {
           ? AppTexts.inscrireAucuneSessionExplication
           : AppTexts.inscrireSessionClotureeExplication(clotureeLibelle);
     }
-    if (!context.mounted) return;
-    Object? erreur;
-    var enCours = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: StatefulBuilder(
-          builder: (sheetContext, rejoue) => Padding(
-            key: const Key('feuille-inscrire-session'),
-            padding: const EdgeInsets.all(AppSpacing.m),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppTexts.inscrireASession,
-                  style: Theme.of(sheetContext).textTheme.titleMedium,
-                ),
-                const SizedBox(height: AppSpacing.s),
-                if (cible != null) ...[
-                  Text(AppTexts.inscrireSessionCible(cible.libelle)),
-                  Text(
-                    AppTexts.inscrireSessionDates(
-                      AppFormats.date(cible.dateDebut),
-                      AppFormats.date(cible.dateFin),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.s),
-                  Text(AppTexts.premiereFactureLe(effet)),
-                  if (erreur != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.s),
-                      child: Text(
-                        messageErreur(erreur!),
-                        key: const Key('message-erreur-inscrire'),
-                        style: TextStyle(
-                          color: AppSemantiques.de(sheetContext).attention,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: AppSpacing.s),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      key: const Key('bouton-inscrire-confirmer'),
-                      onPressed: enCours
-                          ? null
-                          : () async {
-                              rejoue(() => enCours = true);
-                              try {
-                                await service.inscrireFamilleDansSession(
-                                  familleId: famille.id!,
-                                  sessionId: cible.id!,
-                                  dateDebut: maintenant,
-                                );
-                                if (sheetContext.mounted) {
-                                  Navigator.of(sheetContext).pop();
-                                }
-                                messenger.showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      AppTexts.familleInscriteSession,
-                                    ),
-                                  ),
-                                );
-                                // Les deux listes bougent : la famille quitte
-                                // la section hors session, entre dans la
-                                // session (streams + invalidation explicite).
-                                ref
-                                  ..invalidate(famillesSessionProvider)
-                                  ..invalidate(famillesHorsSessionProvider);
-                              } catch (e) {
-                                if (sheetContext.mounted) {
-                                  rejoue(() {
-                                    erreur = e;
-                                    enCours = false;
-                                  });
-                                }
-                              }
-                            },
-                      child: const Text(AppTexts.inscrireASession),
-                    ),
-                  ),
-                ] else
-                  Text(
-                    explication!,
-                    key: const Key('message-inscrire-sans-session'),
-                  ),
-              ],
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: AppSpacing.m,
+            right: AppSpacing.m,
+            top: AppSpacing.s,
+            bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+          ),
+          child: SingleChildScrollView(
+            child: _FeuilleInscrireSession(
+              famille: famille,
+              cible: cible,
+              explication: explication,
+              maintenant: ref.read(horlogeProvider)(),
+              // T13 : la famille peut tenir plusieurs sessions — la feuille
+              // propose les tenables et retire celles déjà tenues (flux).
+              toutes: ref.read(sessionsClasseesProvider),
             ),
           ),
         ),
@@ -944,13 +1106,19 @@ class FamilleDetailPage extends ConsumerWidget {
       tooltip: AppTexts.historique,
       icon: const Icon(Icons.more_vert),
       onSelected: (v) => switch (v) {
-        'inscrire' => _feuilleInscrireSession(context, ref, famille),
+        'inscrire' => _feuilleInscrireSession(
+          context,
+          ref,
+          familleLue: famille,
+        ),
         'rembourser' => context.push(
           '/decaissement/nouveau?familleId=$familleId&motif=rembourseCredit',
         ),
         'secours' => context.push('/decaissement/nouveau?familleId=$familleId'),
         'renommer' => _renommer(context, ref, famille),
         'sortie' => _marquerSortie(context, ref, famille),
+        'quitter' => _feuilleQuitterSession(context, ref, famille),
+        'reintegrer' => _feuilleReintegrer(context, ref, famille),
         'historique' => context.push('/plus/audit?familleId=$familleId'),
         _ => null,
       },
@@ -1008,6 +1176,31 @@ class FamilleDetailPage extends ConsumerWidget {
               title: Text(AppTexts.marquerSortie),
             ),
           ),
+        // T12 (terrain 29/12) : quitter LA session nommée ≠ dissoudre — la
+        // famille part hors session, dettes gardées, membres inchangés.
+        if (famille.estActive && !sansAdhesionOuverte)
+          const PopupMenuItem(
+            key: Key('menu-quitter-session'),
+            value: 'quitter',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.meeting_room_outlined),
+              title: Text(AppTexts.quitterLaSession),
+            ),
+          ),
+        // T11 : la famille sortie se réintègre (mêmes personnes, date éditée).
+        if (!famille.estActive)
+          const PopupMenuItem(
+            key: Key('menu-reintegrer-famille'),
+            value: 'reintegrer',
+            child: ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.group_add_outlined),
+              title: Text(AppTexts.reintegrerLaFamille),
+            ),
+          ),
         const PopupMenuItem(
           key: Key('menu-historique-famille'),
           value: 'historique',
@@ -1035,6 +1228,8 @@ class FamilleDetailPage extends ConsumerWidget {
           _retirer(context, ref, famille, l);
         } else if (v == 'transfert') {
           _transfere(context, ref, famille, l);
+        } else if (v == 'date') {
+          _changerDate(context, ref, l);
         } else if (v == 'fiche') {
           // S24 : la fiche personne est la source de son identité ; l'accès
           // passe par le membre, l'écriture reste tracée là-bas.
@@ -1042,6 +1237,17 @@ class FamilleDetailPage extends ConsumerWidget {
         }
       },
       itemBuilder: (context) => [
+        // T10 : la date d'inclusion d'un membre en cours se ressaisit
+        // (une période clôturée n'a pas de menu — le passé ne se réécrit pas).
+        const PopupMenuItem(
+          key: Key('menu-changer-date-membre'),
+          value: 'date',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.edit_calendar_outlined),
+            title: Text(AppTexts.changerDateInclusion),
+          ),
+        ),
         PopupMenuItem(
           value: 'retirer',
           child: ListTile(
@@ -1071,48 +1277,38 @@ class FamilleDetailPage extends ConsumerWidget {
     );
   }
 
+  /// T10 : le membre en cours voit sa date d'inclusion ressaisie ici ;
+  /// l'effet suit le 1ᵉʳ du mois saisi, la réconciliation suit (domaine).
+  Future<void> _changerDate(
+    BuildContext context,
+    WidgetRef ref,
+    MembreAvecNom l,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: AppSpacing.m,
+            right: AppSpacing.m,
+            top: AppSpacing.s,
+            bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+          ),
+          child: SingleChildScrollView(
+            child: _FeuilleDateMembre(adhesionId: l.adhesion.id!, nom: l.nom),
+          ),
+        ),
+      ),
+    );
+  }
+
   DateTime _premierDuMoisCourant(WidgetRef ref) {
     final maintenant = ref.read(horlogeProvider)();
     return DateTime(maintenant.year, maintenant.month);
   }
 
-  /// Mois d'effet qu'un mouvement choisi aujourd'hui produira : 1ᵉʳ du mois
-  /// suivant, glissant au premier mois non ouvert (mêmes lectures que le
-  /// moteur, comme `_AjoutMembre._moisEffet`).
-  DateTime _effetMembre(WidgetRef ref) {
-    final plancher = moisSuivant(ref.read(horlogeProvider)());
-    final session = ref.read(sessionCouranteProvider);
-    if (session?.id == null) return plancher;
-    final nonOuvert = ref.read(premierMoisNonOuvertProvider(session!.id!));
-    return nonOuvert != null && nonOuvert.isAfter(plancher)
-        ? nonOuvert
-        : plancher;
-  }
-
   // --- Aperçus d'impact 6.4 (lectures réelles, aucune dette ressaisie) -------
-
-  /// Effet d'un retrait (règle 6, celle de `retirerMembre`) : le membre
-  /// compte encore ce mois-ci ; du mensuel avant/après = têtes lues × tarif
-  /// du mois d'effet (I3). Dernier membre → la famille sera résiliée (§4.6).
-  List<String> _lignesRetrait(WidgetRef ref, MembreAvecNom l) {
-    final maintenant = ref.watch(horlogeProvider)();
-    final tarif = _tarifAu(ref, moisSuivant(maintenant)) ?? 0;
-    final premier = premierDuMois(maintenant);
-    final membres = ref.watch(membresAvecNomProvider(l.adhesion.familleId));
-    final compte = membres.value == null
-        ? 0
-        : _effectifCourant(membres.value!, premier);
-    final apres = compte <= 1 ? 0 : compte - 1;
-    return [
-      AppTexts.impactRetraitMembre(
-        AppFormats.mois(premier),
-        AppTexts.effetLe(moisSuivant(maintenant)),
-        _sansUnite(AppFormats.montant(compte * tarif)),
-        _sansUnite(AppFormats.montant(apres * tarif)),
-      ),
-      if (compte <= 1) AppTexts.impactDernierMembre,
-    ];
-  }
 
   // --- Actions (chacune confirmée : DoD 2.4) --------------------------------
 
@@ -1157,11 +1353,8 @@ class FamilleDetailPage extends ConsumerWidget {
   }) => showResiliationSheet(context, ref, famille, motifRecueilli: motif);
 
   /// S09 retirer — la feuille de retrait rend l'effet du départ (le membre
-  /// compte encore ce mois-ci, plus à partir du 1ᵉʳ suivant — règle 6, celle
-  /// de `retirerMembre`/`ResultatSortie`) AU-DESSUS du bouton, et n'apparaît
-  /// qu'une fois le motif choisi (formulaire incomplet → pas d'aperçu).
-  /// Dernière tête (marbre 6.5) : le bouton devient « Continuer vers la
-  /// résiliation » — le retrait seul n'écrit rien, la résiliation conclut.
+  /// compte encore ce mois-ci) AU-DESSUS du bouton, et n'apparaît qu'une fois
+  /// le motif choisi. Règle 39 (R12) : la date réelle choisit l'effet.
   Future<void> _retirer(
     BuildContext context,
     WidgetRef ref,
@@ -1176,10 +1369,13 @@ class FamilleDetailPage extends ConsumerWidget {
       await _marquerSortie(context, ref, famille, motif: choix.libelleMotif);
       return;
     }
+    final c = choix as _RetraitChoisi;
     try {
       final r = await service.retirerMembre(
         adhesionId: l.adhesion.id!,
-        motifFin: choix as MotifFinAdhesion,
+        motifFin: c.motif,
+        dateReelle: c.date,
+        note: c.note,
         auteur: auteurIdCourant(ref),
         date: ref.read(horlogeProvider)(),
       );
@@ -1197,95 +1393,30 @@ class FamilleDetailPage extends ConsumerWidget {
     }
   }
 
-  /// Retourne le [MotifFinAdhesion] choisi, [_SuiteRetrait.resilier] quand
-  /// le dernier membre bascule vers S12, ou null (annulé).
+  /// Règle 39 (D44, retour R12) : le retrait se pose en feuille basse avec
+  /// DATE (défaut aujourd'hui, plancher = entrée du membre) et NOTE facultative
+  /// qui rejoint la ligne d'audit. Retourne un [_RetraitChoisi],
+  /// [_SuiteRetrait] quand le dernier membre bascule vers S12, null (annulé).
   Future<Object?> _feuilleRetrait(
     BuildContext context,
     WidgetRef ref,
     MembreAvecNom l,
   ) {
-    MotifFinAdhesion? choisi;
-    return showDialog<Object>(
+    final aujourdHui = dateOnly(ref.read(horlogeProvider)());
+    return showModalBottomSheet<Object>(
       context: context,
-      builder: (dialogContext) => Consumer(
-        builder: (context, ref, _) {
-          final derniereTete = _estDerniereTete(ref, l);
-          return StatefulBuilder(
-            builder: (context, rejoue) => AlertDialog(
-              title: const Text(AppTexts.retirerMembre),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(l.nom),
-                  const SizedBox(height: AppSpacing.s),
-                  Wrap(
-                    spacing: AppSpacing.xs,
-                    children: [
-                      for (final (motif, libelle) in const [
-                        (MotifFinAdhesion.retrait, AppTexts.motifRetrait),
-                        (MotifFinAdhesion.autre, AppTexts.motifAutre),
-                      ])
-                        FilterChip(
-                          key: Key('motif-${motif.name}'),
-                          label: Text(libelle),
-                          selected: choisi == motif,
-                          onSelected: (_) => rejoue(() => choisi = motif),
-                        ),
-                    ],
-                  ),
-                  if (choisi != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.s),
-                      child: ImpactPreview(lignes: _lignesRetrait(ref, l)),
-                    ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text(AppTexts.annuler),
-                ),
-                FilledButton(
-                  key: const Key('bouton-confirmer-retrait'),
-                  onPressed: choisi == null
-                      ? null
-                      : () => Navigator.pop(
-                          dialogContext,
-                          derniereTete
-                              ? _SuiteRetrait(libelleMotifFinAdhesion(choisi!))
-                              : (choisi as Object),
-                        ),
-                  child: Text(
-                    derniereTete
-                        ? AppTexts.continuerVersResiliation
-                        : AppTexts.retirerMembreNom(l.nom),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+      isScrollControlled: true,
+      builder: (_) => _FeuilleRetrait(l: l, aujourdHui: aujourdHui),
     );
   }
 
-  /// Le membre est-il la dernière tête **encore présente** de sa famille
-  /// (une fin d'effet atteinte = déjà partie) ? Même définition que la liste
-  /// S08 — une seule autorité pour le basculement S12.
-  bool _estDerniereTete(WidgetRef ref, MembreAvecNom l) {
-    final premier = premierDuMois(ref.watch(horlogeProvider)());
-    final membres =
-        ref.watch(membresAvecNomProvider(l.adhesion.familleId)).value ??
-        const <MembreAvecNom>[];
-    return _tetesPresentes(membres, premier) <= 1;
-  }
-
-  /// S10 — Transférer : destination (dialog existant) puis **feuille S10** :
-  /// double aperçu F/G lu (« Famille {F} : {avant} → {après} Ar au 1ᵉʳ
-  /// {mois} »), mention fixe « aucun mouvement d'argent » (D15), bouton
-  /// nominatif. Dernier membre de F : bandeau + case « Résilier F » cochée,
-  /// la résiliation s'enchaîne après le transfert.
+  /// S10 — Transférer (refonte R12, règle 39) : **feuille S10** avec date +
+  /// note, destination choisie DEPUIS la feuille (la date y est connue :
+  /// seules les familles existantes à cette date sont proposées). Double
+  /// aperçu F/G lu (« Famille {F} : {avant} → {après} Ar au 1ᵉʳ {mois} »),
+  /// mention fixe « aucun mouvement d'argent » (D15), bouton nominatif. Dernier
+  /// membre de F : bandeau + case « Résilier F » cochée, la résiliation
+  /// s'enchaîne après le transfert.
   Future<void> _transfere(
     BuildContext context,
     WidgetRef ref,
@@ -1312,143 +1443,74 @@ class FamilleDetailPage extends ConsumerWidget {
       return;
     }
     if (!context.mounted) return;
-    final vers = await showDialog<Famille>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text(AppTexts.familleVers),
-        children: [
-          for (final f in cibles)
-            SimpleDialogOption(
-              key: Key('destination-transfert-${f.id}'),
-              onPressed: () => Navigator.pop(context, f),
-              child: Text(f.nom),
-            ),
-        ],
-      ),
-    );
-    if (vers == null) return;
-    if (!context.mounted) return;
     await _feuilleTransfert(
       context,
       ref,
       nom: l.nom,
       personneId: l.adhesion.personneId,
       familleDe: famille,
-      familleVers: vers,
+      entreeMembre: dateOnly(l.adhesion.debut),
+      candidates: cibles,
     );
   }
 
-  /// Feuille S10 (aussi bien le geste direct que le transfert prérempli de
-  /// S09) : l'écriture n'arrive qu'au bouton.
+  /// Feuille S10 datée (règle 39) : destination, date (défaut aujourd'hui,
+  /// plancher = entrée du membre, une date passée est acceptée — la
+  /// réconciliation redresse les lignes) et note. L'écriture n'arrive qu'au
+  /// bouton.
   Future<void> _feuilleTransfert(
     BuildContext context,
     WidgetRef ref, {
     required String nom,
     required int personneId,
     required Famille familleDe,
-    required Famille familleVers,
+    required DateTime entreeMembre,
+    required List<Famille> candidates,
+    Famille? versInitial,
   }) async {
     final messenger = ScaffoldMessenger.of(context);
-    final effet = _effetMembre(ref);
-    final tarif = await _tarifAuLu(ref, effet) ?? 0;
+    final aujourdHui = dateOnly(ref.read(horlogeProvider)());
+    final plancher = entreeMembre.isAfter(aujourdHui)
+        ? entreeMembre
+        : aujourdHui;
     final premier = premierDuMois(ref.read(horlogeProvider)());
-    // Les têtes sont LUES : la famille concernée (destination, ou famille
-    // actuelle du candidat côté S09) n'a peut-être aucun auditeur — on
-    // attend ses lignes avant de peindre, jamais de zéro inventé.
+    // Les têtes sont LUES : la famille actuelle du candidat n'a peut-être
+    // aucun auditeur — on attend ses lignes avant de peindre, jamais de zéro
+    // inventé (celles de la destination se liront dans la feuille).
     final List<MembreAvecNom> lignesDe;
-    final List<MembreAvecNom> lignesVers;
     try {
       lignesDe = await ref.read(membresAvecNomProvider(familleDe.id!).future);
-      lignesVers = await ref.read(
-        membresAvecNomProvider(familleVers.id!).future,
-      );
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
       return;
     }
-    final tetesDe = _effectifCourant(lignesDe, premier);
-    final tetesVers = _effectifCourant(lignesVers, premier);
     final derniereTete = _tetesPresentes(lignesDe, premier) <= 1;
-    var resilier = derniereTete;
     if (!context.mounted) return;
-    final ok = await showModalBottomSheet<bool>(
+    final choix = await showModalBottomSheet<_TransfertChoisi>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: StatefulBuilder(
-          builder: (context, rejoue) => Padding(
-            padding: const EdgeInsets.all(AppSpacing.m),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppTexts.transfertTitre(nom),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: AppSpacing.s),
-                ImpactPreview(
-                  lignes: [
-                    AppTexts.apercuTransfertFamille(
-                      familleDe.nom,
-                      _sansUnite(AppFormats.montant(tetesDe * tarif)),
-                      _sansUnite(AppFormats.montant((tetesDe - 1) * tarif)),
-                      AppFormats.mois(effet),
-                    ),
-                    AppTexts.apercuTransfertFamille(
-                      familleVers.nom,
-                      _sansUnite(AppFormats.montant(tetesVers * tarif)),
-                      _sansUnite(AppFormats.montant((tetesVers + 1) * tarif)),
-                      AppFormats.mois(effet),
-                    ),
-                    AppTexts.mentionTransfertSansArgent,
-                  ],
-                ),
-                if (derniereTete) ...[
-                  const SizedBox(height: AppSpacing.s),
-                  Card(
-                    key: const Key('bandeau-transfert-derniere-tete'),
-                    color: AppSemantiques.de(
-                      context,
-                    ).attention.withValues(alpha: 0.12),
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.s),
-                      child: Text(AppTexts.bandeauPlusDeMembre(familleDe.nom)),
-                    ),
-                  ),
-                  CheckboxListTile(
-                    key: const Key('case-resilier-famille'),
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    value: resilier,
-                    onChanged: (v) => rejoue(() => resilier = v ?? false),
-                    title: Text(AppTexts.resilierFamilleNom(familleDe.nom)),
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.s),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    key: const Key('bouton-confirmer-transfert'),
-                    onPressed: () => Navigator.pop(sheetContext, true),
-                    child: Text(
-                      AppTexts.transfererNomVers(nom, familleVers.nom),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+      builder: (_) => SafeArea(
+        child: _FeuilleTransfert(
+          nom: nom,
+          familleDe: familleDe,
+          candidates: candidates,
+          lignesDe: lignesDe,
+          derniereTete: derniereTete,
+          plancher: plancher,
+          aujourdHui: aujourdHui,
+          versInitial: versInitial,
         ),
       ),
     );
-    if (ok != true) return;
+    if (choix == null) return;
     final service = ref.read(membershipServiceProvider);
     try {
       await service.transfererMembre(
         personneId: personneId,
         familleDeId: familleDe.id!,
-        familleVersId: familleVers.id!,
+        familleVersId: choix.familleVers.id!,
+        dateReelle: choix.date,
+        note: choix.note,
         auteur: auteurIdCourant(ref),
         date: ref.read(horlogeProvider)(),
       );
@@ -1460,7 +1522,7 @@ class FamilleDetailPage extends ConsumerWidget {
       return;
     }
     if (!context.mounted) return;
-    if (resilier) {
+    if (choix.resilier) {
       await _resilierApresTransfert(context, ref, familleDe, messenger);
     }
   }
@@ -1496,6 +1558,681 @@ class FamilleDetailPage extends ConsumerWidget {
 /// premier mois non ouvert) se peint AU-DESSUS du bouton, qui reprend la
 /// personne engagée. Rien n'est écrit avant le bouton. Une fois écrit, la
 /// feuille se referme (l'ajout est dans la liste des membres, plus bas).
+/// 6.7 T9 — date d'adhésion saisie (patron T7, défaut 1ᵉʳ du mois courant),
+/// invalide = bouton fermé et cause nommée ; carte rattrapage lue du moteur (E5).
+class _FeuilleInscrireSession extends ConsumerStatefulWidget {
+  const _FeuilleInscrireSession({
+    required this.famille,
+    required this.cible,
+    required this.explication,
+    required this.maintenant,
+    this.toutes = const [],
+  });
+
+  final Famille famille;
+  final Session? cible;
+  final String? explication;
+  final DateTime maintenant;
+
+  /// T13 (terrain 29/12) : une famille peut tenir PLUSIEURS sessions (en
+  /// cours et à venir) — la feuille liste les autres sessions tenables ;
+  /// tap = inscrire à cette session-là (le moteur décide active/planifiée).
+  final List<Session> toutes;
+
+  @override
+  ConsumerState<_FeuilleInscrireSession> createState() =>
+      _FeuilleInscrireSessionState();
+}
+
+class _FeuilleInscrireSessionState
+    extends ConsumerState<_FeuilleInscrireSession> {
+  final _entreeTexte = TextEditingController();
+
+  /// Date SAIISIE (null = défaut 1ᵉʳ du mois courant) ; `_touche` distingue
+  /// une saisie d'histoire du défaut qui glisse à la règle 7 (mois non ouvert).
+  DateTime? _entree;
+  bool _touche = false;
+  String? _erreurEntree;
+  bool _enCours = false;
+  Object? _erreur;
+
+  @override
+  void initState() {
+    super.initState();
+    final cible = widget.cible;
+    _entreeTexte.text = AppFormats.date(
+      cible == null ? premierDuMois(widget.maintenant) : _defautEntree(cible),
+    );
+  }
+
+  /// Règle 38 (D43) : le défaut d'entrée est celui du moteur —
+  /// max(naissance de la famille, 1ᵉʳ jour de session), jamais « aujourd'hui »
+  /// hors fenêtre (le reproche R12 : 01/12/2026 proposé sur une session juin).
+  DateTime _defautEntree(Session cible) {
+    final naissance = dateOnly(widget.famille.dateCreation);
+    final debut = dateOnly(cible.dateDebut);
+    return naissance.isAfter(debut) ? naissance : debut;
+  }
+
+  /// Plancher de saisie : le défaut règle 38, écrasé au terme si la famille
+  /// est née après la fenêtre (sinon aucune date ne serait jamais valide).
+  DateTime _plancherFenetre(Session cible) {
+    final p = _defautEntree(cible);
+    final fin = dateOnly(cible.dateFin);
+    return p.isAfter(fin) ? fin : p;
+  }
+
+  /// Règle 38 : la saisie ne sort jamais de la fenêtre [plancher, terme].
+  String? _horsFenetre(DateTime d, Session cible) {
+    final plancher = _plancherFenetre(cible);
+    final fin = dateOnly(cible.dateFin);
+    if (d.isBefore(plancher) || d.isAfter(fin)) {
+      return AppTexts.erreurEntreeHorsFenetre(
+        AppFormats.date(plancher),
+        AppFormats.date(fin),
+      );
+    }
+    return null;
+  }
+
+  @override
+  void dispose() {
+    _entreeTexte.dispose();
+    super.dispose();
+  }
+
+  /// Source de vérité unique de l'entrée : l'objet `DateTime`, peint dans le
+  /// champ en remplacement — jamais d'append (patron T7).
+  void _poserEntree(DateTime d) {
+    setState(() {
+      _entree = d;
+      _touche = true;
+      _entreeTexte.text = AppFormats.date(d);
+      _erreurEntree = null;
+    });
+  }
+
+  Future<void> _choisirEntree() async {
+    final cible = widget.cible;
+    if (cible == null) return;
+    // Règle 38 : le sélecteur est BORNÉ à la fenêtre (défaut → terme) — une
+    // session finie non clôturée ne propose plus « aujourd'hui » hors fenêtre.
+    final plancher = _defautEntree(cible);
+    final fin = dateOnly(cible.dateFin);
+    final bas = plancher.isAfter(fin) ? fin : plancher;
+    final init =
+        _entree != null && !_entree!.isBefore(bas) && !_entree!.isAfter(fin)
+        ? _entree!
+        : bas;
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: init,
+      firstDate: bas,
+      lastDate: fin,
+      helpText: AppTexts.dateEntree,
+    );
+    if (choisie != null) _poserEntree(choisie);
+  }
+
+  Future<void> _confirmerAutre(Session sess) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(familleServiceProvider);
+    setState(() => _enCours = true);
+    try {
+      // Pas de date : le défaut règle 38 du moteur pose max(naissance, 1ᵉʳ
+      // jour de session) — né dans la fenêtre ; le moteur pose active (session
+      // en cours) ou planifiée (session à venir), effet à son 1ᵉʳ du mois.
+      await service.inscrireFamilleDansSession(
+        familleId: widget.famille.id!,
+        sessionId: sess.id!,
+      );
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.familleInscriteSession)),
+      );
+      // La liste se retare d'elle-même : le flux famille rejoue (la session
+      // tenue quitte la liste). Pas de pop : la feuille reste tant qu'il y a
+      // une autre session à proposer.
+      ref
+        ..invalidate(famillesSessionProvider)
+        ..invalidate(famillesHorsSessionProvider)
+        ..invalidate(familleDetailProvider(widget.famille.id!));
+      if (mounted) setState(() => _enCours = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _erreur = e;
+          _enCours = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _confirmer(int sessionId, DateTime entree) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(familleServiceProvider);
+    setState(() => _enCours = true);
+    try {
+      await service.inscrireFamilleDansSession(
+        familleId: widget.famille.id!,
+        sessionId: sessionId,
+        dateEntree: entree,
+      );
+      if (mounted) Navigator.of(context).pop();
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.familleInscriteSession)),
+      );
+      // Les deux listes bougent : la famille quitte la section hors session,
+      // entre dans la session (streams + invalidation explicite).
+      ref
+        ..invalidate(famillesSessionProvider)
+        ..invalidate(famillesHorsSessionProvider);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _erreur = e;
+          _enCours = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cible = widget.cible;
+    final plancher = premierDuMois(widget.maintenant);
+    // Règle 38 : le défaut rendu est celui du moteur (max(naissance, début)),
+    // pas « mois courant » — qui serait hors fenêtre sur une session finie.
+    final entree = _entree ?? (cible != null ? _defautEntree(cible) : plancher);
+    final effetMensuel = premierDuMois(entree);
+    final nonOuvert = cible?.id == null
+        ? null
+        : ref.watch(premierMoisNonOuvertProvider(cible!.id!));
+    // Le défaut suit la règle 7 (glissade au premier mois non ouvert) ; une
+    // date touchée est une saisie d'histoire — facture annoncée = 1ᵉʳ saisi.
+    final effet =
+        !_touche && nonOuvert != null && nonOuvert.isAfter(effetMensuel)
+        ? nonOuvert
+        : effetMensuel;
+    final depuisMois = _touche ? effetMensuel : (nonOuvert ?? effet);
+    final exploitable =
+        _erreurEntree == null && !effetMensuel.isAfter(plancher);
+    final tetes = cible == null
+        ? 0
+        : ref.watch(effectifFamilleProvider(widget.famille.id!)).value ?? 0;
+    // Carte rattrapage (E5) : familleId null — pas encore d'adhésion en base,
+    // le moteur compte une ligne par tête et par mois ouvert de la fenêtre.
+    final rattrapage = cible != null && exploitable && tetes > 0
+        ? ref.watch(
+            apercuRattrapageProvider((
+              sessionId: cible.id!,
+              familleId: null,
+              effet: depuisMois,
+              tetes: tetes,
+            )),
+          )
+        : null;
+    // T13 : sessions tenables — active (en cours OU à venir : une session
+    // active dont le début est futur se prend en planifiée), sans adhésion
+    // ouverte de cette famille (`tenues` relu du flux famille À CHAQUE build
+    // de la feuille : une inscription confirmée la retire sitôt).
+    // La cible du haut ne se répète pas dans la liste.
+    final tenues =
+        (ref
+                    .watch(familleDetailProvider(widget.famille.id!))
+                    .value
+                    ?.adhesionsCotisation ??
+                const [])
+            .where((a) => a.periode.finEffet == null)
+            .map((a) => a.sessionId)
+            .toSet();
+    final autres = widget.toutes
+        .where(
+          (sess) =>
+              sess.statut == StatutSession.active &&
+              sess.id != widget.cible?.id &&
+              !tenues.contains(sess.id),
+        )
+        .toList();
+    return Column(
+      key: const Key('feuille-inscrire-session'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          AppTexts.inscrireASession,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: AppSpacing.s),
+        if (cible != null) ...[
+          Text(AppTexts.inscrireSessionCible(cible.libelle)),
+          Text(
+            AppTexts.inscrireSessionDates(
+              AppFormats.date(cible.dateDebut),
+              AppFormats.date(cible.dateFin),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s),
+          TextFormField(
+            key: const Key('champ-date-inscrire'),
+            controller: _entreeTexte,
+            keyboardType: TextInputType.datetime,
+            decoration: InputDecoration(
+              labelText: AppTexts.dateEntree,
+              hintText: AppTexts.hintDateEntree,
+              errorText: _erreurEntree,
+              suffixIcon: IconButton(
+                key: const Key('bouton-selecteur-date-inscrire'),
+                icon: const Icon(Icons.calendar_today_outlined),
+                onPressed: _choisirEntree,
+              ),
+            ),
+            onChanged: (v) => setState(() {
+              if (v.trim().isEmpty) {
+                _entree = null;
+                _touche = false;
+                _erreurEntree = null;
+              } else {
+                final date = AppFormats.parseDate(v);
+                // Champ rendu uniquement quand une session cible existe :
+                // la fenêtre est la sienne (règle 38).
+                _erreurEntree = date == null
+                    ? AppTexts.erreurDateInvalide
+                    : _horsFenetre(date, cible);
+                _touche = date != null;
+                if (date != null) _entree = date;
+              }
+            }),
+          ),
+          const SizedBox(height: AppSpacing.s),
+          // T13 : la carte d'aperçu (6.6/D1 + 6.7 T4) vit ici — première
+          // facture lue du moteur (règle 7) + ligne rattrapage relu (E5).
+          ImpactPreview(
+            lignes: [
+              AppTexts.premiereFactureLe(effet),
+              if (rattrapage != null)
+                ...switch (rattrapage) {
+                  AsyncData(:final value)
+                      when value.nbMois > 0 && value.totalBrut > 0 =>
+                    [
+                      AppTexts.rattrapageApercu(
+                        value.nbMois,
+                        AppFormats.mois(value.premier),
+                        AppFormats.mois(value.dernier),
+                        AppFormats.montant(value.totalBrut),
+                      ),
+                    ],
+                  _ => const <String>[],
+                },
+            ],
+          ),
+          if (_erreur != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.s),
+              child: Text(
+                messageErreur(_erreur!),
+                key: const Key('message-erreur-inscrire'),
+                style: TextStyle(color: AppSemantiques.de(context).attention),
+              ),
+            ),
+          const SizedBox(height: AppSpacing.s),
+          // T13 : les AUTRES sessions tenables. Le tap inscrit à cette
+          // session ; la liste se retare à la relecture du flux famille.
+          if (autres.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.m),
+            Text(
+              AppTexts.autresSessions,
+              key: const Key('autres-sessions-titre'),
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            for (final sess in autres)
+              ListTile(
+                key: Key('autre-session-${sess.id}'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.add_circle_outline),
+                title: Text(sess.libelle),
+                subtitle: Text(
+                  AppTexts.inscrireSessionDates(
+                    AppFormats.date(sess.dateDebut),
+                    AppFormats.date(sess.dateFin),
+                  ),
+                ),
+                trailing: sess.dateDebut.isAfter(widget.maintenant)
+                    ? const Text(AppTexts.sessionAVenir)
+                    : null,
+                onTap: _enCours ? null : () => _confirmerAutre(sess),
+              ),
+          ],
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              key: const Key('bouton-inscrire-confirmer'),
+              onPressed: _enCours || !exploitable
+                  ? null
+                  : () => _confirmer(cible.id!, entree),
+              child: const Text(AppTexts.inscrireASession),
+            ),
+          ),
+        ] else
+          Text(
+            widget.explication!,
+            key: const Key('message-inscrire-sans-session'),
+          ),
+      ],
+    );
+  }
+}
+
+class _FeuilleQuitterSession extends ConsumerStatefulWidget {
+  const _FeuilleQuitterSession({
+    required this.famille,
+    required this.session,
+    required this.maintenant,
+    required this.onConfirmer,
+  });
+
+  final Famille famille;
+  final Session session;
+  final DateTime maintenant;
+  final Future<void> Function(DateTime date) onConfirmer;
+
+  @override
+  ConsumerState<_FeuilleQuitterSession> createState() =>
+      _FeuilleQuitterSessionState();
+}
+
+class _FeuilleQuitterSessionState
+    extends ConsumerState<_FeuilleQuitterSession> {
+  final _texte = TextEditingController();
+  DateTime? _date;
+  String? _erreurDate;
+  bool _enCours = false;
+  Object? _erreur;
+
+  /// Dernier jour proposable : aujourd'hui, jamais après la fin de session
+  /// (retour terrain 30/12 — la feuille proposait une date de sortie
+  /// postérieure à une session déjà finie).
+  DateTime get _dernierJour {
+    final fin = dateOnly(widget.session.dateFin);
+    final aujourdhui = dateOnly(widget.maintenant);
+    return fin.isBefore(aujourdhui) ? fin : aujourdhui;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _texte.text = AppFormats.date(_dernierJour);
+  }
+
+  @override
+  void dispose() {
+    _texte.dispose();
+    super.dispose();
+  }
+
+  Future<void> _choisir() async {
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _date ?? _dernierJour,
+      firstDate: DateTime(widget.maintenant.year - 5, 1, 1),
+      lastDate: _dernierJour,
+      helpText: AppTexts.dateSortie,
+    );
+    if (choisie != null) {
+      setState(() {
+        _date = choisie;
+        _erreurDate = null;
+        _texte.text = AppFormats.date(choisie);
+      });
+    }
+  }
+
+  Future<void> _confirmer() async {
+    setState(() => _enCours = true);
+    try {
+      await widget.onConfirmer(_date ?? _dernierJour);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _erreur = e;
+          _enCours = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: AppSpacing.m,
+          right: AppSpacing.m,
+          top: AppSpacing.s,
+          bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            key: const Key('feuille-quitter-session'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                AppTexts.quitterLaSession,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppSpacing.s),
+              Text(AppTexts.quitterSessionCible(widget.session.libelle)),
+              Text(AppTexts.quitterSessionEcheances),
+              const SizedBox(height: AppSpacing.s),
+              TextFormField(
+                key: const Key('champ-date-quitter'),
+                controller: _texte,
+                keyboardType: TextInputType.datetime,
+                decoration: InputDecoration(
+                  labelText: AppTexts.dateSortie,
+                  errorText: _erreurDate,
+                  suffixIcon: IconButton(
+                    key: const Key('bouton-selecteur-date-quitter'),
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    onPressed: _choisir,
+                  ),
+                ),
+                onChanged: (v) => setState(() {
+                  if (v.trim().isEmpty) {
+                    _date = null;
+                    _erreurDate = null;
+                  } else {
+                    final date = AppFormats.parseDate(v);
+                    _erreurDate = date == null
+                        ? AppTexts.erreurDateInvalide
+                        : null;
+                    if (date != null) _date = date;
+                  }
+                }),
+              ),
+              if (_erreur != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.s),
+                  child: Text(
+                    messageErreur(_erreur!),
+                    key: const Key('message-erreur-quitter'),
+                    style: TextStyle(
+                      color: AppSemantiques.de(context).attention,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: AppSpacing.s),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('bouton-quitter-confirmer'),
+                  onPressed: _enCours || _erreurDate != null
+                      ? null
+                      : _confirmer,
+                  child: const Text(AppTexts.boutonQuitterConfirmer),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// T11 — feuille « Réintégrer la famille » : la session cible est nommée, les
+/// personnes ne bougent pas (le texte le dit), la date se saisit (défaut :
+/// aujourd'hui, pattern T7).
+class _FeuilleReintegrer extends ConsumerStatefulWidget {
+  const _FeuilleReintegrer({
+    required this.famille,
+    required this.session,
+    required this.maintenant,
+    required this.onConfirmer,
+  });
+
+  final Famille famille;
+  final Session session;
+  final DateTime maintenant;
+  final Future<void> Function(DateTime date) onConfirmer;
+
+  @override
+  ConsumerState<_FeuilleReintegrer> createState() => _FeuilleReintegrerState();
+}
+
+class _FeuilleReintegrerState extends ConsumerState<_FeuilleReintegrer> {
+  final _texte = TextEditingController();
+  DateTime? _date;
+  String? _erreurDate;
+  bool _enCours = false;
+  Object? _erreur;
+
+  @override
+  void initState() {
+    super.initState();
+    _texte.text = AppFormats.date(widget.maintenant);
+  }
+
+  @override
+  void dispose() {
+    _texte.dispose();
+    super.dispose();
+  }
+
+  Future<void> _choisir() async {
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _date ?? widget.maintenant,
+      firstDate: DateTime(widget.maintenant.year - 5, 1, 1),
+      lastDate: widget.maintenant,
+      helpText: AppTexts.dateReintegration,
+    );
+    if (choisie != null) {
+      setState(() {
+        _date = choisie;
+        _erreurDate = null;
+        _texte.text = AppFormats.date(choisie);
+      });
+    }
+  }
+
+  Future<void> _confirmer() async {
+    setState(() => _enCours = true);
+    try {
+      await widget.onConfirmer(_date ?? widget.maintenant);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _erreur = e;
+          _enCours = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: AppSpacing.m,
+          right: AppSpacing.m,
+          top: AppSpacing.s,
+          bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            key: const Key('feuille-reintegrer-famille'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                AppTexts.reintegrerLaFamille,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppSpacing.s),
+              Text(AppTexts.reintegrerSessionCible(widget.session.libelle)),
+              Text(AppTexts.reintegrerMembresInchanges),
+              const SizedBox(height: AppSpacing.s),
+              TextFormField(
+                key: const Key('champ-date-reintegrer'),
+                controller: _texte,
+                keyboardType: TextInputType.datetime,
+                decoration: InputDecoration(
+                  labelText: AppTexts.dateReintegration,
+                  errorText: _erreurDate,
+                  suffixIcon: IconButton(
+                    key: const Key('bouton-selecteur-date-reintegrer'),
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    onPressed: _choisir,
+                  ),
+                ),
+                onChanged: (v) => setState(() {
+                  if (v.trim().isEmpty) {
+                    _date = null;
+                    _erreurDate = null;
+                  } else {
+                    final date = AppFormats.parseDate(v);
+                    _erreurDate = date == null
+                        ? AppTexts.erreurDateInvalide
+                        : null;
+                    if (date != null) _date = date;
+                  }
+                }),
+              ),
+              if (_erreur != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.s),
+                  child: Text(
+                    messageErreur(_erreur!),
+                    key: const Key('message-erreur-reintegrer'),
+                    style: TextStyle(
+                      color: AppSemantiques.de(context).attention,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: AppSpacing.s),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('bouton-reintegrer-confirmer'),
+                  onPressed: _enCours || _erreurDate != null
+                      ? null
+                      : _confirmer,
+                  child: const Text(AppTexts.boutonReintegrerConfirmer),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AjoutMembre extends ConsumerStatefulWidget {
   const _AjoutMembre({required this.familleId, this.onProposerTransfert});
 
@@ -1517,10 +2254,35 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
   Famille? _choisiAilleurs;
   bool _enCours = false;
 
+  // T10 (arbitrage utilisateur 29/12) : la date d'inclusion se SAISIT
+  // (jj/MM/aaaa ou sélecteur) ; sans frappe, défaut = règle 7 du moteur.
+  DateTime? _entree;
+  final _entreeTexte = TextEditingController();
+  String? _erreurEntree;
+
   @override
   void dispose() {
     _recherche.dispose();
+    _entreeTexte.dispose();
     super.dispose();
+  }
+
+  Future<void> _choisirEntree() async {
+    final maintenant = ref.read(horlogeProvider)();
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _entree ?? premierDuMois(maintenant),
+      firstDate: DateTime(maintenant.year - 5, 1, 1),
+      lastDate: maintenant,
+      helpText: AppTexts.dateInclusionMembre,
+    );
+    if (choisie != null) {
+      setState(() {
+        _entree = choisie;
+        _entreeTexte.text = AppFormats.date(choisie);
+        _erreurEntree = null;
+      });
+    }
   }
 
   /// Le mois d'effet que le moteur choisira (mêmes lectures que lui, même
@@ -1531,7 +2293,7 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
     if (session?.id == null) return null;
     final mois = ref.watch(echeancierProvider(session!.id!)).value;
     if (mois == null) return null;
-    final plancher = moisSuivant(ref.watch(horlogeProvider)());
+    final plancher = premierDuMois(ref.watch(horlogeProvider)());
     final nonOuvert = MembershipService.premierMoisNonOuvert(mois);
     return nonOuvert != null && nonOuvert.isAfter(plancher)
         ? nonOuvert
@@ -1541,16 +2303,21 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
   @override
   Widget build(BuildContext context) {
     final terme = _recherche.text.trim();
-    final effet = _moisEffet(ref);
+    // T10 : date saisie = effet lu par la carte, identique au moteur
+    // (1ᵉʳ du mois saisi, sans glissade) ; sans date, règle 7 inchangée.
+    final effet = _erreurEntree == null && _entree != null
+        ? premierDuMois(_entree!)
+        : _moisEffet(ref);
     // I3 : l'aperçu calcule au tarif du mois d'effet, pas au tarif du jour.
     final tarif = effet == null ? null : _tarifAu(ref, effet);
     final membres = ref.watch(membresAvecNomProvider(widget.familleId));
     final compte = membres.value == null
         ? null
         : _effectifCourant(membres.value!, _premierCourant());
-    // Événement tardif (marbre S09) : le mois d'effet normal (1ᵉʳ suivant)
-    // est déjà ouvert → l'effet glisse et la régularisation se fit par S07.
-    final plancher = moisSuivant(ref.watch(horlogeProvider)());
+    // Événement tardif (marbre S09) : le mois d'effet normal (1ᵉʳ du mois
+    // courant, 6.7) est déjà ouvert → l'effet glisse et la régularisation se
+    // fit par S07.
+    final plancher = premierDuMois(ref.watch(horlogeProvider)());
     final tardif = effet != null && effet.isAfter(plancher);
     final ligneOuverte = tardif
         ? (ref.watch(moisFamilleProvider(widget.familleId)).value ??
@@ -1626,6 +2393,38 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
                   ],
                 ),
               ),
+        // T10 : la date d'inclusion se saisit ici (pattern T7 : frappe qui
+        // remplace + sélecteur français) ; invalide ferme le bouton, cause sous le champ.
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+          child: TextFormField(
+            key: const Key('champ-date-ajout-membre'),
+            controller: _entreeTexte,
+            keyboardType: TextInputType.datetime,
+            decoration: InputDecoration(
+              labelText: AppTexts.dateInclusionMembre,
+              hintText: AppTexts.hintDateEntree,
+              errorText: _erreurEntree,
+              suffixIcon: IconButton(
+                key: const Key('bouton-selecteur-date-ajout-membre'),
+                icon: const Icon(Icons.calendar_today_outlined),
+                onPressed: _choisirEntree,
+              ),
+            ),
+            onChanged: (v) => setState(() {
+              if (v.trim().isEmpty) {
+                _entree = null;
+                _erreurEntree = null;
+              } else {
+                final date = AppFormats.parseDate(v);
+                _erreurEntree = date == null
+                    ? AppTexts.erreurDateInvalide
+                    : null;
+                if (date != null) _entree = date;
+              }
+            }),
+          ),
+        ),
         if (_choisiAilleurs != null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
@@ -1697,7 +2496,11 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
           width: double.infinity,
           child: FilledButton(
             key: const Key('bouton-confirmer-ajouter-membre'),
-            onPressed: _choisiId != null && !_enCours && _choisiAilleurs == null
+            onPressed:
+                _choisiId != null &&
+                    !_enCours &&
+                    _choisiAilleurs == null &&
+                    _erreurEntree == null
                 ? _ajouter
                 : null,
             child: Text(
@@ -1742,6 +2545,8 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
       final a = await service.ajouterMembre(
         familleId: widget.familleId,
         personneId: personneId,
+        // T10 : la date SAIISIE part au moteur (défaut = règle 7).
+        dateRejoindre: _entree,
         auteur: auteurIdCourant(ref),
         date: ref.read(horlogeProvider)(),
       );
@@ -1765,6 +2570,127 @@ class _AjoutMembreState extends ConsumerState<_AjoutMembre> {
   }
 }
 
+/// T10 : feuille de ressaisie de la date d'inclusion d'un membre en cours
+/// (menu S08) — pattern T7 : frappe jj/MM/aaaa + sélecteur, invalide ferme
+/// le bouton, la cause se lit sous le champ.
+class _FeuilleDateMembre extends ConsumerStatefulWidget {
+  const _FeuilleDateMembre({required this.adhesionId, required this.nom});
+
+  final int adhesionId;
+  final String nom;
+
+  @override
+  ConsumerState<_FeuilleDateMembre> createState() => _FeuilleDateMembreState();
+}
+
+class _FeuilleDateMembreState extends ConsumerState<_FeuilleDateMembre> {
+  final _texte = TextEditingController();
+  DateTime? _date;
+  String? _erreur;
+  bool _enCours = false;
+
+  @override
+  void dispose() {
+    _texte.dispose();
+    super.dispose();
+  }
+
+  Future<void> _choisir() async {
+    final maintenant = ref.read(horlogeProvider)();
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _date ?? premierDuMois(maintenant),
+      firstDate: DateTime(maintenant.year - 5, 1, 1),
+      lastDate: maintenant,
+      helpText: AppTexts.dateInclusionMembre,
+    );
+    if (choisie != null) {
+      setState(() {
+        _date = choisie;
+        _texte.text = AppFormats.date(choisie);
+        _erreur = null;
+      });
+    }
+  }
+
+  Future<void> _enregistrer() async {
+    if (_date == null || _enCours) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    setState(() => _enCours = true);
+    try {
+      await ref
+          .read(membershipServiceProvider)
+          .changerDateMembre(
+            adhesionId: widget.adhesionId,
+            dateRejoindre: _date!,
+            auteur: auteurIdCourant(ref),
+            date: ref.read(horlogeProvider)(),
+          );
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.dateInclusionModifiee)),
+      );
+      navigator.pop();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
+      if (mounted) setState(() => _enCours = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          AppTexts.changerDateInclusion,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(widget.nom),
+        const SizedBox(height: AppSpacing.s),
+        TextFormField(
+          key: const Key('champ-date-changer-membre'),
+          controller: _texte,
+          keyboardType: TextInputType.datetime,
+          decoration: InputDecoration(
+            labelText: AppTexts.dateInclusionMembre,
+            hintText: AppTexts.hintDateEntree,
+            errorText: _erreur,
+            suffixIcon: IconButton(
+              key: const Key('bouton-selecteur-date-changer-membre'),
+              icon: const Icon(Icons.calendar_today_outlined),
+              onPressed: _choisir,
+            ),
+          ),
+          onChanged: (v) => setState(() {
+            if (v.trim().isEmpty) {
+              _date = null;
+              _erreur = null;
+            } else {
+              final date = AppFormats.parseDate(v);
+              _erreur = date == null ? AppTexts.erreurDateInvalide : null;
+              if (date != null) _date = date;
+            }
+          }),
+        ),
+        const SizedBox(height: AppSpacing.s),
+        SizedBox(
+          key: const Key('bouton-confirmer-changer-date'),
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: _date != null && !_enCours && _erreur == null
+                ? _enregistrer
+                : null,
+            child: const Text(AppTexts.enregistrer),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// Sentinelle de la feuille de retrait : le dernier membre ne se retire pas,
 /// il bascule vers la résiliation (rien n'est écrit avant S12). I2 (revue
 /// 6.5) : elle porte le libellé FR du motif choisi — sinon le geste de
@@ -1777,14 +2703,75 @@ class _SuiteRetrait {
 
 /// Têtes comptant pour le mois dont le 1ᵉʳ est [premier] (définition D2 du
 /// moteur, sur les adhésions lues).
+/// Règle 39 (R12) : effet lu du moteur pour une date réelle. Aujourd'hui
+/// suit la règle 7 (premier mois non ouvert) ; une date passée est soldée
+/// au 1ᵉʳ de son mois, sans glissade.
+DateTime _effetEvenement(
+  WidgetRef ref,
+  DateTime reelle, {
+  bool ecouter = true,
+}) {
+  final maintenant = ref.read(horlogeProvider)();
+  final plancher = premierDuMois(reelle);
+  if (!dateOnly(reelle).isBefore(dateOnly(maintenant))) {
+    final session = ecouter
+        ? ref.watch(sessionCouranteProvider)
+        : ref.read(sessionCouranteProvider);
+    final mois = session?.id == null
+        ? null
+        : (ecouter
+                  ? ref.watch(echeancierProvider(session!.id!))
+                  : ref.read(echeancierProvider(session!.id!)))
+              .value;
+    final nonOuvert = mois == null
+        ? null
+        : MembershipService.premierMoisNonOuvert(mois);
+    return nonOuvert != null && nonOuvert.isAfter(plancher)
+        ? nonOuvert
+        : plancher;
+  }
+  return plancher;
+}
+
+/// Effet d'un retrait (règle 6, celle de `retirerMembre`) : le membre
+/// compte encore ce mois-ci ; du mensuel avant/après = têtes lues × tarif
+/// du mois d'effet (I3). Dernier membre → la famille sera résiliée (§4.6).
+List<String> _lignesRetrait(
+  WidgetRef ref,
+  MembreAvecNom l,
+  DateTime? dateReelle,
+) {
+  final maintenant = ref.watch(horlogeProvider)();
+  final reelle = dateReelle ?? maintenant;
+  final effet = _effetEvenement(ref, reelle);
+  final tarif = _tarifAu(ref, effet) ?? 0;
+  final premier = premierDuMois(maintenant);
+  final membres = ref.watch(membresAvecNomProvider(l.adhesion.familleId));
+  final compte = membres.value == null
+      ? 0
+      : _effectifCourant(membres.value!, premier);
+  final apres = compte <= 1 ? 0 : compte - 1;
+  return [
+    AppTexts.impactRetraitMembre(
+      AppFormats.mois(premier),
+      AppTexts.effetLe(effet),
+      _sansUnite(AppFormats.montant(compte * tarif)),
+      _sansUnite(AppFormats.montant(apres * tarif)),
+    ),
+    if (compte <= 1) AppTexts.impactDernierMembre,
+  ];
+}
+
 int _effectifCourant(List<MembreAvecNom> lignes, DateTime premier) =>
     lignes.where((l) => l.adhesion.compteAu(premier)).length;
 
-/// Tête encore présente au 1ᵉʳ [premier] : jamais partie (fin d'effet
-/// atteinte = déjà partie, elle descend en « Anciens membres »).
+/// Tête encore présente au 1ᵉʳ [premier] : jamais partie, ou partie dont le
+/// mois de fin compte encore (6.7 : `finEffet` est inclusif — ce mois-là est
+/// son dernier mois compté ; elle ne descend en « Anciens membres » qu'au
+/// mois suivant).
 bool _estPresente(MembreAvecNom l, DateTime premier) {
   final fin = l.adhesion.periode.finEffet;
-  return fin == null || fin.isAfter(premier);
+  return fin == null || !fin.isBefore(premier);
 }
 
 /// Têtes encore présentes (liste S08, cas du dernier membre S12).
@@ -1793,7 +2780,7 @@ int _tetesPresentes(List<MembreAvecNom> lignes, DateTime premier) =>
 
 /// « 16 000 » sans le suffixe Ar (une ligne d'aperçu ne porte l'unité
 /// qu'une fois).
-String _sansUnite(String montant) => montant.replaceFirst(' Ar', '');
+String _sansUnite(String montant) => montant.replaceFirst('\u00A0Ar', '');
 
 /// I3 (revue 6.5) — tarif des aperçus S09/S10 : le tarif **du mois d'effet**
 /// (barème versionné couvrant la date, `tarifAuProvider`), le tarif courant
@@ -1976,6 +2963,37 @@ class _OngletArgentState extends ConsumerState<_OngletArgent> {
   }
 }
 
+/// Onglet Audit de la fiche : les lignes du journal qui concernent la famille
+/// (les siennes + celles de ses membres — même lecture et même présentation
+/// que S25), la plus récente en haut. Lecture seule stricte : aucune action
+/// ne part d'ici, le journal ne se corrige pas.
+class _OngletAudit extends ConsumerWidget {
+  const _OngletAudit({required this.familleId});
+
+  final int familleId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lignes = ref.watch(auditFamilleProvider(familleId));
+    return lignes.when(
+      loading: () => const SizedBox.shrink(),
+      error: (e, _) => Center(child: Text(messageErreur(e))),
+      data: (liste) => liste.isEmpty
+          ? Center(
+              child: EmptyState(
+                key: const Key('etat-vide-audit'),
+                message: AppTexts.auditAucuneLigneFamille,
+              ),
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
+              itemCount: liste.length,
+              itemBuilder: (context, i) => TuileAudit(ligne: liste[i]),
+            ),
+    );
+  }
+}
+
 Future<String?> _saisieNom(
   BuildContext context, {
   required String titre,
@@ -2019,4 +3037,536 @@ Future<String?> _saisieNom(
       ],
     ),
   );
+}
+
+/// TabBar épinglé en tête du hub (R12) : la section haute défile à sa hauteur
+/// naturelle, les onglets restent atteignables sans jamais réserver de vide.
+/// Feuille de retrait (règle 39) : motif, DATE (plancher = entrée du membre,
+/// borne haute = aujourd'hui), NOTE libre et aperçu d'effet lu.
+class _FeuilleRetrait extends ConsumerStatefulWidget {
+  const _FeuilleRetrait({required this.l, required this.aujourdHui});
+
+  final MembreAvecNom l;
+  final DateTime aujourdHui;
+
+  @override
+  ConsumerState<_FeuilleRetrait> createState() => _FeuilleRetraitState();
+}
+
+class _FeuilleRetraitState extends ConsumerState<_FeuilleRetrait> {
+  late final TextEditingController _dateTexte;
+  final _noteTexte = TextEditingController();
+  MotifFinAdhesion? _choisi;
+  DateTime? _date;
+  String? _erreurDate;
+  late final DateTime _plancher;
+  late final DateTime _borne;
+
+  @override
+  void initState() {
+    super.initState();
+    _plancher = dateOnly(widget.l.adhesion.debut);
+    _borne = _plancher.isAfter(widget.aujourdHui)
+        ? _plancher
+        : widget.aujourdHui;
+    _dateTexte = TextEditingController(text: AppFormats.date(_borne));
+  }
+
+  @override
+  void dispose() {
+    _dateTexte.dispose();
+    _noteTexte.dispose();
+    super.dispose();
+  }
+
+  String? _validerDate(String v) {
+    if (v.trim().isEmpty) return AppTexts.erreurRequis;
+    final d = AppFormats.parseDate(v);
+    if (d == null) return AppTexts.erreurDateInvalide;
+    if (d.isBefore(_plancher)) {
+      return AppTexts.erreurDateAvantEntree(AppFormats.date(_plancher));
+    }
+    if (d.isAfter(_borne)) return AppTexts.erreurDateApresAujourdhui;
+    return null;
+  }
+
+  bool get _derniereTete {
+    final premier = premierDuMois(ref.watch(horlogeProvider)());
+    final membres =
+        ref.watch(membresAvecNomProvider(widget.l.adhesion.familleId)).value ??
+        const <MembreAvecNom>[];
+    return _tetesPresentes(membres, premier) <= 1;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.l;
+    final derniereTete = _derniereTete;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: AppSpacing.m,
+          right: AppSpacing.m,
+          top: AppSpacing.s,
+          bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            key: const Key('feuille-retrait'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                AppTexts.retirerMembre,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppSpacing.s),
+              Text(l.nom),
+              const SizedBox(height: AppSpacing.s),
+              Wrap(
+                spacing: AppSpacing.xs,
+                children: [
+                  for (final (motif, libelle) in const [
+                    (MotifFinAdhesion.retrait, AppTexts.motifRetrait),
+                    (MotifFinAdhesion.autre, AppTexts.motifAutre),
+                  ])
+                    FilterChip(
+                      key: Key('motif-${motif.name}'),
+                      label: Text(libelle),
+                      selected: _choisi == motif,
+                      onSelected: (_) => setState(() => _choisi = motif),
+                    ),
+                ],
+              ),
+              if (_choisi != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.s),
+                  child: ImpactPreview(
+                    lignes: _lignesRetrait(ref, l, _date ?? _borne),
+                  ),
+                ),
+              const SizedBox(height: AppSpacing.s),
+              TextFormField(
+                key: const Key('champ-date-retrait'),
+                controller: _dateTexte,
+                keyboardType: TextInputType.datetime,
+                decoration: InputDecoration(
+                  labelText: AppTexts.dateRetrait,
+                  errorText: _erreurDate,
+                  suffixIcon: IconButton(
+                    key: const Key('bouton-selecteur-date-retrait'),
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    onPressed: () async {
+                      final choisie = await showDatePicker(
+                        context: context,
+                        initialDate: _date ?? _borne,
+                        firstDate: _plancher,
+                        lastDate: _borne,
+                        helpText: AppTexts.dateRetrait,
+                      );
+                      if (choisie != null) {
+                        setState(() {
+                          _date = choisie;
+                          _erreurDate = null;
+                          _dateTexte.text = AppFormats.date(choisie);
+                        });
+                      }
+                    },
+                  ),
+                ),
+                onChanged: (v) => setState(() {
+                  _date = AppFormats.parseDate(v);
+                  _erreurDate = v.trim().isEmpty
+                      ? AppTexts.erreurRequis
+                      : _validerDate(v);
+                }),
+              ),
+              if (_erreurDate == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text(
+                    AppTexts.effetRetraitJusquAu(
+                      AppFormats.mois(_date ?? _borne),
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              const SizedBox(height: AppSpacing.s),
+              TextFormField(
+                key: const Key('champ-note-retrait'),
+                controller: _noteTexte,
+                decoration: const InputDecoration(
+                  labelText: AppTexts.noteLabel,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.m),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('bouton-confirmer-retrait'),
+                  onPressed:
+                      _choisi == null || _validerDate(_dateTexte.text) != null
+                      ? null
+                      : () => Navigator.pop(
+                          context,
+                          derniereTete
+                              ? _SuiteRetrait(libelleMotifFinAdhesion(_choisi!))
+                              : _RetraitChoisi(
+                                  motif: _choisi!,
+                                  date: _date ?? _borne,
+                                  note: _noteTexte.text.trim().isEmpty
+                                      ? null
+                                      : _noteTexte.text.trim(),
+                                ),
+                        ),
+                  child: Text(
+                    derniereTete
+                        ? AppTexts.continuerVersResiliation
+                        : AppTexts.retirerMembreNom(l.nom),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TabBarPersistant extends SliverPersistentHeaderDelegate {
+  const _TabBarPersistant(this._tabBar);
+
+  final TabBar _tabBar;
+
+  @override
+  double get minExtent => _tabBar.preferredSize.height;
+
+  @override
+  double get maxExtent => _tabBar.preferredSize.height;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) => ColoredBox(color: Theme.of(context).colorScheme.surface, child: _tabBar);
+
+  @override
+  bool shouldRebuild(_TabBarPersistant ancien) => ancien._tabBar != _tabBar;
+}
+
+/// Choix rendu par la feuille de retrait (règle 39) : motif + date + note.
+class _RetraitChoisi {
+  const _RetraitChoisi({required this.motif, required this.date, this.note});
+
+  final MotifFinAdhesion motif;
+  final DateTime date;
+  final String? note;
+}
+
+/// Choix rendu par la feuille S10 : destination, date, note et case « Résilier
+/// F » — la feuille pop directement avec ce record (aucun canal latéral).
+class _TransfertChoisi {
+  const _TransfertChoisi({
+    required this.familleVers,
+    required this.date,
+    required this.resilier,
+    this.note,
+  });
+
+  final Famille familleVers;
+  final DateTime date;
+  final bool resilier;
+  final String? note;
+}
+
+/// Feuille S10 (règle 39, R12) : la DESTINATION se choisit ICI — elle ne peut
+/// être filtrée qu'une fois la date connue (une famille d'accueil doit exister
+/// à la date du geste) ; date passée acceptée, plancher = entrée du membre.
+/// Aperçu F/G lu au mois d'effet, mention « aucun mouvement d'argent » (D15).
+/// L'écriture n'arrive qu'au bouton.
+class _FeuilleTransfert extends ConsumerStatefulWidget {
+  const _FeuilleTransfert({
+    required this.nom,
+    required this.familleDe,
+    required this.candidates,
+    required this.lignesDe,
+    required this.derniereTete,
+    required this.plancher,
+    required this.aujourdHui,
+    this.versInitial,
+  });
+
+  final String nom;
+  final Famille familleDe;
+  final List<Famille> candidates;
+  final List<MembreAvecNom> lignesDe;
+  final bool derniereTete;
+  final DateTime plancher;
+  final DateTime aujourdHui;
+  final Famille? versInitial;
+
+  @override
+  ConsumerState<_FeuilleTransfert> createState() => _FeuilleTransfertState();
+}
+
+class _FeuilleTransfertState extends ConsumerState<_FeuilleTransfert> {
+  late final TextEditingController _dateTexte;
+  final _note = TextEditingController();
+  late DateTime _date;
+  late Famille? _vers;
+  late bool _resilier;
+  String? _erreurDate;
+  List<MembreAvecNom>? _lignesVers;
+  int? _tarif;
+
+  /// Borne haute : aujourd'hui (ou la date du membre si elle est future).
+  DateTime get _borne => widget.plancher.isAfter(widget.aujourdHui)
+      ? widget.plancher
+      : widget.aujourdHui;
+
+  /// Mois d'effet lu du moteur : date passée = son mois (règle 39), date du
+  /// jour = glissade règle 7 au premier mois non ouvert.
+  DateTime get _effet => _effetEvenement(ref, _date);
+
+  @override
+  void initState() {
+    super.initState();
+    _date = widget.plancher;
+    _dateTexte = TextEditingController(text: AppFormats.date(_date));
+    _vers = widget.versInitial;
+    _resilier = widget.derniereTete;
+    if (_vers != null) _chargerApercu();
+  }
+
+  @override
+  void dispose() {
+    _dateTexte.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  String? _validerDate(String v) {
+    if (v.trim().isEmpty) return AppTexts.erreurRequis;
+    final d = AppFormats.parseDate(v);
+    if (d == null) return AppTexts.erreurDateInvalide;
+    if (d.isBefore(widget.plancher)) {
+      return AppTexts.erreurDateAvantEntree(AppFormats.date(widget.plancher));
+    }
+    if (d.isAfter(_borne)) return AppTexts.erreurDateApresAujourdhui;
+    return null;
+  }
+
+  void _poserDate(DateTime d, {bool ecrireTexte = true}) {
+    setState(() {
+      _date = d;
+      _erreurDate = null;
+      if (ecrireTexte) _dateTexte.text = AppFormats.date(d);
+      _lignesVers = null;
+      _tarif = null;
+      // Règle 39 : une destination née après la date du geste disparaît du choix.
+      if (_vers != null && dateOnly(_vers!.dateCreation).isAfter(d)) {
+        _vers = null;
+      }
+    });
+    if (_vers != null) _chargerApercu();
+  }
+
+  /// Lignes lues de la destination + tarif du mois d'effet — jamais de chiffre
+  /// inventé : en cas d'erreur l'aperçu reste discret (le bouton écrit, le
+  /// moteur est seul juge).
+  Future<void> _chargerApercu() async {
+    final vers = _vers;
+    if (vers?.id == null) return;
+    try {
+      final lignes = await ref.read(membresAvecNomProvider(vers!.id!).future);
+      final effet = _effetEvenement(ref, _date, ecouter: false);
+      final tarif = await _tarifAuLu(ref, effet) ?? 0;
+      if (!mounted) return;
+      setState(() {
+        _lignesVers = lignes;
+        _tarif = tarif;
+      });
+    } catch (_) {
+      // Aperçu indisponible : le geste reste possible, l'aperçu s'efface.
+      if (!mounted) return;
+      setState(() => _lignesVers = null);
+    }
+  }
+
+  List<String> _lignesApercu(int tarif) {
+    final avantF = _effectifCourant(widget.lignesDe, _effet);
+    final apresF = avantF <= 1 ? 0 : avantF - 1;
+    final avantG = _effectifCourant(_lignesVers!, _effet);
+    final apresG = avantG + 1;
+    return [
+      AppTexts.apercuTransfertFamille(
+        widget.familleDe.nom,
+        _sansUnite(AppFormats.montant(avantF * tarif)),
+        _sansUnite(AppFormats.montant(apresF * tarif)),
+        AppFormats.mois(_effet),
+      ),
+      AppTexts.apercuTransfertFamille(
+        _vers!.nom,
+        _sansUnite(AppFormats.montant(avantG * tarif)),
+        _sansUnite(AppFormats.montant(apresG * tarif)),
+        AppFormats.mois(_effet),
+      ),
+      AppTexts.mentionTransfertSansArgent,
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final candidates = widget.candidates
+        .where((f) => !dateOnly(f.dateCreation).isAfter(_date))
+        .toList();
+    final tarif = _tarif;
+    final lignesVers = _lignesVers;
+    return Padding(
+      padding: EdgeInsets.only(
+        left: AppSpacing.m,
+        right: AppSpacing.m,
+        top: AppSpacing.s,
+        bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.s,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          key: const Key('feuille-transfert'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              AppTexts.transfertTitre(widget.nom),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: AppSpacing.s),
+            Text(
+              AppTexts.familleVers,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            for (final f in candidates)
+              ListTile(
+                key: Key('destination-transfert-${f.id}'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  _vers?.id == f.id
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                ),
+                title: Text(f.nom),
+                onTap: () {
+                  setState(() => _vers = f);
+                  _chargerApercu();
+                },
+              ),
+            if (candidates.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+                child: Text(
+                  AppTexts.famillePasEncoreNee(AppFormats.date(_date)),
+                  style: TextStyle(color: AppSemantiques.de(context).attention),
+                ),
+              ),
+            const SizedBox(height: AppSpacing.s),
+            TextFormField(
+              key: const Key('champ-date-transfert'),
+              controller: _dateTexte,
+              keyboardType: TextInputType.datetime,
+              decoration: InputDecoration(
+                labelText: AppTexts.dateTransfert,
+                errorText: _erreurDate,
+                suffixIcon: IconButton(
+                  key: const Key('bouton-selecteur-date-transfert'),
+                  icon: const Icon(Icons.calendar_today_outlined),
+                  onPressed: () async {
+                    final choisie = await showDatePicker(
+                      context: context,
+                      initialDate: _date,
+                      firstDate: widget.plancher,
+                      lastDate: _borne,
+                      helpText: AppTexts.dateTransfert,
+                    );
+                    if (choisie != null) _poserDate(choisie);
+                  },
+                ),
+              ),
+              onChanged: (v) {
+                final err = v.trim().isEmpty
+                    ? AppTexts.erreurRequis
+                    : _validerDate(v);
+                final d = AppFormats.parseDate(v);
+                if (err == null && d != null) {
+                  _poserDate(d, ecrireTexte: false);
+                } else {
+                  setState(() => _erreurDate = err);
+                }
+              },
+            ),
+            const SizedBox(height: AppSpacing.s),
+            TextFormField(
+              key: const Key('champ-note-transfert'),
+              controller: _note,
+              decoration: const InputDecoration(labelText: AppTexts.noteLabel),
+            ),
+            if (_vers != null && lignesVers != null && tarif != null) ...[
+              const SizedBox(height: AppSpacing.s),
+              ImpactPreview(lignes: _lignesApercu(tarif)),
+            ],
+            if (widget.derniereTete) ...[
+              const SizedBox(height: AppSpacing.s),
+              Card(
+                key: const Key('bandeau-transfert-derniere-tete'),
+                color: AppSemantiques.de(
+                  context,
+                ).attention.withValues(alpha: 0.12),
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.s),
+                  child: Text(
+                    AppTexts.bandeauPlusDeMembre(widget.familleDe.nom),
+                  ),
+                ),
+              ),
+              CheckboxListTile(
+                key: const Key('case-resilier-famille'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                value: _resilier,
+                onChanged: (v) => setState(() => _resilier = v ?? false),
+                title: Text(AppTexts.resilierFamilleNom(widget.familleDe.nom)),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.m),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const Key('bouton-confirmer-transfert'),
+                onPressed:
+                    _vers == null || _validerDate(_dateTexte.text) != null
+                    ? null
+                    : () => Navigator.pop(
+                        context,
+                        _TransfertChoisi(
+                          familleVers: _vers!,
+                          date: _date,
+                          resilier: _resilier,
+                          note: _note.text.trim().isEmpty
+                              ? null
+                              : _note.text.trim(),
+                        ),
+                      ),
+                child: Text(
+                  _vers == null
+                      ? AppTexts.transfertTitre(widget.nom)
+                      : AppTexts.transfererNomVers(widget.nom, _vers!.nom),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

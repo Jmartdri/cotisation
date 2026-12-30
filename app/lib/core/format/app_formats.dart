@@ -4,7 +4,8 @@ abstract final class AppFormats {
   /// Séparateur de milliers : espace insecable fine (1 250 Ar).
   static const String _millier = '\u00A0';
 
-  /// `40 → « 40 Ar »`, `1250 → « 1 250 Ar »` (DoD 5.3).
+  /// `40 → « 40 Ar »`, `1250 → « 1 250 Ar »` (DoD 5.3) — l'espace avant
+  /// « Ar » est aussi insécable : le montant et son unité ne cassent jamais.
   static String montant(int valeur) {
     final negatif = valeur < 0;
     final chiffres = valeur.abs().toString();
@@ -15,12 +16,27 @@ abstract final class AppFormats {
       }
       buffer.write(chiffres[i]);
     }
-    return '${negatif ? '-' : ''}$buffer Ar';
+    return '${negatif ? '-' : ''}$buffer${_millier}Ar';
   }
 
   /// `dd/MM/yyyy`.
   static String date(DateTime d) =>
       '${_deux(d.day)}/${_deux(d.month)}/${d.year}';
+
+  /// `jj/MM/aaaa` saisi en dur → date, `null` si la forme est invalide — saisie
+  /// stricte (pas de `DateTime.parse`) : ni ISO, ni append, ni glissement de mois.
+  static DateTime? parseDate(String brut) {
+    final t = RegExp(r'^(\d{2})/(\d{2})/(\d{4})$').firstMatch(brut.trim());
+    if (t == null) return null;
+    final jour = int.parse(t.group(1)!);
+    final mois = int.parse(t.group(2)!);
+    final annee = int.parse(t.group(3)!);
+    if (mois < 1 || mois > 12 || annee < 1) return null;
+    // Un jour hors du mois (31 avril) ne doit pas glisser sur le mois
+    // suivant : le calendrier rejetterait la date, le parseur aussi.
+    if (jour < 1 || jour > DateTime(annee, mois + 1, 0).day) return null;
+    return DateTime(annee, mois, jour);
+  }
 
   /// « janvier 2026 » — pour les mois de l'échéancier.
   static String mois(DateTime d) => '${_mois[d.month - 1]} ${d.year}';

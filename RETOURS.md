@@ -199,6 +199,82 @@ la session » opérationnelle, crédit et reçu n° 1 conformes, caisse juste.
 
 ---
 
+## R11 — Retour terrain sur 1.6.0 (30/12) — échéances, statuts, onglets
+
+**Retour** (utilisateur, téléphone réel) : lecture des échéances et des statuts.
+Tout a été tranché le jour même : règles 32–37 et décisions D37–D42
+(README §3.8 et §6), écran S28 et onglet S29 (README_UI).
+
+1. Vocabulaire des statuts de mois d'une famille (À venir · En attente ·
+   Partiel · Soldé · En recouvrement · Annulée) → **règle 32, D37**.
+2. « En recouvrement » (dette d'une famille sortie, même partiellement payée) :
+   compte dans le prévu, distinct dans le détail → **règle 33, D38**.
+3. « Annulée » seulement par action manuelle → **règle 34, D39**.
+4. Une famille sortie voyait des mois « À venir / En attente » qu'elle ne paiera
+   jamais → **règles 35 et 37, D40 et D42** ; corrigé (fiche famille comme
+   échéancier n'affichent que ce qui existe).
+5. Date de sortie acceptée après la fin de session → **règle 36, D41** ; bloqué
+   (domaine + date proposée plafonnée).
+6. Écran Échéancier indigent (liste « ouvert / à venir ») → **écran S28**,
+   tableau de contrôle : par mois prévu · perçu · reliquat, stats familles et
+   têtes, légende de couleurs, tap → familles groupées par statut (recouvrement
+   étiqueté) — **réalisé**.
+7. Frises des mois (fiche famille et fiche session) : tous les mois visibles
+   d'un coup, à la ligne, sans glisser — **réalisé**.
+8. Onglet « Argent » → **« Transactions »** ; nouvel onglet **« Audit »** après
+   lui (S29) : histoire tracée de la famille, lecture seule — **réalisé**.
+9. Vérification de l'empilement échéancier → famille → détail du mois : chaque
+   retour dépile un cran, rien ne s'empile — **épinglé par test**.
+
+**État R11** : **traité** le jour même (lot 6.7).
+
+---
+
+## R12 — Retour terrain sur 1.6.0 (30/12 bis) — saisies datées et cartes pilotes
+
+**Retour** (utilisateur, téléphone réel, scenarios créés : famille A 01/07/25
+2 membres, famille B 01/10/25 1 membre, session « 2025-2026 » 01/07/25→30/06/26).
+Fond validé : factures et échéances justes des deux côtés.
+
+**Saisies qui manquent de date ou de sens**
+1. Libellé création « Date de création (naissance + session) » : reliquat
+   périmé, le champ ne note que la naissance de la famille → renommé
+   « Date de naissance de la famille » (+ unifier le helpText du picker).
+2. Après création : pas de retour explicite vers la liste → bouton
+   « ← Familles » dans l'AppBar de la fiche.
+3. Inscription : date d'entrée proposée 01/12/2026 sur une session finie en
+   juin → **règle 38 (D43)** : défaut = max(naissance famille, début
+   session), sélecteur borné à la fenêtre de session, hors fenêtre refusé.
+4. Retrait d'un membre : pas de date saisie (« aujourd'hui » en dur) et pas
+   de note ; idem transfert → **règle 39 (D44)** : date + note, date passée
+   acceptée, planchers = entrée du membre et famille d'accueil existante ;
+   garde « pas de transfert antérieur » remplacée.
+
+**Affichage à gouverner**
+5. Fiche famille : grand vide au-dessus des onglets pour une famille hors
+   session (moitié d'écran réservée par un Expanded) → section haute à
+   hauteur naturelle ; hiérarchie de textes à ranger.
+6. Onglet Mois : les pastilles-texte de statut polluent l'UI → couleur
+   seule (ruban + légende, même vocabulaire que S28).
+7. Accueil : deux vérités coexistent (flèches = sélection ; certaines cartes
+   lisent la session active toute seule ou toutes sessions). Gouvernance :
+   une seule session à l'honneur, celle des flèches ; carte titre = libellé
+   de la session ; statut en couleur (bleu actif, gris clôturé, orange
+   brouillon, avertissement « session terminée depuis le … — à clôturer »
+   quand active expirée — c'est le cas de la 2025-2026, dont l'automate a
+   ouvert « Juin 2026 » aujourd'hui, comportement conforme) ;
+   « Mois en attente d'ouverture » et « En retard » restreintes à la session
+   sélectionnée et masquées quand vides ; ligne de mois avec ruban de
+   statut + prévu · perçu · reliquat ; « Ar » passe en espace insécable.
+8. Navigation de session : pleine largeur, « ‹ libellé · statut (ellipse) › ».
+9. S20 : « Continuer » la reconduction rangé dans le menu ⋯ de la carte
+   brouillon ; cartes en ruban de couleur.
+
+**État R12** : **traité** le jour même (lot 6.7) — règles 38-39 + correctifs
+fiche famille et accueil/sessions, 729 tests verts.
+
+---
+
 ## Synthèse — décisions en attente
 
 | # | Sujet | Arbitrage | Proposition |

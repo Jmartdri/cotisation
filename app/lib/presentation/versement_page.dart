@@ -140,11 +140,24 @@ class _VersementPageState extends ConsumerState<VersementPage> {
   );
 
   Future<void> _choisirDate() async {
+    // 6.7 T7 : `firstDate` = aujourd'hui - 5 ans (mode résiliation) ; en correction
+    // d'écriture, la fenêtre s'ouvre au plus tôt à la date de l'originale.
+    final maintenant = ref.read(horlogeProvider)();
+    final plancher = DateTime(
+      maintenant.year - 5,
+      maintenant.month,
+      maintenant.day,
+    );
+    final premier = _corrige != null && _corrige!.date.isBefore(plancher)
+        ? _corrige!.date
+        : plancher;
     final choisie = await showDatePicker(
       context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020),
-      lastDate: ref.read(horlogeProvider)(),
+      initialDate: _date.isAfter(maintenant)
+          ? maintenant
+          : (_date.isBefore(premier) ? premier : _date),
+      firstDate: premier,
+      lastDate: maintenant,
     );
     if (choisie != null) setState(() => _date = choisie);
   }

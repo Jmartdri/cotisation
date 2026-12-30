@@ -20,7 +20,7 @@ import 'coque_test_helper.dart';
 /// section dépliable, puis feuille « Inscrire à la session » depuis le menu ⋯
 /// de la fiche (patron 6.5) — session cible, première facture annoncée (règle
 /// 7, T3), écriture réelle relue en base. Horloge figée au 20/12/2026 :
-/// l'effet d'inscription est le 1ᵉʳ janvier 2027 (D1quater).
+/// l'effet d'inscription est le 1ᵉʳ décembre 2026 (règle 4 neuve 6.7).
 void main() {
   late AppDatabase db;
   late ProviderContainer container;
@@ -200,7 +200,7 @@ void main() {
 
   testWidgets(
     'fiche hors session : menu ⋯ → « Inscrire à la session » → confirmer → '
-    'adhésion créée au 1ᵉʳ du mois suivant, famille rendue dans la liste session',
+    'adhésion créée au 1ᵉʳ du mois de la date, famille rendue dans la liste session',
     (tester) async {
       final semis_ = await semis();
       await ouvrirFiche(tester, semis_.fahra);
@@ -225,8 +225,10 @@ void main() {
         ),
         findsOneWidget,
       );
+      // Règle 38 : le défaut est max(naissance famille, 1ᵉʳ jour de session)
+      // = 01/01/2026, plus jamais le 1ᵉʳ du mois courant (décembre ici).
       expect(
-        find.text(AppTexts.premiereFactureLe(DateTime(2027, 1, 1))),
+        find.text(AppTexts.premiereFactureLe(DateTime(2026, 1, 1))),
         findsOneWidget,
       );
 
@@ -235,7 +237,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Relecture en base : adhésion créée dans la session active, effet au
-      // 1ᵉʳ du mois suivant (D1quater, T3).
+      // 1ᵉʳ du mois de la date (règle 4 neuve 6.7).
       List<AdhesionCotisationRow> adhesions = const [];
       await tester.runAsync(() async {
         adhesions = await (db.select(
@@ -244,7 +246,7 @@ void main() {
       });
       expect(adhesions, hasLength(1));
       expect(adhesions.single.sessionId, semis_.session);
-      expect(adhesions.single.debutEffet, DateTime(2027, 1, 1));
+      expect(adhesions.single.debutEffet, DateTime(2026, 1, 1));
 
       // La famille est déplacée dans la liste de la session ; la puce
       // « Hors session » a disparu (plus rien n'attend).

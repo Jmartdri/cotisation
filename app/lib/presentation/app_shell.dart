@@ -28,19 +28,11 @@ enum _Destination {
   final String libelle;
 }
 
-/// Shell racine (coque N1) : un Scaffold unique, AppBar titre de branche,
-/// sélecteur de session jamais masqué par le scroll (DoD 1.3), contenu =
-/// StatefulNavigationShell. Les écrans poussés (fiches, formulaires,
-/// sous-écrans de Plus) vivent hors du shell et ont leur propre AppBar.
+/// Shell racine (coque N1) : un Scaffold unique, barre du bas, contenu =
+/// StatefulNavigationShell ; les écrans poussés vivent hors du shell.
 ///
-/// Garde de session (6.3, task 6) : tant que l'identité n'est pas résolue,
-/// rien ne se peint ; session absente, PIN non posé ou verrou armé, le corps
-/// du shell EST la porte S27 (ni barre, ni contenu de branche, ni rattrapage
-/// actif). Verrou levé et session présente, l'état transitoire
-/// [AppTexts.ouvertureEnCours] se peint pendant que `demarrageOuvertureProvider`
-/// court — S01 n'arrive qu'une fois le rattrapage A23 achevé. Le tout est
-/// piloté par l'état (jamais une navigation post-frame) : la porte se lève et
-/// le transitoire se peint dans le même frame.
+/// Garde de session (6.7 T6) : porte fermée, coque MONTÉE mais éteinte (State survit) ;
+/// levée, rattrapage A23 peint avant S01 — piloté par l'état, jamais une navigation post-frame.
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({required this.navigationShell, super.key});
 
@@ -51,10 +43,8 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
-  /// L'identité s'est-elle résolue au moins une fois ? La restauration à
-  /// froid passe par `AsyncLoading` — mais un `connexion` depuis la porte
-  /// aussi : ne peindre le blanc que la première fois évite de démonter la
-  /// porte en plein déverrouillage.
+  /// Le blanc n'existe qu'à la restauration à froid ; plus tard ce serait un
+  /// login derrière la porte, et le peindre démonterait la porte en plein PIN.
   bool _identiteResolue = false;
 
   @override
@@ -62,23 +52,44 @@ class _AppShellState extends ConsumerState<AppShell> {
     final identite = ref.watch(authControllerProvider);
     if (!_identiteResolue) {
       if (identite.isLoading) {
-        // Restauration à froid : ni porte (elle jugerait pose vs saisie sur
-        // une identité fictive), ni coque (le contenu attend l'identité).
         return const Scaffold(body: SizedBox.shrink());
       }
       _identiteResolue = true;
     }
-    // Le verrou n'est lu qu'ici, identité déjà résolue : son armement à froid
-    // juge alors un vrai PIN posé, jamais une identité fictive. La décision
-    // est LA MÊME que le garde global (une seule fonction, pas deux copies).
     final verrou = ref.watch(controleurVerrouProvider);
-    if (porteFermee(identite, verrou)) {
-      return const VerrouPage(mode: VerrouMode.porte);
+    // Fenêtre login = connexion déjà lancée (verrou levé) mais identité pas
+    // revenue : on tient la porte visible sans armer l'automate A23 en plein PIN.
+    final fenetreLogin = !verrou && identite.isLoading;
+    final porte = porteFermee(identite, verrou);
+    if (porte || fenetreLogin) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          // Coque éteinte mais vivante : Focus (focus+clavier), Absorb+Ignore
+          // (tap), Offstage (peinture). Le State survit, la peinture rejoue.
+          Offstage(
+            offstage: true,
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              descendantsAreFocusable: false,
+              child: AbsorbPointer(
+                absorbing: true,
+                child: IgnorePointer(
+                  ignoring: true,
+                  child: widget.navigationShell,
+                ),
+              ),
+            ),
+          ),
+          const Scaffold(
+            body: SafeArea(child: VerrouPage(mode: VerrouMode.porte)),
+          ),
+        ],
+      );
     }
-    // Déclenchement de l'automate (jamais de bouton) : une passe au démarrage
-    // + une vérification à chaque changement de session courante. Les providers
-    // ne tournent que s'ils sont écoutés, d'où le watch ici — sous le garde :
-    // coque verrouillée = aucun rattrapage actif, c'est l'invariant A23.
+    // Automate A23 : une passe au démarrage + une à chaque session courante.
+    // Écouté ici, porte ouverte seulement : la coque éteinte ne le consomme pas.
     final ouverture = ref.watch(demarrageOuvertureProvider);
     if (ouverture.isLoading) {
       return const Scaffold(

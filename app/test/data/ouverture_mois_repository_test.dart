@@ -68,7 +68,7 @@ void main() {
       await annuaire.creerFamille(
         nom: 'R',
         membres: [p1, p2],
-        dateEntree: DateTime(2026, 10, 5),
+        dateEntree: DateTime(2026, 11, 1),
       );
 
       final aNovembre = automateA(DateTime(2026, 11, 1));
@@ -94,7 +94,7 @@ void main() {
       await annuaire.creerFamille(
         nom: 'R',
         membres: [p],
-        dateEntree: DateTime(2026, 10, 5),
+        dateEntree: DateTime(2026, 11, 1),
       );
       final aNovembre = automateA(DateTime(2026, 11, 1));
       await aNovembre.openMonth();

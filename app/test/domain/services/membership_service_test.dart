@@ -87,19 +87,22 @@ void main() {
   }
 
   group('AddMember (regle 5)', () {
-    test('entree 15/03 -> effet 01/04, compte des avril uniquement', () async {
-      setUpFamille();
-      final a = await service.ajouterMembre(
-        familleId: 10,
-        personneId: 22,
-        dateReelle: DateTime(2026, 3, 15),
-        auteur: 1,
-        date: _maintenant,
-      );
-      expect(a.periode.debutEffet, DateTime(2026, 4, 1));
-      expect(a.compteAu(DateTime(2026, 3, 1)), isFalse);
-      expect(a.compteAu(DateTime(2026, 4, 1)), isTrue);
-    });
+    test(
+      'entree 15/03 -> effet 01/03, compte des mars (règle 5 neuve 6.7)',
+      () async {
+        setUpFamille();
+        final a = await service.ajouterMembre(
+          familleId: 10,
+          personneId: 22,
+          dateRejoindre: DateTime(2026, 3, 15),
+          auteur: 1,
+          date: _maintenant,
+        );
+        expect(a.periode.debutEffet, DateTime(2026, 3, 1));
+        expect(a.compteAu(DateTime(2026, 2, 1)), isFalse);
+        expect(a.compteAu(DateTime(2026, 3, 1)), isTrue);
+      },
+    );
 
     test('double adhesion active d\'une meme personne -> refus', () async {
       setUpFamille();
@@ -107,7 +110,7 @@ void main() {
         service.ajouterMembre(
           familleId: 11,
           personneId: 20,
-          dateReelle: DateTime(2026, 3, 15),
+          dateRejoindre: DateTime(2026, 3, 15),
           auteur: 1,
           date: _maintenant,
         ),
@@ -149,12 +152,15 @@ void main() {
         final a = await service.ajouterMembre(
           familleId: 10,
           personneId: 22,
-          dateReelle: DateTime(2026, 1, 15),
+          dateRejoindre: DateTime(2026, 1, 15),
           auteur: 1,
           date: _maintenant,
         );
-        // max(01/02, 01/03) = 01/03 — aucun mois ouvert n'est reecrit.
-        expect(a.periode.debutEffet, DateTime(2026, 3, 1));
+        // T10 (arbitrage terrain 29/12, utilisateur) : une date EXPLICITE est
+        // une saisie d'histoire — effet au 1er du mois saisi, jamais glissé
+        // (la glissade inventait un futur que l'aperçu ne promettait pas).
+        // La regle 7 ne vaut plus que pour l'ajout SANS date (defaut : aujourd'hui).
+        expect(a.periode.debutEffet, DateTime(2026, 1, 1));
         expect(a.debut, DateTime(2026, 1, 15));
       },
     );
@@ -172,19 +178,21 @@ void main() {
       );
       expect(r.familleSortie, isFalse);
       final a = familles.membres[20]!;
-      expect(a.periode.finEffet, DateTime(2026, 2, 1));
+      // Convention 6.7 : finEffet = 1er du mois de sortie, inclusif — janvier
+      // est le dernier mois compté.
+      expect(a.periode.finEffet, DateTime(2026, 1, 1));
       expect(a.compteAu(DateTime(2026, 1, 1)), isTrue);
       expect(a.compteAu(DateTime(2026, 2, 1)), isFalse);
     });
 
     test(
-      'entree 05/03 + sortie 25/03 -> n\'a jamais compte (regle 9)',
+      'entree 05/03 + sortie 25/03 -> une tete en mars (règle 9 abrogée 6.7)',
       () async {
         setUpFamille();
         final entree = await service.ajouterMembre(
           familleId: 10,
           personneId: 22,
-          dateReelle: DateTime(2026, 3, 5),
+          dateRejoindre: DateTime(2026, 3, 5),
           auteur: 1,
           date: _maintenant,
         );
@@ -197,7 +205,7 @@ void main() {
         );
         final a = familles.membres[entree.id!]!;
         expect(a.periode.finEffet, a.periode.debutEffet);
-        expect(a.compteAu(DateTime(2026, 3, 1)), isFalse);
+        expect(a.compteAu(DateTime(2026, 3, 1)), isTrue);
         expect(a.compteAu(DateTime(2026, 4, 1)), isFalse);
       },
     );
@@ -224,34 +232,38 @@ void main() {
       expect(familles.familles[10]!.statut, StatutFamille.sortie);
       final ac = familles.adhesions[1]!;
       expect(ac.statutAdhesion, StatutAdhesionCotisation.sortieFamille);
-      expect(ac.periode.finEffet, DateTime(2026, 2, 1));
+      // 6.7 : le mois de sortie compte — janvier est le dernier mois couvert.
+      expect(ac.periode.finEffet, DateTime(2026, 1, 1));
       expect(ac.dateFin, DateTime(2026, 1, 25));
     });
   });
 
   group('TransferMember (regle 8, exemple 5.2)', () {
     test(
-      'transfert 15/03 : fin F = debut G = 01/04, zero ecriture argent',
+      'transfert au pr\u00e9sent 15/06 : juin chez G, F compte jusqu\u2019en mai '
+      'inclus, zero ecriture argent (r\u00e8gle 8 neuve 6.7)',
       () async {
         setUpFamille();
         final r = await service.transfererMembre(
           personneId: 20,
           familleDeId: 10,
           familleVersId: 11,
-          dateReelle: DateTime(2026, 3, 15),
+          dateReelle: DateTime(2026, 6, 15),
           auteur: 1,
           date: _maintenant,
         );
-        expect(r.finChezF.periode.finEffet, DateTime(2026, 4, 1));
-        expect(r.debutChezG.periode.debutEffet, DateTime(2026, 4, 1));
+        // Arbitrage 28/12 : le mois du transfert est pay\u00e9 par G ; la borne
+        // pr\u00e9sent ou avenir (6.7) interdit toute date de mois pass\u00e9.
+        expect(r.finChezF.periode.finEffet, DateTime(2026, 5, 1));
+        expect(r.debutChezG.periode.debutEffet, DateTime(2026, 6, 1));
         expect(r.finChezF.motifFin, MotifFinAdhesion.transfert);
-        // Mars chez F, avril chez G — ni trou, ni double.
+        // F\u2019est born\u00e9 \u00e0 mai, G d\u00e9marre \u00e0 juin \u2014 ni trou, ni double.
         final chezF = familles.membres[r.finChezF.id!]!;
         final chezG = familles.membres[r.debutChezG.id!]!;
-        expect(chezF.compteAu(DateTime(2026, 3, 1)), isTrue);
-        expect(chezF.compteAu(DateTime(2026, 4, 1)), isFalse);
-        expect(chezG.compteAu(DateTime(2026, 3, 1)), isFalse);
-        expect(chezG.compteAu(DateTime(2026, 4, 1)), isTrue);
+        expect(chezF.compteAu(DateTime(2026, 5, 1)), isTrue);
+        expect(chezF.compteAu(DateTime(2026, 6, 1)), isFalse);
+        expect(chezG.compteAu(DateTime(2026, 5, 1)), isFalse);
+        expect(chezG.compteAu(DateTime(2026, 6, 1)), isTrue);
         // Aucune ecriture financiere : la famille garde son adhesion intacte.
         expect(familles.adhesions[1]!.estActive, isTrue);
         expect(familles.adhesions.length, 1);
@@ -285,7 +297,7 @@ void main() {
         personneId: 20,
         familleDeId: 10,
         familleVersId: 11,
-        dateReelle: DateTime(2026, 3, 15),
+        dateReelle: DateTime(2026, 6, 15),
         auteur: 1,
         date: _maintenant,
       );
@@ -326,16 +338,16 @@ void main() {
       'effectifAu compte les adherents dont l\'effet couvre le 1er (D2)',
       () async {
         setUpFamille();
-        // 20 et 21 : effet des 01/01 ; 22 ajoute le 15/03 -> effet 01/04.
+        // 20 et 21 : effet des 01/01 ; 22 ajouté le 15/03 → effet 01/03 (6.7).
         await service.ajouterMembre(
           familleId: 10,
           personneId: 22,
-          dateReelle: DateTime(2026, 3, 15),
+          dateRejoindre: DateTime(2026, 3, 15),
           auteur: 1,
           date: _maintenant,
         );
-        expect(await service.effectifAu(10, DateTime(2026, 3, 1)), 2);
-        expect(await service.effectifAu(10, DateTime(2026, 4, 1)), 3);
+        expect(await service.effectifAu(10, DateTime(2026, 2, 1)), 2);
+        expect(await service.effectifAu(10, DateTime(2026, 3, 1)), 3);
       },
     );
 
@@ -383,7 +395,7 @@ void main() {
         await service.ajouterMembre(
           familleId: 10,
           personneId: 22,
-          dateReelle: DateTime(2026, 3, 15),
+          dateRejoindre: DateTime(2026, 3, 15),
           auteur: 7,
           date: _maintenant,
         );
@@ -391,7 +403,7 @@ void main() {
           (j) => j.objet == 'Adhesion',
         );
         expect(ligne.operation, OperationAudit.creation);
-        expect(ligne.motif, 'N22 rejoint F (effet avril 2026)');
+        expect(ligne.motif, 'N22 rejoint F (effet mars 2026)');
         expect(ligne.auteur, 7);
         expect(ligne.date, _maintenant); // normalisée au jour civil
       },
@@ -413,7 +425,7 @@ void main() {
         );
         expect(ligne.objetId, 20);
         expect(ligne.operation, OperationAudit.modification);
-        expect(ligne.motif, 'N20 quitte F (motif retrait, effet février 2026)');
+        expect(ligne.motif, 'N20 quitte F (motif retrait, effet janvier 2026)');
         expect(ligne.auteur, 3);
       },
     );
@@ -424,13 +436,13 @@ void main() {
         personneId: 20,
         familleDeId: 10,
         familleVersId: 11,
-        dateReelle: DateTime(2026, 3, 15),
+        dateReelle: DateTime(2026, 6, 15),
         auteur: 1,
         date: _maintenant,
       );
       final ligne = familles.journal.single;
       expect(ligne.objet, 'Adhesion');
-      expect(ligne.motif, 'N20 transféré de F vers G (effet avril 2026)');
+      expect(ligne.motif, 'N20 transféré de F vers G (effet juin 2026)');
     });
 
     test('dernier membre : la ligne adhesion s\'ajoute à la ligne famille '
@@ -468,7 +480,7 @@ void main() {
         service.ajouterMembre(
           familleId: 10,
           personneId: 22,
-          dateReelle: DateTime(2026, 3, 15),
+          dateRejoindre: DateTime(2026, 3, 15),
           auteur: 1,
           date: _maintenant,
         ),

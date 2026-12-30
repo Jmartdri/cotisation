@@ -31,6 +31,7 @@ String libelleMotifFinAdhesion(MotifFinAdhesion motif) => switch (motif) {
   MotifFinAdhesion.transfert => AppTexts.motifTransfert,
   MotifFinAdhesion.retrait => AppTexts.motifRetrait,
   MotifFinAdhesion.autre => AppTexts.motifAutre,
+  MotifFinAdhesion.jamaisCompte => AppTexts.motifJamaisCompte,
 };
 
 /// Libellé court d'un mois de l'échéancier : « janv. 2026 · 1/12 ».
@@ -38,6 +39,26 @@ String libelleMois(SessionMois mois, int total) {
   final nom = AppTexts.moisCourt[mois.mois.numero - 1];
   return '$nom ${mois.debut.year} · ${mois.sequence}/$total';
 }
+
+/// D37 (règle 32) — vocabulaire UI unique des échéances de session : légende,
+/// rubans S28 et groupes de la feuille parlent tous ces six mots.
+enum StatutEcheanceUi {
+  aVenir,
+  enAttente,
+  partiel,
+  solde,
+  enRecouvrement,
+  annulee,
+}
+
+String libelleStatutEcheance(StatutEcheanceUi statut) => switch (statut) {
+  StatutEcheanceUi.aVenir => AppTexts.statutEcheanceAVenir,
+  StatutEcheanceUi.enAttente => AppTexts.statutEcheanceEnAttente,
+  StatutEcheanceUi.partiel => AppTexts.statutEcheancePartiel,
+  StatutEcheanceUi.solde => AppTexts.statutEcheanceSolde,
+  StatutEcheanceUi.enRecouvrement => AppTexts.statutEcheanceRecouvrement,
+  StatutEcheanceUi.annulee => AppTexts.statutEcheanceAnnulee,
+};
 
 /// Statut affiché d'un mois (6.6 T6, D1ter) : **état dérivé seulement** —
 /// `StatutSessionMois` reste `{ aVenir, ouvert }`, « venu à terme » est le

@@ -13,13 +13,16 @@ import '../domain/values/statuts.dart';
 import 'ouverture_mois_controllers.dart';
 import 'ui_mapper.dart';
 
-/// Carte « Mois en attente d'ouverture » (3.2) : **pur état**, jamais un bouton.
-/// L'automate tourne au démarrage, à chaque changement de session et après
-/// validation. Si un mois reste ici alors qu'un barème le couvre, l'automate
-/// l'ouvrira à sa prochaine passe ; sans barème, on l'explique et on renvoie
-/// vers Barème, au lieu de proposer un clic.
+/// Carte « Mois en attente d'ouverture » (3.2 + 30/12) : **pur état**, jamais
+/// un bouton, **restreint à la session affichée** — la file de l'automate A23
+/// reste globale, la carte non. MASQUÉE quand rien n'attend (plus de « tout
+/// est à jour » muet : l'accueil ne montre que ce qui agit). Si un mois reste
+/// ici alors qu'un barème le couvre, l'automate l'ouvrira à sa prochaine
+/// passe ; sans barème, on l'explique et on renvoie vers Barème.
 class OuvrirMoisCard extends ConsumerWidget {
-  const OuvrirMoisCard({super.key});
+  const OuvrirMoisCard({required this.sessionId, super.key});
+
+  final int sessionId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -30,13 +33,9 @@ class OuvrirMoisCard extends ConsumerWidget {
         titre: AppTexts.moisEnRetardTitre,
         enfant: Text(messageErreur(e)),
       ),
-      data: (mois) {
-        if (mois.isEmpty) {
-          return const SectionCard(
-            titre: AppTexts.moisEnRetardTitre,
-            enfant: Text(AppTexts.moisEnRetardAucun),
-          );
-        }
+      data: (toutes) {
+        final mois = toutes.where((m) => m.sessionId == sessionId).toList();
+        if (mois.isEmpty) return const SizedBox.shrink();
         final prochain = mois.first;
         final couvert =
             ref.watch(baremeCouvreMoisProvider(prochain)).value ?? true;

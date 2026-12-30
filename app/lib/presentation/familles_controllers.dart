@@ -10,9 +10,15 @@ import '../data/datasources/database.dart'
         TransactionEntry;
 import '../domain/models/adhesion_famille.dart';
 import '../domain/models/famille.dart';
+import '../domain/models/ligne_audit.dart';
 import '../domain/models/personne.dart';
 import '../domain/models/session.dart';
 import '../domain/services/famille_service.dart';
+import '../domain/services/facturation_famille_service.dart'
+    show
+        ApercuReconciliation,
+        apercuRattrapageNouvelleFamille,
+        apercuReconciliation;
 import '../domain/services/membership_service.dart' show MembershipService;
 import '../domain/values/date_effects.dart' show premierDuMois;
 import '../domain/values/statuts.dart';
@@ -168,6 +174,35 @@ final premierMoisNonOuvertProvider = Provider.family<DateTime?, int>(
   ),
 );
 
+/// 6.7 T4 (E5) — ce que la réconciliation **va** écrire pour une entrée
+/// datée : le mode lecture du moteur (aucune écriture). La carte
+/// d'aperçu affiche la somme relue, jamais une estimation peinte.
+final apercuRattrapageProvider =
+    FutureProvider.family<
+      ApercuReconciliation,
+      ({int sessionId, int? familleId, DateTime effet, int tetes})
+    >((ref, key) async {
+      final maintenant = ref.watch(horlogeProvider)();
+      if (key.familleId == null) {
+        // Famille en cours de création (aucune adhésion en base) : le
+        // moteur compte une ligne par tête et par mois ouvert.
+        return apercuRattrapageNouvelleFamille(
+          ref.watch(databaseProvider),
+          sessionId: key.sessionId,
+          depuisMois: premierDuMois(key.effet),
+          aujourdhui: maintenant,
+          tetes: key.tetes,
+        );
+      }
+      return apercuReconciliation(
+        ref.watch(databaseProvider),
+        sessionId: key.sessionId,
+        familleId: key.familleId,
+        depuisMois: premierDuMois(key.effet),
+        aujourdhui: maintenant,
+      );
+    });
+
 /// S04 (6.5) — changements à venir de la famille au 1ᵉʳ du prochain mois non
 /// ouvert (même autorité que le moteur : `MembershipService.premierMoisNonOuvert`) ;
 /// null si tous les mois sont ouverts ou si l'échéancier n'est pas chargé.
@@ -198,4 +233,14 @@ final tarifAuProvider = FutureProvider.family<int?, DateTime>((ref, date) {
 final dateSortieFamilleProvider = StreamProvider.family<DateTime?, int>(
   (ref, familleId) =>
       ref.watch(databaseProvider).watchDateSortieFamille(familleId),
+);
+
+/// Onglet Audit de la fiche : histoire de la famille (lignes `Famille` de la
+/// famille + `Personne` de ses membres, même filtre que S25), la plus récente
+/// en haut. Le flux Drift porte `readsFrom` sur `journal_audits` : une action
+/// tracée rafraîchit l'onglet tout seul.
+final auditFamilleProvider = StreamProvider.family<List<LigneAudit>, int>(
+  (ref, familleId) => ref
+      .watch(journalAuditRepositoryProvider)
+      .watch(JournalFiltre(familleId: familleId)),
 );

@@ -73,6 +73,7 @@ abstract final class AppTexts {
 
   // Messages d'action réussie (SnackBar)
   static const String sessionValidee = 'Session validée : échéancier créé.';
+  static const String sessionEnregistree = 'Session enregistrée.';
   static const String sessionCloturee = 'Session clôturée.';
 
   // Étiquettes de composition (formate un rendu, jamais de phrase figée)
@@ -191,9 +192,14 @@ abstract final class AppTexts {
   static const String neComptePlus = 'Ne compte plus';
   static const String motif = 'Motif';
   static const String motifTransfert = 'Transfert';
+  static const String motifJamaisCompte = 'Jamais compté';
   static const String motifRetrait = 'Retrait';
   static const String motifAutre = 'Autre';
   static const String dateEntree = 'Date d\'entrée';
+  static const String dateEntreeFamille = 'Date de naissance de la famille';
+  static const String dateInclusionMembre = 'Date d\'inclusion';
+  static const String changerDateInclusion = 'Changer la date d\'inclusion';
+  static const String dateInclusionModifiee = 'Date d\'inclusion modifiée.';
   static const String aucuneFamille =
       'Aucune famille dans cette session : créez-en une pour cotiser.';
   static const String aucunePersonne = 'Aucune personne trouvée.';
@@ -228,6 +234,7 @@ abstract final class AppTexts {
   static const String personneIntrouvable = 'Personne introuvable.';
   static const String duesDeLaFamille = 'Dues de la famille';
   static const String choisirPersonne = 'Choisir une personne…';
+  static const String auMoinUnMembre = 'Choisissez au moins un membre.';
   static String creerPersonnePour(String terme) =>
       'Créer la personne « $terme »';
   static const String credit = 'Crédit';
@@ -605,7 +612,13 @@ abstract final class AppTexts {
   // Onglets de la fiche famille (hub S04).
   static const String ongletMois = 'Mois';
   static const String ongletMembres = 'Membres';
-  static const String ongletArgent = 'Argent';
+  static const String ongletTransactions = 'Transactions';
+  static const String ongletAudit = 'Audit';
+
+  /// État vide de l'onglet Audit de la fiche famille (le journal ne se corrige
+  /// pas — lecture seule).
+  static const String auditAucuneLigneFamille =
+      'Aucun événement d’audit pour cette famille.';
 
   // Famille sortie (A7 : « Réactiver » n'existe pas, O3 non tranché).
   static String familleSortieLe(String date) => 'Famille sortie le $date';
@@ -769,6 +782,26 @@ abstract final class AppTexts {
     String tarif,
     String total,
   ) => '$premiereFacture · $tetes × $tarif = $total par mois';
+
+  /// 6.7 T4 (E5) : la carte rattrapage lit l'aperçu du moteur — jamais une
+  /// estimation peinte par l'écran.
+  static String rattrapageApercu(
+    int nbMois,
+    String premier,
+    String dernier,
+    String montant,
+  ) =>
+      'Cette famille devra rattraper $nbMois mois ($premier–$dernier), '
+      'total $montant — le crédit existant s\'imputera automatiquement.';
+
+  /// 6.7 T7 : la saisie manuelle « jj/MM/aaaa » remplace (jamais append) ;
+  /// une date invalide bloque l'action et nomme sa cause.
+  static const String erreurDateInvalide =
+      'Date invalide : format attendu jj/MM/aaaa, ex. 01/07/2025.';
+
+  /// 6.7 T4 : hint du champ date (format jour/mois/année, jamais de date
+  /// absolue inventée).
+  static const String hintDateEntree = 'Ex : 01/07/2025';
 
   /// Aperçu S09 ajouter (README : « Effet le 1er avril. Cotisation :
   /// 30 → 40 Ar. ») — mois d'effet choisi par le moteur (règles 5 et 7).
@@ -960,6 +993,38 @@ abstract final class AppTexts {
   /// SnackBar de succès après l'écriture du moteur.
   static const String familleInscriteSession = 'Famille inscrite à la session.';
 
+  // Lot 6.7 T13 — créer ne fait que créer ; l'adhésion à la session est
+  // l'étape suivante, et une famille peut tenir plusieurs sessions (en cours
+  // et à venir).
+  static const String autresSessions = 'Autres sessions';
+
+  /// T13 — chip de la ligne « Autres sessions » pour une session qui n'a pas
+  /// encore commencé (le geste du jour y naît planifié).
+  static const String sessionAVenir = 'à venir';
+  static const String inscrireSansSession =
+      'Aucune session : rien à proposer. La famille reste hors session.';
+
+  // Lot 6.7 T12 — quitter la session (hors session, dettes gardées).
+  static const String quitterLaSession = 'Quitter la session';
+  static String quitterSessionCible(String libelle) =>
+      'La famille quitte la session $libelle.';
+  static const String quitterSessionEcheances =
+      'Les mois déjà dus restent dus ; les échéances futures ne naîtront '
+      'jamais. Les membres restent dans la famille.';
+  static const String familleQuitteSession = 'Famille sortie de la session.';
+  static const String dateSortie = 'Date de sortie';
+  static const String boutonQuitterConfirmer = 'Quitter la session';
+
+  // Lot 6.7 T11 — réintégrer une famille sortie (mêmes personnes).
+  static const String reintegrerLaFamille = 'Réintégrer la famille';
+  static String reintegrerSessionCible(String libelle) =>
+      'La famille retrouve la session $libelle.';
+  static const String reintegrerMembresInchanges =
+      'Les mêmes personnes repartent : aucune personne ajoutée.';
+  static const String dateReintegration = 'Date de réintégration';
+  static const String familleReintegree = 'Famille réintégrée dans la session.';
+  static const String boutonReintegrerConfirmer = 'Réintégrer';
+
   // --- 6.6 T5 (R3, D4ter) : « Encaisser » sur le détail du mois ---------------
 
   /// Action d'en-tête du détail du mois : ouvre la liste des familles qui
@@ -971,6 +1036,72 @@ abstract final class AppTexts {
 
   /// Jamais de liste vide muette : le mois entièrement encaissé se dit.
   static String toutEstEncaisse(String mois) => 'Tout est encaissé pour $mois';
+
+  // --- S28 (D37/D38) : tableau de contrôle de l'échéancier de session ----------
+
+  /// Vocabulaire unique des statuts d'échéance (règle 32) : légende, rubans et
+  /// groupes de la feuille, un seul jeu pour tous les écrans.
+  static const String statutEcheanceAVenir = 'À venir';
+  static const String statutEcheanceEnAttente = 'En attente';
+  static const String statutEcheancePartiel = 'Partiel';
+  static const String statutEcheanceSolde = 'Soldé';
+  static const String statutEcheanceRecouvrement = 'En recouvrement';
+  static const String statutEcheanceAnnulee = 'Annulée';
+
+  // Ligne de mois : les trois montants lus puis les stats familles/têtes.
+  static String prevuEcheance(String montant) => 'Prévu $montant';
+  static String percuEcheance(String montant) => 'Perçu $montant';
+  static String reliquatEcheance(String montant) => 'Reliquat $montant';
+  static String tetesFactureesEcheance(int n) =>
+      '$n tête${n > 1 ? 's' : ''} facturée${n > 1 ? 's' : ''}';
+  static String famillesEcheance(
+    int facturees,
+    int soldees,
+    int partielles,
+    int attente,
+    int recouvrement,
+  ) =>
+      '$facturees facturées · $soldees soldées · $partielles partielles · '
+      '$attente en attente · $recouvrement en recouvrement';
+
+  /// Titre de la feuille de détail d'une échéance ouverte.
+  static String detailEcheance(String mois) => 'Échéance $mois';
+
+  // --- Retour terrain 30/12 bis — accueil + sessions ----------------------------
+
+  /// Carte session : la session active dont la date_fin est passée doit être
+  /// clôturée — l'écran le dit, l'automate ne le fait pas (D35).
+  static String sessionTermeeDepuis(String date) =>
+      'Session terminée depuis le $date — à clôturer';
+
+  /// En-tête « vue d'ensemble » de la carte Mois de la session.
+  static const String vueEnsembleSession = 'Vue d\'ensemble';
+  static String totalDuEcheancier(String montant) => 'Total dû $montant';
+  static String totalPercuEcheancier(String montant) => 'Total perçu $montant';
+  static String totalRecouvrementEcheancier(String montant) =>
+      'Total en recouvrement $montant';
+
+  // --- Retour terrain R12 — fiche famille (règles 38-39, D43/D44) -----------
+
+  /// Retour explicite de la fiche vers la liste des familles.
+  static const String retourFamilles = 'Familles';
+
+  /// Feuille de retrait (règle 39) : la sortie se date et se note.
+  static const String dateRetrait = 'Date de départ du membre';
+  static const String dateTransfert = 'Date du transfert';
+  static String erreurDateAvantEntree(String borne) =>
+      'Antérieure à l\'entrée du membre ($borne).';
+  static const String erreurDateApresAujourdhui =
+      'Choisissez aujourd\'hui ou une date passée.';
+  static String erreurEntreeHorsFenetre(String debut, String fin) =>
+      'Hors de la fenêtre de la session (du $debut au $fin).';
+  static String effetRetraitJusquAu(String mois) =>
+      'Le membre compte jusqu\'à $mois, plus après.';
+
+  /// Feuille de transfert (règle 39) : destination choisie dans la feuille,
+  ///seules les familles déjà nées à la date du geste sont proposées.
+  static String famillePasEncoreNee(String date) =>
+      'N\'existe pas encore le $date.';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

@@ -57,17 +57,36 @@ void main() {
   });
 
   group('periodesChevauchent', () {
-    test('adjacentes [01/01..01/02) et [01/02..) : pas de chevauchement', () {
-      expect(
-        periodesChevauchent(
-          DateTime(2026, 1, 1),
-          DateTime(2026, 2, 1),
-          DateTime(2026, 2, 1),
-          null,
-        ),
-        isFalse,
-      );
-    });
+    test(
+      'frontière partagée [01/01..01/02] et [01/02..) : chevauchement '
+      '(convention inclusive 6.7 — le mois de fin compte des deux côtés)',
+      () {
+        expect(
+          periodesChevauchent(
+            DateTime(2026, 1, 1),
+            DateTime(2026, 2, 1),
+            DateTime(2026, 2, 1),
+            null,
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'mois distincts [01/01..01/01] et [02/01..) : pas de chevauchement',
+      () {
+        expect(
+          periodesChevauchent(
+            DateTime(2026, 1, 1),
+            DateTime(2026, 1, 1),
+            DateTime(2026, 2, 1),
+            null,
+          ),
+          isFalse,
+        );
+      },
+    );
 
     test('un jour de recoupement suffit (-bornes mensuelles ici-)', () {
       expect(

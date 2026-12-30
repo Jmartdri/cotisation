@@ -89,10 +89,11 @@ void main() {
           .parId(s.id!);
       expect(validee!.statut, StatutSession.active);
 
-      // L'accueil devient cohérent : file vide, mois ouverts listés.
+      // L'accueil devient cohérent : file vide → carte masquée (30/12), mois
+      // ouverts listés.
       container.read(goRouterProvider).go('/accueil');
       await tester.pumpAndSettle();
-      expect(find.text(AppTexts.moisEnRetardAucun), findsOneWidget);
+      expect(find.text(AppTexts.moisEnRetardTitre), findsNothing);
       // Les blocs S01 (6.1) ajoutent de la hauteur : la liste paresseuse ne
       // peint le titre des mois ouverts qu'une fois visible.
       await tester.scrollUntilVisible(

@@ -33,6 +33,11 @@ class VerrouPage extends ConsumerStatefulWidget {
 class _VerrouPageState extends ConsumerState<VerrouPage> {
   final _pin = TextEditingController();
   final _confirmation = TextEditingController();
+
+  /// Bug S27 : le tap réclame explicitement le focus de CE champ (FocusNode
+  /// propre par champ), plus de confirmation qui tape dans le 1ᵉʳ champ.
+  final _pinFocus = FocusNode();
+  final _confirmationFocus = FocusNode();
   String? _erreur;
   bool _enCours = false;
 
@@ -58,6 +63,8 @@ class _VerrouPageState extends ConsumerState<VerrouPage> {
   void dispose() {
     _pin.dispose();
     _confirmation.dispose();
+    _pinFocus.dispose();
+    _confirmationFocus.dispose();
     super.dispose();
   }
 
@@ -126,12 +133,14 @@ class _VerrouPageState extends ConsumerState<VerrouPage> {
         key: const Key('verrou-champ-pin'),
         controller: _pin,
         label: AppTexts.verrouPosePin,
+        focusNode: _pinFocus,
       ),
       const SizedBox(height: 8),
       _champ(
         key: const Key('verrou-champ-confirmer'),
         controller: _confirmation,
         label: AppTexts.verrouConfirmerPin,
+        focusNode: _confirmationFocus,
       ),
       if (_erreur != null) _texteErreur(_erreur!),
       const SizedBox(height: 16),
@@ -149,6 +158,7 @@ class _VerrouPageState extends ConsumerState<VerrouPage> {
         key: const Key('verrou-champ-pin'),
         controller: _pin,
         label: AppTexts.verrouSaisiePin,
+        focusNode: _pinFocus,
       ),
       if (message != null) _texteErreur(message),
       const SizedBox(height: 16),
@@ -469,10 +479,14 @@ Widget _champ({
   required Key key,
   required TextEditingController controller,
   required String label,
+  FocusNode? focusNode,
 }) {
   return TextField(
     key: key,
     controller: controller,
+    focusNode: focusNode,
+    // Bug S27 : le tap pose la focale de CE champ, la saisie le suit.
+    onTap: focusNode == null ? null : () => focusNode.requestFocus(),
     obscureText: true,
     maxLength: 6,
     keyboardType: TextInputType.numberWithOptions(decimal: false),

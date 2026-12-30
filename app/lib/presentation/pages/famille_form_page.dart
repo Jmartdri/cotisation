@@ -1,18 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../composition/providers.dart';
 import '../../core/format/app_formats.dart';
 import '../../core/textes/app_texts.dart';
 import '../../core/theme/app_dims.dart';
 import '../../core/widgets/app_button.dart';
-import '../../core/widgets/impact_preview.dart';
 import '../../domain/models/personne.dart';
-import '../../domain/values/date_effects.dart' show moisSuivant;
-import '../../domain/values/statuts.dart';
-import '../active_session_provider.dart' show sessionCouranteProvider;
+import '../../domain/values/date_effects.dart' show premierDuMois;
 import '../familles_controllers.dart';
-import '../sessions_controllers.dart' show baremeCourantProvider;
 import '../ui_mapper.dart';
 
 /// Création d'une famille (2.4) : nom + membres existants (recherche
@@ -32,18 +29,73 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
   final _choisis = <Personne>{};
   bool _enCours = false;
 
-  /// D36 (tranchée 20/12) : « Inscrire à la session active », activé par
-  /// défaut ; décoché, la famille naît hors session (réintégration par la
-  /// reconduction). Jamais caché : désactivé avec explication quand aucune
-  /// session active n'existe.
-  bool _inscrire = true;
+  /// 6.7 T5 (#2) : la sauvegarde sans membre ne doit plus revenir en silence.
+  /// Posée par _enregistrer, rendue sous le champ membres, effacée dès qu'un
+  /// membre est choisi (le champ n'est plus fautif).
+  bool _sansMembre = false;
+
+  /// 6.7 T4 : date d'entrée saisie (défaut aujourd'hui - le moteur tranche).
+  /// Initialisée au build : l'horloge est injectée, pas DateTime.now().
+  DateTime? _entree;
+  DateTime get _entreeCourante =>
+      _entree ?? premierDuMois(ref.read(horlogeProvider)());
+
+  /// 6.7 T7 : la date d'entrée se saisit AUSSI en dur (jj/MM/aaaa, frappe qui
+  /// remplace) ; une date invalide bloque la création et nomme sa cause.
+  final _entreeTexte = TextEditingController();
+  String? _erreurEntree;
+
+  /// T10 (arbitrage utilisateur 29/12) : date d'inclusion explicite par
+  /// membre ; sans date, le membre prend la date d'entrée de la famille.
+  final _entreesMembres = <Personne, DateTime>{};
+
+  Future<void> _choisirDateMembre(Personne p) async {
+    final maintenant = ref.read(horlogeProvider)();
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _entreesMembres[p] ?? _entreeCourante,
+      firstDate: DateTime(maintenant.year - 5, 1, 1),
+      lastDate: maintenant,
+      helpText: AppTexts.dateInclusionMembre,
+    );
+    if (choisie != null) setState(() => _entreesMembres[p] = choisie);
+  }
+
+  Future<void> _choisirEntree() async {
+    final maintenant = ref.read(horlogeProvider)();
+    final choisie = await showDatePicker(
+      context: context,
+      initialDate: _entreeCourante,
+      // 6.7 T7 : `firstDate` = aujourd'hui - 5 ans (fenêtre réelle de la
+      // saisie d'histoire) — 2020 inventait une plage morte.
+      firstDate: DateTime(maintenant.year - 5, 1, 1),
+      lastDate: maintenant,
+      helpText: AppTexts.dateEntreeFamille,
+    );
+    if (choisie != null) _poserEntree(choisie);
+  }
 
   @override
   void dispose() {
     _nom.dispose();
     _recherche.dispose();
+    _entreeTexte.dispose();
     super.dispose();
   }
+
+  /// Source de vérité unique de l'entrée (saisie ou sélecteur) : l'objet
+  /// `DateTime`, peint dans le champ en remplacement — jamais d'append.
+  void _poserEntree(DateTime d) {
+    setState(() {
+      _entree = d;
+      _entreeTexte.text = AppFormats.date(d);
+      _erreurEntree = null;
+    });
+  }
+
+  /// Le bouton est fermé tant que la date saisie est invalide, la cause se lit
+  /// sous le champ (§1.7) ; sans date tapée le défaut est valide : le sélecteur reste la porte.
+  bool get _peutCreer => _erreurEntree == null;
 
   @override
   Widget build(BuildContext context) {
@@ -51,26 +103,6 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
     final resultats = terme.isEmpty
         ? const AsyncValue<List<Personne>>.data([])
         : ref.watch(recherchePersonnesProvider(terme));
-    // Aperçu d'effets (6.4) : tarif courant lu + premier mois facturé selon
-    // la règle 7 (6.6, D1) — max(1ᵉʳ du mois suivant, premier mois non ouvert
-    // de la session courante), la même autorité que le moteur. Formulaire
-    // incomplet — pas de membre ou pas de tarif — aucune ligne à rendre, pas
-    // de carte.
-    final tarif = ref.watch(baremeCourantProvider)?.montant.value;
-    // D36 : une session active existe-t-elle ? Sans elle l'interrupteur
-    // reste visible mais désactivé — l'explication se lit, rien ne se cache.
-    final session = ref.watch(sessionCouranteProvider);
-    final sessionActive = session?.statut == StatutSession.active;
-    // Échéancier en chargement ou tous les mois ouverts → null : la formule
-    // retombe sur le 1ᵉʳ du mois suivant (jamais d'aperçu inventé).
-    final plancher = moisSuivant(ref.watch(horlogeProvider)());
-    final nonOuvert = session?.id == null
-        ? null
-        : ref.watch(premierMoisNonOuvertProvider(session!.id!));
-    final effet = nonOuvert != null && nonOuvert.isAfter(plancher)
-        ? nonOuvert
-        : plancher;
-    final inscrire = sessionActive && _inscrire;
     return Scaffold(
       appBar: AppBar(title: const Text(AppTexts.nouvelleFamille)),
       body: Form(
@@ -87,20 +119,37 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
                   : null,
             ),
             const SizedBox(height: AppSpacing.m),
-            ListTile(
-              key: const Key('interrupteur-inscrire-session'),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text(AppTexts.inscrireSessionActive),
-              subtitle: inscrire
-                  ? null
-                  : const Text(AppTexts.explicationHorsSession),
-              trailing: Switch(
-                value: inscrire,
-                onChanged: sessionActive
-                    ? (v) => setState(() => _inscrire = v)
-                    : null,
+            // T13 (terrain 29/12) : créer ne fait QUE créer — l'adhésion à la
+            // session est l'étape suivante (feuille « Inscrire à la session »
+            // de la fiche, ouverte tout de suite après). La date ci-dessous
+            // est la date de CRÉATION de la famille.
+            TextFormField(
+              key: const Key('champ-date-entree'),
+              controller: _entreeTexte,
+              keyboardType: TextInputType.datetime,
+              decoration: InputDecoration(
+                labelText: AppTexts.dateEntreeFamille,
+                hintText: AppTexts.hintDateEntree,
+                errorText: _erreurEntree,
+                suffixIcon: IconButton(
+                  key: const Key('bouton-selecteur-date-entree'),
+                  icon: const Icon(Icons.calendar_today_outlined),
+                  onPressed: _choisirEntree,
+                ),
               ),
+              validator: (_) => _erreurEntree,
+              onChanged: (v) => setState(() {
+                if (v.trim().isEmpty) {
+                  _entree = null;
+                  _erreurEntree = null;
+                } else {
+                  final date = AppFormats.parseDate(v);
+                  _erreurEntree = date == null
+                      ? AppTexts.erreurDateInvalide
+                      : null;
+                  if (date != null) _entree = date;
+                }
+              }),
             ),
             const SizedBox(height: AppSpacing.m),
             TextFormField(
@@ -123,34 +172,66 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
                 child: Text(AppTexts.choisirPersonne),
               ),
+            // T10 : chaque membre porte SA date d'inclusion (tap = choix) ;
+            // sans date saisie, il suit la date d'entrée de la famille.
             for (final p in _choisis)
-              Chip(
-                label: Text(p.nomComplet),
-                onDeleted: () => setState(() => _choisis.remove(p)),
-              ),
-            if (_choisis.isNotEmpty && tarif != null && inscrire)
               Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.m),
-                child: ImpactPreview(
-                  // 6.6 (D1) : la carte annonce le PREMIER MOIS FACTURÉ
-                  // (règle 7), plus « effet le 1er du mois prochain » peint à
-                  // la date du jour ; le total reste têtes × tarif courant.
-                  lignes: [
-                    AppTexts.impactCreationFamille(
-                      AppTexts.premiereFactureLe(effet),
-                      _choisis.length,
-                      AppFormats.montant(tarif).replaceFirst(' Ar', ''),
-                      AppFormats.montant(_choisis.length * tarif),
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        p.nomComplet,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: Key('date-membre-${p.nomComplet}'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(
+                        Icons.calendar_today_outlined,
+                        size: AppSizes.icone,
+                      ),
+                      label: Text(
+                        _entreesMembres[p] == null
+                            ? AppTexts.dateInclusionMembre
+                            : AppFormats.date(_entreesMembres[p]!),
+                      ),
+                      onPressed: () => _choisirDateMembre(p),
+                    ),
+                    IconButton(
+                      key: Key('retirer-membre-${p.nomComplet}'),
+                      icon: const Icon(Icons.close),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() {
+                        _entreesMembres.remove(p);
+                        _choisis.remove(p);
+                      }),
                     ),
                   ],
                 ),
               ),
+            if (_choisis.isEmpty && _sansMembre)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  AppTexts.auMoinUnMembre,
+                  key: const Key('erreur-membres-requis'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            // T13 : la carte « première facture + rattrapage » se peint à
+            // l'étape session, avec les mêmes lectures du moteur.
             const SizedBox(height: AppSpacing.l),
             AppButton(
               key: const Key('bouton-enregistrer-famille'),
               label: AppTexts.creerLaFamille,
               variante: VarianteButton.primaire,
-              onPressed: _enCours ? null : _enregistrer,
+              // 6.7 T7 : date invalide ⇒ bouton fermé (la cause se lit sous
+              // le champ), jamais de création muette.
+              onPressed: _enCours || !_peutCreer ? null : _enregistrer,
             ),
           ],
         ),
@@ -175,6 +256,7 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
               title: Text(p.nomComplet),
               onTap: () => setState(() {
                 _choisis.add(p);
+                _sansMembre = false;
                 _recherche.clear();
               }),
             ),
@@ -189,6 +271,7 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
               title: Text(AppTexts.creerPersonnePour(terme)),
               onTap: () => setState(() {
                 _choisis.add(Personne.creer(nom: terme));
+                _sansMembre = false;
                 _recherche.clear();
               }),
             ),
@@ -198,37 +281,44 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
   }
 
   Future<void> _enregistrer() async {
-    if (!_formKey.currentState!.validate() || _choisis.isEmpty) return;
+    if (!_formKey.currentState!.validate()) return;
+    if (_choisis.isEmpty) {
+      // 6.7 T5 (#2) : plus de retour muet — la raison se lit sous le champ.
+      setState(() => _sansMembre = true);
+      return;
+    }
+    if (!_peutCreer) return;
     setState(() => _enCours = true);
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final service = ref.read(familleServiceProvider);
-    final inscrire =
-        ref.read(sessionCouranteProvider)?.statut == StatutSession.active &&
-        _inscrire;
     try {
       // Membres « à la volée » : personne d'abord, puis la famille les référence.
+      // T10 : la date d'inclusion saisie par personne part au moteur.
       final ids = <int>[];
+      final membreEntrees = <int, DateTime>{};
       for (final p in _choisis) {
-        ids.add(
-          p.id ?? await service.creerPersonne(nom: p.nom, prenom: p.prenom),
-        );
+        final id =
+            p.id ?? await service.creerPersonne(nom: p.nom, prenom: p.prenom);
+        ids.add(id);
+        final date = _entreesMembres[p];
+        if (date != null) membreEntrees[id] = date;
       }
-      if (inscrire) {
-        await service.creerFamille(
-          nom: _nom.text.trim(),
-          membres: ids,
-          dateEntree: null, // aujourd'hui : le moteur tranche (règles 4/5).
-        );
-      } else {
-        // D36 : « ne pas inscrire » — la famille naît sans adhésion de
-        // session, ses membres rattachés quand même (règle 5 d'effet).
-        await service.creerFamilleHorsSession(
-          nom: _nom.text.trim(),
-          membres: ids,
-        );
-      }
-      navigator.pop(true);
+      // T13 : créer ne fait que créer — l'adhésion part à l'étape suivante,
+      // la fiche ouvre directement sa feuille (uniquement s'il y a session ;
+      // la feuille dit elle-même quand aucune ne se propose).
+      final famille = await service.creerFamilleHorsSession(
+        nom: _nom.text.trim(),
+        membres: ids,
+        dateEntree: _entreeCourante,
+        membreEntrees: membreEntrees,
+      );
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.familleEnregistree)),
+      );
+      if (navigator.canPop()) navigator.pop(true);
+      if (!mounted) return;
+      context.pushReplacement('/familles/${famille.id}?inscrire=1');
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
       if (mounted) setState(() => _enCours = false);

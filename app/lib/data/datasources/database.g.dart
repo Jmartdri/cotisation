@@ -3480,6 +3480,424 @@ class ObligationMensuellesCompanion
   }
 }
 
+class $ObligationLignesTable extends ObligationLignes
+    with TableInfo<$ObligationLignesTable, ObligationLigneRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ObligationLignesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _obligationIdMeta = const VerificationMeta(
+    'obligationId',
+  );
+  @override
+  late final GeneratedColumn<int> obligationId = GeneratedColumn<int>(
+    'obligation_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES obligation_mensuelles (id) ON DELETE RESTRICT',
+    ),
+  );
+  static const VerificationMeta _membreIdMeta = const VerificationMeta(
+    'membreId',
+  );
+  @override
+  late final GeneratedColumn<int> membreId = GeneratedColumn<int>(
+    'membre_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES personnes (id) ON DELETE RESTRICT',
+    ),
+  );
+  static const VerificationMeta _montantMeta = const VerificationMeta(
+    'montant',
+  );
+  @override
+  late final GeneratedColumn<int> montant = GeneratedColumn<int>(
+    'montant',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<StatutLigneObligation, String>
+  statut =
+      GeneratedColumn<String>(
+        'statut',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<StatutLigneObligation>(
+        $ObligationLignesTable.$converterstatut,
+      );
+  static const VerificationMeta _creeMeta = const VerificationMeta('cree');
+  @override
+  late final GeneratedColumn<DateTime> cree = GeneratedColumn<DateTime>(
+    'cree',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    obligationId,
+    membreId,
+    montant,
+    statut,
+    cree,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'obligation_lignes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ObligationLigneRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('obligation_id')) {
+      context.handle(
+        _obligationIdMeta,
+        obligationId.isAcceptableOrUnknown(
+          data['obligation_id']!,
+          _obligationIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_obligationIdMeta);
+    }
+    if (data.containsKey('membre_id')) {
+      context.handle(
+        _membreIdMeta,
+        membreId.isAcceptableOrUnknown(data['membre_id']!, _membreIdMeta),
+      );
+    }
+    if (data.containsKey('montant')) {
+      context.handle(
+        _montantMeta,
+        montant.isAcceptableOrUnknown(data['montant']!, _montantMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_montantMeta);
+    }
+    if (data.containsKey('cree')) {
+      context.handle(
+        _creeMeta,
+        cree.isAcceptableOrUnknown(data['cree']!, _creeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_creeMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ObligationLigneRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ObligationLigneRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      obligationId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}obligation_id'],
+      )!,
+      membreId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}membre_id'],
+      ),
+      montant: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}montant'],
+      )!,
+      statut: $ObligationLignesTable.$converterstatut.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}statut'],
+        )!,
+      ),
+      cree: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}cree'],
+      )!,
+    );
+  }
+
+  @override
+  $ObligationLignesTable createAlias(String alias) {
+    return $ObligationLignesTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<StatutLigneObligation, String> $converterstatut =
+      const StatutLigneObligationConverter();
+}
+
+class ObligationLigneRow extends DataClass
+    implements Insertable<ObligationLigneRow> {
+  final int id;
+  final int obligationId;
+  final int? membreId;
+  final int montant;
+  final StatutLigneObligation statut;
+
+  /// Mois que la ligne représente (l'ouverture l'ignore, la migration
+  /// l'affecte au 1ᵉʳ du mois facturé — date de naissance de la ligne).
+  final DateTime cree;
+  const ObligationLigneRow({
+    required this.id,
+    required this.obligationId,
+    this.membreId,
+    required this.montant,
+    required this.statut,
+    required this.cree,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['obligation_id'] = Variable<int>(obligationId);
+    if (!nullToAbsent || membreId != null) {
+      map['membre_id'] = Variable<int>(membreId);
+    }
+    map['montant'] = Variable<int>(montant);
+    {
+      map['statut'] = Variable<String>(
+        $ObligationLignesTable.$converterstatut.toSql(statut),
+      );
+    }
+    map['cree'] = Variable<DateTime>(cree);
+    return map;
+  }
+
+  ObligationLignesCompanion toCompanion(bool nullToAbsent) {
+    return ObligationLignesCompanion(
+      id: Value(id),
+      obligationId: Value(obligationId),
+      membreId: membreId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(membreId),
+      montant: Value(montant),
+      statut: Value(statut),
+      cree: Value(cree),
+    );
+  }
+
+  factory ObligationLigneRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ObligationLigneRow(
+      id: serializer.fromJson<int>(json['id']),
+      obligationId: serializer.fromJson<int>(json['obligationId']),
+      membreId: serializer.fromJson<int?>(json['membreId']),
+      montant: serializer.fromJson<int>(json['montant']),
+      statut: serializer.fromJson<StatutLigneObligation>(json['statut']),
+      cree: serializer.fromJson<DateTime>(json['cree']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'obligationId': serializer.toJson<int>(obligationId),
+      'membreId': serializer.toJson<int?>(membreId),
+      'montant': serializer.toJson<int>(montant),
+      'statut': serializer.toJson<StatutLigneObligation>(statut),
+      'cree': serializer.toJson<DateTime>(cree),
+    };
+  }
+
+  ObligationLigneRow copyWith({
+    int? id,
+    int? obligationId,
+    Value<int?> membreId = const Value.absent(),
+    int? montant,
+    StatutLigneObligation? statut,
+    DateTime? cree,
+  }) => ObligationLigneRow(
+    id: id ?? this.id,
+    obligationId: obligationId ?? this.obligationId,
+    membreId: membreId.present ? membreId.value : this.membreId,
+    montant: montant ?? this.montant,
+    statut: statut ?? this.statut,
+    cree: cree ?? this.cree,
+  );
+  ObligationLigneRow copyWithCompanion(ObligationLignesCompanion data) {
+    return ObligationLigneRow(
+      id: data.id.present ? data.id.value : this.id,
+      obligationId: data.obligationId.present
+          ? data.obligationId.value
+          : this.obligationId,
+      membreId: data.membreId.present ? data.membreId.value : this.membreId,
+      montant: data.montant.present ? data.montant.value : this.montant,
+      statut: data.statut.present ? data.statut.value : this.statut,
+      cree: data.cree.present ? data.cree.value : this.cree,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ObligationLigneRow(')
+          ..write('id: $id, ')
+          ..write('obligationId: $obligationId, ')
+          ..write('membreId: $membreId, ')
+          ..write('montant: $montant, ')
+          ..write('statut: $statut, ')
+          ..write('cree: $cree')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, obligationId, membreId, montant, statut, cree);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ObligationLigneRow &&
+          other.id == this.id &&
+          other.obligationId == this.obligationId &&
+          other.membreId == this.membreId &&
+          other.montant == this.montant &&
+          other.statut == this.statut &&
+          other.cree == this.cree);
+}
+
+class ObligationLignesCompanion extends UpdateCompanion<ObligationLigneRow> {
+  final Value<int> id;
+  final Value<int> obligationId;
+  final Value<int?> membreId;
+  final Value<int> montant;
+  final Value<StatutLigneObligation> statut;
+  final Value<DateTime> cree;
+  const ObligationLignesCompanion({
+    this.id = const Value.absent(),
+    this.obligationId = const Value.absent(),
+    this.membreId = const Value.absent(),
+    this.montant = const Value.absent(),
+    this.statut = const Value.absent(),
+    this.cree = const Value.absent(),
+  });
+  ObligationLignesCompanion.insert({
+    this.id = const Value.absent(),
+    required int obligationId,
+    this.membreId = const Value.absent(),
+    required int montant,
+    required StatutLigneObligation statut,
+    required DateTime cree,
+  }) : obligationId = Value(obligationId),
+       montant = Value(montant),
+       statut = Value(statut),
+       cree = Value(cree);
+  static Insertable<ObligationLigneRow> custom({
+    Expression<int>? id,
+    Expression<int>? obligationId,
+    Expression<int>? membreId,
+    Expression<int>? montant,
+    Expression<String>? statut,
+    Expression<DateTime>? cree,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (obligationId != null) 'obligation_id': obligationId,
+      if (membreId != null) 'membre_id': membreId,
+      if (montant != null) 'montant': montant,
+      if (statut != null) 'statut': statut,
+      if (cree != null) 'cree': cree,
+    });
+  }
+
+  ObligationLignesCompanion copyWith({
+    Value<int>? id,
+    Value<int>? obligationId,
+    Value<int?>? membreId,
+    Value<int>? montant,
+    Value<StatutLigneObligation>? statut,
+    Value<DateTime>? cree,
+  }) {
+    return ObligationLignesCompanion(
+      id: id ?? this.id,
+      obligationId: obligationId ?? this.obligationId,
+      membreId: membreId ?? this.membreId,
+      montant: montant ?? this.montant,
+      statut: statut ?? this.statut,
+      cree: cree ?? this.cree,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (obligationId.present) {
+      map['obligation_id'] = Variable<int>(obligationId.value);
+    }
+    if (membreId.present) {
+      map['membre_id'] = Variable<int>(membreId.value);
+    }
+    if (montant.present) {
+      map['montant'] = Variable<int>(montant.value);
+    }
+    if (statut.present) {
+      map['statut'] = Variable<String>(
+        $ObligationLignesTable.$converterstatut.toSql(statut.value),
+      );
+    }
+    if (cree.present) {
+      map['cree'] = Variable<DateTime>(cree.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ObligationLignesCompanion(')
+          ..write('id: $id, ')
+          ..write('obligationId: $obligationId, ')
+          ..write('membreId: $membreId, ')
+          ..write('montant: $montant, ')
+          ..write('statut: $statut, ')
+          ..write('cree: $cree')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $UtilisateursTable extends Utilisateurs
     with TableInfo<$UtilisateursTable, UtilisateurRow> {
   @override
@@ -6893,6 +7311,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $AdhesionCotisationsTable(this);
   late final $ObligationMensuellesTable obligationMensuelles =
       $ObligationMensuellesTable(this);
+  late final $ObligationLignesTable obligationLignes = $ObligationLignesTable(
+    this,
+  );
   late final $UtilisateursTable utilisateurs = $UtilisateursTable(this);
   late final $DecaissementsTable decaissements = $DecaissementsTable(this);
   late final $AjustementsObligationsTable ajustementsObligations =
@@ -6915,6 +7336,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     adhesionFamilles,
     adhesionCotisations,
     obligationMensuelles,
+    obligationLignes,
     utilisateurs,
     decaissements,
     ajustementsObligations,
@@ -8501,6 +8923,29 @@ final class $$PersonnesTableReferences
     );
   }
 
+  static MultiTypedResultKey<$ObligationLignesTable, List<ObligationLigneRow>>
+  _obligationLignesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.obligationLignes,
+    aliasName: $_aliasNameGenerator(
+      db.personnes.id,
+      db.obligationLignes.membreId,
+    ),
+  );
+
+  $$ObligationLignesTableProcessedTableManager get obligationLignesRefs {
+    final manager = $$ObligationLignesTableTableManager(
+      $_db,
+      $_db.obligationLignes,
+    ).filter((f) => f.membreId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _obligationLignesRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
   static MultiTypedResultKey<$VersementsTable, List<VersementRow>>
   _versementsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.versements,
@@ -8596,6 +9041,31 @@ class $$PersonnesTableFilterComposer
           }) => $$AdhesionFamillesTableFilterComposer(
             $db: $db,
             $table: $db.adhesionFamilles,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> obligationLignesRefs(
+    Expression<bool> Function($$ObligationLignesTableFilterComposer f) f,
+  ) {
+    final $$ObligationLignesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.obligationLignes,
+      getReferencedColumn: (t) => t.membreId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ObligationLignesTableFilterComposer(
+            $db: $db,
+            $table: $db.obligationLignes,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -8736,6 +9206,31 @@ class $$PersonnesTableAnnotationComposer
     return f(composer);
   }
 
+  Expression<T> obligationLignesRefs<T extends Object>(
+    Expression<T> Function($$ObligationLignesTableAnnotationComposer a) f,
+  ) {
+    final $$ObligationLignesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.obligationLignes,
+      getReferencedColumn: (t) => t.membreId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ObligationLignesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.obligationLignes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
   Expression<T> versementsRefs<T extends Object>(
     Expression<T> Function($$VersementsTableAnnotationComposer a) f,
   ) {
@@ -8804,6 +9299,7 @@ class $$PersonnesTableTableManager
           PersonneRow,
           PrefetchHooks Function({
             bool adhesionFamillesRefs,
+            bool obligationLignesRefs,
             bool versementsRefs,
             bool decaissementBeneficiairesRefs,
           })
@@ -8854,6 +9350,7 @@ class $$PersonnesTableTableManager
           prefetchHooksCallback:
               ({
                 adhesionFamillesRefs = false,
+                obligationLignesRefs = false,
                 versementsRefs = false,
                 decaissementBeneficiairesRefs = false,
               }) {
@@ -8861,6 +9358,7 @@ class $$PersonnesTableTableManager
                   db: db,
                   explicitlyWatchedTables: [
                     if (adhesionFamillesRefs) db.adhesionFamilles,
+                    if (obligationLignesRefs) db.obligationLignes,
                     if (versementsRefs) db.versements,
                     if (decaissementBeneficiairesRefs)
                       db.decaissementBeneficiaires,
@@ -8886,6 +9384,27 @@ class $$PersonnesTableTableManager
                           referencedItemsForCurrentItem:
                               (item, referencedItems) => referencedItems.where(
                                 (e) => e.personneId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                      if (obligationLignesRefs)
+                        await $_getPrefetchedData<
+                          PersonneRow,
+                          $PersonnesTable,
+                          ObligationLigneRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PersonnesTableReferences
+                              ._obligationLignesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PersonnesTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).obligationLignesRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.membreId == item.id,
                               ),
                           typedResults: items,
                         ),
@@ -8953,6 +9472,7 @@ typedef $$PersonnesTableProcessedTableManager =
       PersonneRow,
       PrefetchHooks Function({
         bool adhesionFamillesRefs,
+        bool obligationLignesRefs,
         bool versementsRefs,
         bool decaissementBeneficiairesRefs,
       })
@@ -10725,6 +11245,29 @@ final class $$ObligationMensuellesTableReferences
     );
   }
 
+  static MultiTypedResultKey<$ObligationLignesTable, List<ObligationLigneRow>>
+  _obligationLignesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.obligationLignes,
+    aliasName: $_aliasNameGenerator(
+      db.obligationMensuelles.id,
+      db.obligationLignes.obligationId,
+    ),
+  );
+
+  $$ObligationLignesTableProcessedTableManager get obligationLignesRefs {
+    final manager = $$ObligationLignesTableTableManager(
+      $_db,
+      $_db.obligationLignes,
+    ).filter((f) => f.obligationId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _obligationLignesRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
   static MultiTypedResultKey<
     $AjustementsObligationsTable,
     List<AjustementObligationRow>
@@ -10877,6 +11420,31 @@ class $$ObligationMensuellesTableFilterComposer
           ),
     );
     return composer;
+  }
+
+  Expression<bool> obligationLignesRefs(
+    Expression<bool> Function($$ObligationLignesTableFilterComposer f) f,
+  ) {
+    final $$ObligationLignesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.obligationLignes,
+      getReferencedColumn: (t) => t.obligationId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ObligationLignesTableFilterComposer(
+            $db: $db,
+            $table: $db.obligationLignes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
   }
 
   Expression<bool> ajustementsObligationsRefs(
@@ -11134,6 +11702,31 @@ class $$ObligationMensuellesTableAnnotationComposer
     return composer;
   }
 
+  Expression<T> obligationLignesRefs<T extends Object>(
+    Expression<T> Function($$ObligationLignesTableAnnotationComposer a) f,
+  ) {
+    final $$ObligationLignesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.obligationLignes,
+      getReferencedColumn: (t) => t.obligationId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ObligationLignesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.obligationLignes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
   Expression<T> ajustementsObligationsRefs<T extends Object>(
     Expression<T> Function($$AjustementsObligationsTableAnnotationComposer a) f,
   ) {
@@ -11203,6 +11796,7 @@ class $$ObligationMensuellesTableTableManager
             bool adhesionCotisationId,
             bool sessionMoisId,
             bool baremeId,
+            bool obligationLignesRefs,
             bool ajustementsObligationsRefs,
             bool imputationsRefs,
           })
@@ -11279,12 +11873,14 @@ class $$ObligationMensuellesTableTableManager
                 adhesionCotisationId = false,
                 sessionMoisId = false,
                 baremeId = false,
+                obligationLignesRefs = false,
                 ajustementsObligationsRefs = false,
                 imputationsRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
+                    if (obligationLignesRefs) db.obligationLignes,
                     if (ajustementsObligationsRefs) db.ajustementsObligations,
                     if (imputationsRefs) db.imputations,
                   ],
@@ -11354,6 +11950,27 @@ class $$ObligationMensuellesTableTableManager
                       },
                   getPrefetchedDataCallback: (items) async {
                     return [
+                      if (obligationLignesRefs)
+                        await $_getPrefetchedData<
+                          ObligationMensuelleRow,
+                          $ObligationMensuellesTable,
+                          ObligationLigneRow
+                        >(
+                          currentTable: table,
+                          referencedTable: $$ObligationMensuellesTableReferences
+                              ._obligationLignesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$ObligationMensuellesTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).obligationLignesRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.obligationId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
                       if (ajustementsObligationsRefs)
                         await $_getPrefetchedData<
                           ObligationMensuelleRow,
@@ -11420,9 +12037,455 @@ typedef $$ObligationMensuellesTableProcessedTableManager =
         bool adhesionCotisationId,
         bool sessionMoisId,
         bool baremeId,
+        bool obligationLignesRefs,
         bool ajustementsObligationsRefs,
         bool imputationsRefs,
       })
+    >;
+typedef $$ObligationLignesTableCreateCompanionBuilder =
+    ObligationLignesCompanion Function({
+      Value<int> id,
+      required int obligationId,
+      Value<int?> membreId,
+      required int montant,
+      required StatutLigneObligation statut,
+      required DateTime cree,
+    });
+typedef $$ObligationLignesTableUpdateCompanionBuilder =
+    ObligationLignesCompanion Function({
+      Value<int> id,
+      Value<int> obligationId,
+      Value<int?> membreId,
+      Value<int> montant,
+      Value<StatutLigneObligation> statut,
+      Value<DateTime> cree,
+    });
+
+final class $$ObligationLignesTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $ObligationLignesTable,
+          ObligationLigneRow
+        > {
+  $$ObligationLignesTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $ObligationMensuellesTable _obligationIdTable(_$AppDatabase db) =>
+      db.obligationMensuelles.createAlias(
+        $_aliasNameGenerator(
+          db.obligationLignes.obligationId,
+          db.obligationMensuelles.id,
+        ),
+      );
+
+  $$ObligationMensuellesTableProcessedTableManager get obligationId {
+    final $_column = $_itemColumn<int>('obligation_id')!;
+
+    final manager = $$ObligationMensuellesTableTableManager(
+      $_db,
+      $_db.obligationMensuelles,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_obligationIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $PersonnesTable _membreIdTable(_$AppDatabase db) =>
+      db.personnes.createAlias(
+        $_aliasNameGenerator(db.obligationLignes.membreId, db.personnes.id),
+      );
+
+  $$PersonnesTableProcessedTableManager? get membreId {
+    final $_column = $_itemColumn<int>('membre_id');
+    if ($_column == null) return null;
+    final manager = $$PersonnesTableTableManager(
+      $_db,
+      $_db.personnes,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_membreIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ObligationLignesTableFilterComposer
+    extends Composer<_$AppDatabase, $ObligationLignesTable> {
+  $$ObligationLignesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get montant => $composableBuilder(
+    column: $table.montant,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<
+    StatutLigneObligation,
+    StatutLigneObligation,
+    String
+  >
+  get statut => $composableBuilder(
+    column: $table.statut,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<DateTime> get cree => $composableBuilder(
+    column: $table.cree,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$ObligationMensuellesTableFilterComposer get obligationId {
+    final $$ObligationMensuellesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.obligationId,
+      referencedTable: $db.obligationMensuelles,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ObligationMensuellesTableFilterComposer(
+            $db: $db,
+            $table: $db.obligationMensuelles,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PersonnesTableFilterComposer get membreId {
+    final $$PersonnesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.membreId,
+      referencedTable: $db.personnes,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PersonnesTableFilterComposer(
+            $db: $db,
+            $table: $db.personnes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ObligationLignesTableOrderingComposer
+    extends Composer<_$AppDatabase, $ObligationLignesTable> {
+  $$ObligationLignesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get montant => $composableBuilder(
+    column: $table.montant,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get statut => $composableBuilder(
+    column: $table.statut,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get cree => $composableBuilder(
+    column: $table.cree,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$ObligationMensuellesTableOrderingComposer get obligationId {
+    final $$ObligationMensuellesTableOrderingComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.obligationId,
+          referencedTable: $db.obligationMensuelles,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ObligationMensuellesTableOrderingComposer(
+                $db: $db,
+                $table: $db.obligationMensuelles,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+
+  $$PersonnesTableOrderingComposer get membreId {
+    final $$PersonnesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.membreId,
+      referencedTable: $db.personnes,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PersonnesTableOrderingComposer(
+            $db: $db,
+            $table: $db.personnes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ObligationLignesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ObligationLignesTable> {
+  $$ObligationLignesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get montant =>
+      $composableBuilder(column: $table.montant, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<StatutLigneObligation, String> get statut =>
+      $composableBuilder(column: $table.statut, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get cree =>
+      $composableBuilder(column: $table.cree, builder: (column) => column);
+
+  $$ObligationMensuellesTableAnnotationComposer get obligationId {
+    final $$ObligationMensuellesTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.obligationId,
+          referencedTable: $db.obligationMensuelles,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$ObligationMensuellesTableAnnotationComposer(
+                $db: $db,
+                $table: $db.obligationMensuelles,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+
+  $$PersonnesTableAnnotationComposer get membreId {
+    final $$PersonnesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.membreId,
+      referencedTable: $db.personnes,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PersonnesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.personnes,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ObligationLignesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ObligationLignesTable,
+          ObligationLigneRow,
+          $$ObligationLignesTableFilterComposer,
+          $$ObligationLignesTableOrderingComposer,
+          $$ObligationLignesTableAnnotationComposer,
+          $$ObligationLignesTableCreateCompanionBuilder,
+          $$ObligationLignesTableUpdateCompanionBuilder,
+          (ObligationLigneRow, $$ObligationLignesTableReferences),
+          ObligationLigneRow,
+          PrefetchHooks Function({bool obligationId, bool membreId})
+        > {
+  $$ObligationLignesTableTableManager(
+    _$AppDatabase db,
+    $ObligationLignesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ObligationLignesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ObligationLignesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ObligationLignesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<int> obligationId = const Value.absent(),
+                Value<int?> membreId = const Value.absent(),
+                Value<int> montant = const Value.absent(),
+                Value<StatutLigneObligation> statut = const Value.absent(),
+                Value<DateTime> cree = const Value.absent(),
+              }) => ObligationLignesCompanion(
+                id: id,
+                obligationId: obligationId,
+                membreId: membreId,
+                montant: montant,
+                statut: statut,
+                cree: cree,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required int obligationId,
+                Value<int?> membreId = const Value.absent(),
+                required int montant,
+                required StatutLigneObligation statut,
+                required DateTime cree,
+              }) => ObligationLignesCompanion.insert(
+                id: id,
+                obligationId: obligationId,
+                membreId: membreId,
+                montant: montant,
+                statut: statut,
+                cree: cree,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$ObligationLignesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({obligationId = false, membreId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (obligationId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.obligationId,
+                                referencedTable:
+                                    $$ObligationLignesTableReferences
+                                        ._obligationIdTable(db),
+                                referencedColumn:
+                                    $$ObligationLignesTableReferences
+                                        ._obligationIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+                    if (membreId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.membreId,
+                                referencedTable:
+                                    $$ObligationLignesTableReferences
+                                        ._membreIdTable(db),
+                                referencedColumn:
+                                    $$ObligationLignesTableReferences
+                                        ._membreIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ObligationLignesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ObligationLignesTable,
+      ObligationLigneRow,
+      $$ObligationLignesTableFilterComposer,
+      $$ObligationLignesTableOrderingComposer,
+      $$ObligationLignesTableAnnotationComposer,
+      $$ObligationLignesTableCreateCompanionBuilder,
+      $$ObligationLignesTableUpdateCompanionBuilder,
+      (ObligationLigneRow, $$ObligationLignesTableReferences),
+      ObligationLigneRow,
+      PrefetchHooks Function({bool obligationId, bool membreId})
     >;
 typedef $$UtilisateursTableCreateCompanionBuilder =
     UtilisateursCompanion Function({
@@ -15148,6 +16211,8 @@ class $AppDatabaseManager {
       $$AdhesionCotisationsTableTableManager(_db, _db.adhesionCotisations);
   $$ObligationMensuellesTableTableManager get obligationMensuelles =>
       $$ObligationMensuellesTableTableManager(_db, _db.obligationMensuelles);
+  $$ObligationLignesTableTableManager get obligationLignes =>
+      $$ObligationLignesTableTableManager(_db, _db.obligationLignes);
   $$UtilisateursTableTableManager get utilisateurs =>
       $$UtilisateursTableTableManager(_db, _db.utilisateurs);
   $$DecaissementsTableTableManager get decaissements =>

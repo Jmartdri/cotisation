@@ -136,14 +136,17 @@ void main() {
 
   test(
     'v4 → v5 : coordonnees NULL sur les lignes existantes, données intactes, '
-    'user_version = 5, insertion v5 avec coordonnées OK',
+    'version courant (6), insertion v5 avec coordonnées OK',
     () async {
       final db = AppDatabase.forTesting(NativeDatabase(fichier));
       addTearDown(() => db.close().timeout(const Duration(seconds: 5)));
 
       // Version migrée : Drift lit et écrit la version dans user_version.
+      // 6.7 : la classe courante migre jusqu'en v6 — l'étape v4→v5 (colonne
+      // ajoutée) reste vérifiée intégralement ci-dessous, puis le bloc v6
+      // s'exécute sur ces tables déjà présentes (gardées par existence).
       final version = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(version.read<int>('user_version'), 5);
+      expect(version.read<int>('user_version'), 6);
 
       // Colonne ajoutée aux lignes d'avant : présente et NULL (personne
       // « n'a pas encore de coordonnées » — c'est exactement le sens voulu).

@@ -274,7 +274,7 @@ void main() {
     return {for (final l in lignes) l.sessionMoisId: l};
   }))!;
 
-  String sansUnite(String montant) => montant.replaceFirst(' Ar', '');
+  String sansUnite(String montant) => montant.replaceFirst('\u00A0Ar', '');
 
   // --- 1. S05 : ordre récent → ancien, sous-titres lus, mini-barre ------------
 
@@ -318,18 +318,28 @@ void main() {
       );
       expect(barre.value, closeTo(15000 / 32000, 0.0001));
 
-      // Pastilles : soldée (novembre), partielle (juillet).
+      // R12 : le statut ne se porte plus en pastille-texte sur la ligne —
+      // ruban de couleur par ligne (patron S28) + légende commune au-dessus
+      // de la liste (« même mot, même couleur »).
+      expect(find.byKey(Key('ruban-mois-${r.mNov}')), findsOneWidget);
+      expect(find.byKey(Key('ruban-mois-${r.mJuil}')), findsOneWidget);
+      Color ruban(Key k) => tester.widget<Container>(find.byKey(k)).color!;
+      expect(
+        ruban(Key('ruban-mois-${r.mNov}')),
+        isNot(equals(ruban(Key('ruban-mois-${r.mJuil}')))),
+      );
+      final legende = find.byKey(const Key('mois-legende'));
       expect(
         find.descendant(
-          of: find.byKey(Key('ligne-mois-${r.mNov}')),
-          matching: find.text(AppTexts.obligationSoldee),
+          of: legende,
+          matching: find.text(AppTexts.statutEcheanceSolde),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
-          of: find.byKey(Key('ligne-mois-${r.mJuil}')),
-          matching: find.text(AppTexts.obligationPartielle),
+          of: legende,
+          matching: find.text(AppTexts.statutEcheancePartiel),
         ),
         findsOneWidget,
       );
@@ -379,7 +389,7 @@ void main() {
 
   testWidgets(
     'S05 : mois annulé (obligation annulée par AdjustmentService.regulariser) '
-    '= libellé barré + pastille « Annulée »',
+    '= libellé barré + ruban dont le mot « Annulée » est rendu dans la légende',
     (tester) async {
       final r = await semis();
       await ecritures(r);
@@ -394,10 +404,11 @@ void main() {
         ),
       );
       expect(titre.style?.decoration, TextDecoration.lineThrough);
+      expect(find.byKey(Key('ruban-mois-${r.mOct}')), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byKey(Key('ligne-mois-${r.mOct}')),
-          matching: find.text(AppTexts.obligationAnnulee),
+          of: find.byKey(const Key('mois-legende')),
+          matching: find.text(AppTexts.statutEcheanceAnnulee),
         ),
         findsOneWidget,
       );

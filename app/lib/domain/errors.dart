@@ -81,3 +81,24 @@ class PinDejaPrisError extends DomainError {
 class SessionTermineeError extends DomainError {
   const SessionTermineeError(super.message);
 }
+
+/// Entrée refusée (6.7, E4) : la date saisie est antérieure au **début de la
+/// session** (chemin création de famille). Le message nomme la borne ;
+/// l'inscription en session est gardée plus strictement (règle 38 : fenêtre).
+class EntreeAvantSessionError extends ValidationError {
+  const EntreeAvantSessionError(super.message);
+}
+
+/// Inscription refusée (règle 38, D43) : la date saisie est **hors de la
+/// fenêtre** [début, fin] de la session — y compris pour une session finie
+/// non clôturée, qui reste bornée par ses deux dates. Le message les nomme.
+class EntreeHorsFenetreError extends ValidationError {
+  const EntreeHorsFenetreError(super.message);
+}
+
+/// Réentrée refusée (6.7) : le mois demandé est **déjà porté** par une autre
+/// période de la même personne dans la même famille — la tête serait comptée
+/// deux fois ce mois-là. Le message nomme le mois en conflit.
+class ReentreeChevauchementError extends DomainError {
+  const ReentreeChevauchementError(super.message);
+}

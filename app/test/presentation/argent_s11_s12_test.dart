@@ -19,7 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'coque_test_helper.dart';
 
-/// S11 (onglet Argent, 6.5 T6) — ledger signé comme la caisse S17 (composant
+/// S11 (onglet Transactions, 6.5 T6 — ex-onglet « Argent ») — ledger signé comme la caisse S17 (composant
 /// partagé `LedgerRow`) : bloc Crédit en tête (masqué si 0), segmenté
 /// Tout·Versements·Décaissements, annulée grisée barrée, ressaisie « remplace
 /// le versement du … », tap → feuille S15.
@@ -64,8 +64,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> ouvrirArgent(WidgetTester tester) async {
-    await tester.tap(find.byKey(const Key('onglet-argent')));
+  Future<void> ouvrirTransactions(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('onglet-transactions')));
     await tester.pumpAndSettle();
   }
 
@@ -337,7 +337,7 @@ void main() {
       await secourir(socle1.s, e1.f, 5000);
 
       await ouvrirFiche(tester, e1.f);
-      await ouvrirArgent(tester);
+      await ouvrirTransactions(tester);
 
       // Crédit 0 après rejeu du FIFO (24 000 imputés à juillet) → bloc masqué.
       expect(find.byKey(const Key('bloc-credit-s11')), findsNothing);
@@ -409,7 +409,7 @@ void main() {
       await cotiser(vide, socle1.s);
       await adherer(await personne('SansEcriture'), vide);
       await changerDeFiche(tester, vide);
-      await ouvrirArgent(tester);
+      await ouvrirTransactions(tester);
       expect(find.byKey(const Key('etat-vide-argent')), findsOneWidget);
       expect(find.byType(EmptyState), findsOneWidget);
       expect(find.text(AppTexts.aucunMouvement), findsOneWidget);
@@ -430,7 +430,7 @@ void main() {
       await secourir(socle1.s, e1.f, 5000);
 
       await ouvrirFiche(tester, e1.f);
-      await ouvrirArgent(tester);
+      await ouvrirTransactions(tester);
 
       final segment = find.byKey(const Key('segment-argent-s11'));
       expect(segment, findsOneWidget);
@@ -471,7 +471,7 @@ void main() {
       await adherer(payeur, credite);
       await encaisser(credite, payeur, 30000);
       await changerDeFiche(tester, credite);
-      await ouvrirArgent(tester);
+      await ouvrirTransactions(tester);
 
       final bloc = find.byKey(const Key('bloc-credit-s11'));
       expect(bloc, findsOneWidget);

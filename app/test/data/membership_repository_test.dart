@@ -68,11 +68,11 @@ void main() {
     final entree = await mouvements.ajouterMembre(
       familleId: f.famille.id!,
       personneId: jean,
-      dateReelle: DateTime(2026, 2, 10),
+      dateRejoindre: DateTime(2026, 2, 10),
       auteur: 1,
       date: horloge(),
     );
-    expect(entree.periode.debutEffet, DateTime(2026, 3, 1));
+    expect(entree.periode.debutEffet, DateTime(2026, 2, 1));
 
     final r = await mouvements.transfererMembre(
       personneId: jean,
@@ -82,15 +82,19 @@ void main() {
       auteur: 1,
       date: horloge(),
     );
-    expect(r.finChezF.periode.finEffet, DateTime(2026, 4, 1));
-    expect(r.debutChezG.periode.debutEffet, DateTime(2026, 4, 1));
+    // Règle 8 neuve (6.7) : mars — le mois du transfert — est payé par G ;
+    // F, dont l'effet courait depuis février, compte février pour dernier mois.
+    expect(r.finChezF.periode.finEffet, DateTime(2026, 2, 1));
+    expect(r.finChezF.motifFin, MotifFinAdhesion.transfert);
+    expect(r.debutChezG.periode.debutEffet, DateTime(2026, 3, 1));
 
     // Une seule adhésion en cours, chez G désormais.
     final enCours = await familles.adhesionFamilleEnCours(jean);
     expect(enCours?.id, r.debutChezG.id);
-    // Effectif : mars chez F, avril chez G.
-    expect(await mouvements.effectifAu(f.famille.id!, DateTime(2026, 3, 1)), 1);
-    expect(await mouvements.effectifAu(f.famille.id!, DateTime(2026, 4, 1)), 0);
+    // Effectif (6.7) : février chez F, mars et après chez G — ni trou, ni doublon.
+    expect(await mouvements.effectifAu(f.famille.id!, DateTime(2026, 2, 1)), 1);
+    expect(await mouvements.effectifAu(f.famille.id!, DateTime(2026, 3, 1)), 0);
+    expect(await mouvements.effectifAu(g.famille.id!, DateTime(2026, 3, 1)), 1);
     expect(await mouvements.effectifAu(g.famille.id!, DateTime(2026, 4, 1)), 1);
   });
 
@@ -135,11 +139,11 @@ void main() {
       await mouvements.ajouterMembre(
         familleId: f.famille.id!,
         personneId: jean,
-        dateReelle: DateTime(2026, 2, 10),
+        dateRejoindre: DateTime(2026, 2, 10),
         auteur: 4,
         date: horloge(),
       );
-      expect(await motifsAdhesion(), ['JEAN rejoint F (effet mars 2026)']);
+      expect(await motifsAdhesion(), ['JEAN rejoint F (effet février 2026)']);
 
       await mouvements.transfererMembre(
         personneId: jean,
@@ -150,8 +154,8 @@ void main() {
         date: horloge(),
       );
       expect(await motifsAdhesion(), [
-        'JEAN rejoint F (effet mars 2026)',
-        'JEAN transféré de F vers G (effet avril 2026)',
+        'JEAN rejoint F (effet février 2026)',
+        'JEAN transféré de F vers G (effet mars 2026)',
       ]);
 
       final membres = await familles.membresDeFamille(g.famille.id!);
@@ -167,7 +171,7 @@ void main() {
       )..where((t) => t.objet.equals('Adhesion'))).get();
       expect(
         lignes.map((r) => r.motif!),
-        contains('JEAN quitte G (motif retrait, effet avril 2026)'),
+        contains('JEAN quitte G (motif retrait, effet mars 2026)'),
       );
       expect(lignes.map((r) => r.auteur).toSet(), {4});
       // Retrait du dernier membre de G : la ligne Famille (§4.6) s'ajoute,
@@ -201,7 +205,7 @@ void main() {
         quiLachent.ajouterMembre(
           familleId: f.famille.id!,
           personneId: jean,
-          dateReelle: DateTime(2026, 2, 10),
+          dateRejoindre: DateTime(2026, 2, 10),
           auteur: 1,
           date: horloge(),
         ),
@@ -242,6 +246,12 @@ class _FamillesLachantApresJournal implements FamilleRepository {
   @override
   Future<AdhesionFamille?> adhesionFamilleEnCours(int personneId) =>
       _interne.adhesionFamilleEnCours(personneId);
+
+  // La garde de réentrée 6.7 lit l'historique de la famille : délégué comme
+  // les autres lectures, sinon noSuchMethod trahirait le test avant l'audit.
+  @override
+  Future<List<AdhesionFamille>> membresDeFamille(int familleId) =>
+      _interne.membresDeFamille(familleId);
 
   @override
   Future<int> insererAdhesionFamille(AdhesionFamille a) =>

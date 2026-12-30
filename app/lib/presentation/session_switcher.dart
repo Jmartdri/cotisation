@@ -3,13 +3,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/textes/app_texts.dart';
 import '../core/theme/app_dims.dart';
-import '../core/widgets/status_chip.dart';
+import '../core/widgets/statut_session.dart';
 import '../domain/models/session.dart';
 import 'active_session_provider.dart';
 import 'ui_mapper.dart';
 
-/// Sélecteur `< Session >` toujours visible sous l'AppBar (DoD 1.3).
-/// `<`/`>` parcourent les sessions ; le tap ouvre la liste complète.
+/// Sélecteur `< libellé · statut >` pleine largeur, toujours visible sous
+/// l'AppBar (DoD 1.3 + 30/12). `‹`/`›` parcourent les sessions ; le centre
+/// (libellé + statut en texte teinté, jamais de pastille) est tapable et
+/// ouvre la feuille de liste.
 class SessionSwitcher extends ConsumerWidget {
   const SessionSwitcher({super.key});
 
@@ -20,46 +22,61 @@ class SessionSwitcher extends ConsumerWidget {
 
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
-      child: InkWell(
-        onTap: sessions.isEmpty ? null : () => _liste(context, ref, sessions),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.s,
-            vertical: AppSpacing.xs,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.chevron_left),
-                tooltip: AppTexts.sessionPrecedente,
-                onPressed: sessions.isEmpty
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.s,
+          vertical: AppSpacing.xs,
+        ),
+        child: Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.chevron_left),
+              tooltip: AppTexts.sessionPrecedente,
+              onPressed: sessions.isEmpty
+                  ? null
+                  : () => _decale(ref, sessions, courante?.id, -1),
+            ),
+            Expanded(
+              child: InkWell(
+                key: const Key('switcher-session'),
+                onTap: sessions.isEmpty
                     ? null
-                    : () => _decale(ref, sessions, courante?.id, -1),
-              ),
-              Flexible(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      courante?.libelle ?? AppTexts.aucuneSession,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    if (courante != null)
-                      StatusChip(statutSessionUi(courante.statut)),
-                  ],
+                    : () => _liste(context, ref, sessions),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s,
+                    vertical: AppSpacing.xs,
+                  ),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          courante?.libelle ?? AppTexts.aucuneSession,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                      if (courante != null) ...[
+                        const Text(' · '),
+                        Flexible(
+                          child: TexteStatutSession(
+                            statutSessionUi(courante.statut),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
-              IconButton(
-                icon: const Icon(Icons.chevron_right),
-                tooltip: AppTexts.sessionSuivante,
-                onPressed: sessions.isEmpty
-                    ? null
-                    : () => _decale(ref, sessions, courante?.id, 1),
-              ),
-            ],
-          ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.chevron_right),
+              tooltip: AppTexts.sessionSuivante,
+              onPressed: sessions.isEmpty
+                  ? null
+                  : () => _decale(ref, sessions, courante?.id, 1),
+            ),
+          ],
         ),
       ),
     );
@@ -97,7 +114,7 @@ class SessionSwitcher extends ConsumerWidget {
                       : Icons.radio_button_unchecked,
                 ),
                 title: Text(s.libelle),
-                subtitle: StatusChip(statutSessionUi(s.statut)),
+                subtitle: TexteStatutSession(statutSessionUi(s.statut)),
                 onTap: () => Navigator.pop(context, s.id),
               ),
           ],

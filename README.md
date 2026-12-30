@@ -10,7 +10,7 @@ famille, et les encaissements sont **automatiquement répartis** (imputés) sur 
 >
 > **Terminologie** : `Versement` (entrée de caisse), `Decaissement` (sortie de caisse), `AdhesionFamille` (Personne→Famille), `AdhesionCotisation` (Famille→Session).
 >
-> **Principe directeur** : tout changement prend effet au **1er du mois suivant**, et le dû d'un mois est **figé à l'ouverture du mois**. Il n'existe ni prorata, ni montant provisoire ; le dû ne baisse que par **ajustement** tracé (D34).
+> **Principe directeur** : tout changement prend effet à une **date d'effet explicite** — le **1er du mois de la date saisie** (entrée et sortie incluses) — et le dû d'un mois est **figé à l'ouverture du mois**. Il n'existe ni prorata, ni montant provisoire ; le dû ne baisse que par **ajustement** tracé (D34).
 
 ---
 
@@ -21,9 +21,9 @@ famille, et les encaissements sont **automatiquement répartis** (imputés) sur 
 | **Session** | Période de cotisation calendaire (par défaut 12 mois), avec un **barème** et un cycle de vie `brouillon → active → cloturee`. |
 | **Valider (une session)** | Action qui fait passer une session de `brouillon` à `active` : les dates sont figées à ce moment ; le barème ne peut plus évoluer que par **nouvel enregistrement Barème**. |
 | **SessionMois** | Un mois de l'échéancier d'une session : séquence (rang 1..n), mois calendaire (enum `JANV…DECEMBRE`), début, fin, statut `a_venir / ouvert`. Unité d'échéance. |
-| **Ouverture de mois** | Traitement **automatique du 1er de chaque mois** : crée les obligations des familles couvertes (effectif et barème **figés**), marque le mois `ouvert`, puis impute le crédit disponible (§4.3). |
-| **Mois d'effet** | **1er du mois suivant** la date d'un événement d'adhésion (entrée, sortie, transfert, résiliation) : c'est à partir de ce 1er que le changement compte. La date réelle de l'événement reste conservée à titre d'information. |
-| **Transaction claire** | Principe : une écriture actée (obligation créée, imputation, solde) n'est **jamais reprise**. Le mois de l'événement reste dû en entier ; un mois ouvert n'est jamais réécrit. |
+| **Ouverture de mois** | Traitement **automatique du 1er de chaque mois** : crée les obligations des familles couvertes, **une ligne par membre** (barème **figé**), marque le mois `ouvert`, puis impute le crédit disponible (§4.3). |
+| **Date d'effet** | **1er du mois de la date d'un événement d'adhésion** (entrée, sortie, transfert, résiliation), saisie à l'écran : c'est à partir de ce 1er que le changement compte, **inclus** (et jusqu'au 1er du mois de sortie **inclus**). L'ancienne règle « au 1ᵉʳ du mois suivant » est abrogée (règle 5). La date réelle de l'événement reste conservée à côté. |
+| **Transaction claire** | Principe : une écriture actée (obligation créée, **ligne de facture**, imputation, solde) n'est **jamais reprise ni modifiée**. Le mois de l'événement reste dû en entier ; un mois ouvert n'est jamais réécrit — les lignes **naissent ou s'annulent**, les montants d'origine et les paiements ne bougent jamais. |
 | **Barème** | Montant de cotisation **par tête et par mois**, entité **versionnée** rattachée à la session : une période (`date_debut`, `date_fin`) commençant un **1er de mois**, un seul enregistrement **actif à la fois**, périodes **sans chevauchement** ; les enregistrements passés forment l'historique. |
 | **Personne** | Individu, entité propre indépendante de sa famille du moment. |
 | **Famille** | Groupement de personnes cotisant ensemble ; porte un crédit et une adhésion de cotisation. |
@@ -71,14 +71,14 @@ AdhesionFamille(id, personne_id, famille_id, debut, debut_effet,
                 fin, fin_effet, motif_fin)
     ↳ adhésion Personne → Famille
     ↳ debut / fin = dates réelles (information) ;
-      debut_effet / fin_effet = 1er du mois (fin_effet exclusive) : ils pilotent l'effectif
+      debut_effet / fin_effet = 1er du mois (les deux inclus, règle 5) : ils pilotent l'effectif
     ↳ périodes d'effet NON chevauchantes par personne (une seule appartenance effective à la fois)
-    ↳ transfert F→G : fin_effet chez F = debut_effet chez G
+    ↳ transfert F→G : le mois du transfert se facture chez G (fin_effet F = mois d'avant)
 
 AdhesionCotisation(id, famille_id, session_id, date_debut, debut_effet,
                    date_fin, fin_effet, statut)
     ↳ adhésion Famille → Session
-    ↳ dates réelles + périodes d'effet (1er du mois, fin_effet exclusive)
+    ↳ dates réelles + périodes d'effet (1er du mois, les deux inclus)
     ↳ statut : active / resilee / sortie_famille / venue_a_terme
     ↳ UNIQUE : une seule adhésion ACTIVE par famille
 
@@ -150,18 +150,18 @@ SoldeFamille (= vue, pas une table)
 3. **Chevauchement de sessions interdit** ; une famille n'a qu'**une seule AdhesionCotisation ACTIVE** à la fois.
 4. Au changement de session : **reconduction** des familles par l'opérateur (voir §4.5) ; l'adhésion reconduite prend effet au **premier mois de la nouvelle session**.
 
-### 3.2 Adhésions et mois d'effet (impacte le montant)
-5. **Tout changement d'adhésion** — entrée d'un membre, sortie, transfert F→G, résiliation d'un membre, adhésion ou résiliation d'une famille — prend effet au **1er du mois suivant** la date de l'événement (mois d'effet). La date réelle est conservée à titre d'information.
-6. Le **mois de l'événement reste dû en entier** sur l'ancienne base : un membre qui sort le 20/01 compte encore en janvier ; un membre qui entre le 15/03 ne compte qu'à partir d'avril.
-7. Un événement saisi **après** l'ouverture du mois concerné ne réécrit jamais un mois ouvert : `mois d'effet = max(1er du mois suivant l'événement, premier mois non ouvert)`. Les mois ouverts déjà facturés en trop se **régularisent par une action explicite** de l'opérateur : un **ajustement** des obligations concernées (règle 25), qui baisse le dû et libère l'excédent payé vers le crédit ; l'action est tracée.
-8. **Transfert F→G** : une seule opération, un seul mois d'effet (`fin_effet` chez F = `debut_effet` chez G) ; ni trou, ni double cotisation, **aucun mouvement d'argent**.
-9. **Cotisation solidaire** : un membre entré et sorti avant un même 1er ne compte jamais ; aucun solde individuel n'existe, c'est la famille qui cotise.
+### 3.2 Adhésions et dates d'effet (impacte le montant)
+5. **Dates d'effet explicites partout.** Tout changement d'adhésion — adhésion ou résiliation d'une famille, entrée d'un membre, sortie, transfert F→G — porte une **date d'effet explicite**, saisie à l'écran : `début_effet = 1er du mois de la date saisie`, `fin_effet = 1er du mois de la sortie`, les deux **inclus**. La règle ancienne « au 1ᵉʳ du mois suivant » est **abrogée** : le mois de la date compte, dans les deux sens.
+6. **Le mois de l'événement compte** : un membre qui entre le 15/03 compte **à partir de mars inclus** ; un membre qui sort le 20/01 compte **jusqu'à janvier inclus**. Une personne ajoutée avec une date passée ⇒ la ligne de facture de ce mois est **créée** ; une personne retirée datée d'avant ⇒ sa ligne de ce mois est **annulée**. Jamais un montant ni un paiement ne sont modifiés : les lignes naissent ou s'annulent (règle 25 inchangée pour les ajustements).
+7. Un événement saisi **après** l'ouverture du mois concerné ne réécrit jamais un mois ouvert **sans action explicite** : par défaut `mois d'effet = max(1er du mois de l'événement, premier mois non ouvert)`. La régularisation des mois ouverts se fait par la **réconciliation des lignes**, demandée et **datée** par l'opérateur (`depuisMois` explicite) : elle crée/annule les lignes mois par mois, ramène le dû au réel, impute le crédit existant, et rend l'excédent payé en **crédit** — le tout dans la transaction de son effet, tracé en **une ligne d'audit** (règle 31). **Jamais de modification silencieuse** : l'aperçu annonce à l'écran, par le même calcul en mode lecture, exactement ce que la réconciliation va écrire.
+8. **Transfert F→G** : le mois du transfert est payé par la **nouvelle famille** (l'ancienne ne compte plus la personne ce mois-là) ; ni trou, ni double cotisation, **aucun mouvement d'argent**. Le transfert se saisit **au présent ou pour l'avenir** — sa date ne peut pas être antérieure au mois courant. L'histoire est figée : les transferts déjà facturés avant la mise à jour ne sont pas re-attribués.
+9. **Cotisation solidaire** : la famille cotise, jamais la personne — l'app n'affiche ni ne réclame jamais une dette par personne ; le statut par ligne reste des coulisses comptables, le statut affiché est celui de la facture, calculé depuis ses lignes. Un membre entré et sorti **dans le même mois** compte **une tête ce mois-là** (l'ancienne règle « ne compte jamais » est abrogée).
 10. Quand le **dernier membre sort** → procédure de **Sortie de la famille** (§4.6) : la famille cotise jusqu'au mois de l'événement inclus.
 
 ### 3.3 Calcul du mois dû
-11. À l'**ouverture du mois** (le 1er), pour chaque famille couverte : `effectif` = membres dont la période d'effet couvre le 1er ; `montant_due = barème × effectif`, **figé à la création** de l'obligation (avec `bareme_id`). Aucun état provisoire.
-12. Une obligation n'existe que pour les mois couverts par la période d'effet de l'`AdhesionCotisation` de la famille (de `debut_effet` inclus à `fin_effet` exclu).
-13. Pas d'arriéré rétroactif : après une interruption, la famille reprend **à partir du mois d'effet de sa ré-adhésion**, sur la base de ses membres actifs du moment.
+11. À l'**ouverture du mois** (le 1er), pour chaque famille couverte : crée l'obligation (facture **famille × mois**) **et une ligne par membre** dont la période d'effet couvre le 1er, `montant = barème` du mois, **figé à la création**. `effectif` = lignes actives ; le **dû = Σ lignes actives − Σ ajustements valides** (`total_lignes − total_ajustements`). La facture reste l'**ancrage du paiement** : les imputations la référencent, intouchées.
+12. Une obligation n'existe que pour les mois couverts par la période d'effet de l'`AdhesionCotisation` de la famille (`debut_effet` **inclus** à `fin_effet` **inclus**, la convention inclusive de la règle 5).
+13. Reprise après interruption : la famille reprend **à partir du mois d'effet de sa ré-adhésion**, sur la base de ses membres actifs du moment. Le **rattrapage** des mois ouverts écoulés depuis cette date est fait par la **réconciliation** (règle 7), sur demande datée de l'opérateur, jamais de façon silencieuse ni par-delà le `debut_effet`.
 
 ### 3.4 Versement et imputation
 14. `Versement` = **entrée d'argent uniquement** (payeur personne, montant > 0, date, référence) ; jamais de négatif, jamais de type remboursement.
@@ -181,7 +181,7 @@ SoldeFamille (= vue, pas une table)
 26. **Remboursement d'une cotisation** : **deux opérations liées dans une seule transaction** — (1) l'ajustement de `X` Ar sur l'obligation visée, (2) un décaissement `rembourse_cotisation` de `X` Ar, qui débite le crédit (règle 24) et se rattache à la **session de l'obligation**. Montant `X` **libre** (remboursement partiel d'un mois possible, total = obligation `annulee`). Refusé si le crédit, après libération, est inférieur à `X`. Aucun repassage par le FIFO entre (1) et (2) (→ O7). L'annulation du décaissement annule l'ajustement lié.
 
 ### 3.6 Résiliation d'une famille
-27. La cotisation **s'arrête au mois d'effet** (1er du mois suivant la résiliation) : le **mois de résiliation est dû en entier** ; aucune obligation n'est créée à partir de `fin_effet`.
+27. La cotisation **s'arrête au mois de résiliation, inclus** (`fin_effet` = 1er du mois de la sortie) : le **mois de résiliation est dû en entier** ; aucune obligation n'est créée après `fin_effet`.
 28. Les **mois antérieurs échus restent exigibles** (recouvrement des créances).
 29. S'il reste un crédit : **remboursement non obligatoire** → état « **crédit X en attente** » sur la famille, remboursable plus tard sur demande.
 
@@ -191,6 +191,20 @@ SoldeFamille (= vue, pas une table)
     - **Argent** (`Versement`, `Decaissement`) : **contre-passation** — annulation de l'enregistrement puis ressaisie liée (`remplace_id`) ; l'annulation d'un versement annule ses imputations, les obligations repassent en `en_attente`/`partiel` et le FIFO est rejoué sur le crédit restant ; l'annulation d'un `rembourse_cotisation` annule aussi son ajustement lié. **Refus si la contre-passation rendrait le crédit négatif** (crédit déjà remboursé entre-temps) : un solde négatif est le signal d'une anomalie, l'opérateur la traite d'abord (recouvrement ou ajustement), puis rejoue la correction (D29).
     - **Obligations** : jamais modifiées en place ; le dû ne baisse que par **ajustement** tracé (règle 25), y compris pour la régularisation (règle 7).
     - **Autres objets** (adhésions, personnes, session en brouillon…) : **modification directe**, mais **chaque objet touché est tracé** dans le `JournalAudit` (qui, quoi, quand, avant/après).
+
+### 3.8 Échéances de session : statuts et « en recouvrement » (terrain 30/12)
+32. **Vocabulaire unique des échéances** (moteur, écrans, légende) : **À venir** (mois pas encore ouvert) · **En attente** (dû, non payé, dans les délais) · **Partiel** (paiement partiel) · **Soldé** (tout est payé) · **En recouvrement** · **Annulée**.
+33. **En recouvrement** = reste dû d'une famille **sortie de la session ou résiliée** : sa dette **demeure exigible même partiellement payée** (règle 28), mais elle ne cotise plus. Elle **compte dans le total « prévu »** de l'échéance et se **distingue dans le détail** (D38).
+34. **Annulée ne vient que d'une action manuelle** (§4.7 ou annulation explicite d'une facture d'une famille) : ni la sortie ni une adhésion ne produisent jamais de mois annulé. Les échéances **futures** d'une famille sortie ne sont **jamais créées** (règles 12 et 27 — règle confirmée et gardée le 30/12) : il n'y a donc rien à annuler après une sortie.
+35. La fiche d'une famille ne doit **jamais afficher** un mois qu'elle ne paiera pas : au-delà de son `fin_effet` ou hors de ses périodes d'adhésion, aucun mois ne doit paraître « En attente » ou « À venir » (D40 — correction 30/12 : une famille sortie voyait encore des « échéances futures »).
+36. La date de **« Quitter la session »** ne peut pas être postérieure à la **date de fin de session** (refus nommant la fin) : on ne quitte pas une session finie.
+37. **N'afficher que ce qui existe** : l'échéancier de la session comme la fiche famille ne montrent **jamais de facture d'un mois hors de la période d'adhésion** d'une famille. Pour une famille sortie de la session, aucun mois postérieur à son `fin_effet` ne doit paraître sous son nom — ni facture, ni ligne « En attente », ni ligne « À venir » — car **ces factures n'existent pas** (écho de la règle 35, étendu à tout écran d'échéances, D42).
+
+### 3.9 Dates saisies des gestes famille et membres (terrain 30/12 bis)
+
+38. **Date d'entrée à l'inscription** (D43) : proposée par défaut = **le plus tardif de la date de naissance de la famille et du premier jour de la session** (une famille née avant la session rattrape les mois passés ; née en cours de route, elle commence à sa naissance). Le sélecteur est **borné à la fenêtre de la session** et toute date hors fenêtre est refusée — y compris sur une session finie mais non clôturée.
+39. **Retrait et transfert d'un membre demandent une date et une note** (D44) : la date peut être **antérieure à aujourd'hui** — les mois déjà facturés se recalculent des deux côtés et l'écart part en dette ou en crédit. Garde-fous : jamais antérieure à **l'entrée du membre** dans la famille ; pour le transfert, la **famille d'accueil doit exister à cette date**. Le mois d'effet suit la date saisie (règles 7 et 8 inchangées : le mois du départ compte ; le mois du transfert est payé par la famille d'accueil). La note libre rejoint la ligne d'audit du geste.
+
 
 ---
 
@@ -218,12 +232,12 @@ continue donc d'être traitée par l'automate (rattrapage de ses mois).
 3. **Imputer le crédit disponible** de la famille sur la nouvelle obligation, en FIFO (déclencheur b).
 4. Ensuite : `en_attente → partiel → solde` au fil des imputations, ou `annulee` par ajustement total (règle 25).
 
-Rien ne change dans le mois ouvert : les entrées et sorties saisies pendant le mois n'agissent qu'à partir du mois suivant.
+Rien ne change dans le mois ouvert sans **action explicite** : les entrées et sorties saisies pendant le mois n'agissent qu'à compter du **1er du mois de leur date saisie** ; les mois ouverts déjà passés se régularisent par la **réconciliation** datée (règle 7), jamais en silence.
 
 ### 4.4 Entrée, départ d'un membre / transfert F→G
-- **Entrée** : créer l'`AdhesionFamille` (date réelle) ; `debut_effet` = 1er du mois suivant.
-- **Départ simple** : clôturer l'`AdhesionFamille` (fin réelle + motif) ; `fin_effet` = 1er du mois suivant. Le membre compte encore pour le mois du départ. Dernier membre → §4.6.
-- **Transfert F→G** : **une seule opération** qui clôture l'adhésion chez F et ouvre celle chez G avec le **même mois d'effet**. Aucune part à calculer, aucun décaissement, aucun versement : le crédit de F reste chez F, celui de G chez G, et chacun suit le §3.5.
+- **Entrée** : créer l'`AdhesionFamille` (date réelle) ; `debut_effet` = 1er du mois de la date saisie.
+- **Départ simple** : clôturer l'`AdhesionFamille` (fin réelle + motif) ; `fin_effet` = 1er du mois de la sortie, **inclus**. Le membre compte encore pour le mois du départ. Dernier membre → §4.6.
+- **Transfert F→G** : **une seule opération**, saisie **au présent ou pour l'avenir** (un mois passé est refusé). Le **mois du transfert se facture chez G** ; F compte jusqu'au mois d'avant — ni trou, ni double tête, aucune part à calculer, aucun décaissement, aucun versement. Le crédit de F reste chez F, celui de G chez G, et chacun suit le §3.5.
 
 ### 4.5 Ouverture d'une session (reconduction, 100 % opérateur)
 1. Créer la session en **brouillon** (dates + barème).
@@ -235,7 +249,7 @@ Rien ne change dans le mois ouvert : les entrées et sorties saisies pendant le 
 Aucune validation côté famille : pas de statut « en attente », pas de relance possible ni nécessaire. (→ O4 pour l'articulation avec l'adhésion ACTIVE unique.)
 
 ### 4.6 Sortie de la famille
-1. Départ du dernier membre (à sa date d'effet) → la famille passe en statut `sortie` (soft delete), son `AdhesionCotisation` prend le statut `sortie_famille` avec `fin_effet` = 1er du mois suivant. Les obligations déjà ouvertes, dont celle du mois de l'événement, **restent dues** ; plus aucune obligation à partir de `fin_effet`.
+1. Départ du dernier membre (à sa date d'effet) → la famille passe en statut `sortie` (soft delete), son `AdhesionCotisation` prend le statut `sortie_famille` avec `fin_effet` = 1er du mois de la sortie, **inclus**. Les obligations déjà ouvertes, dont celle du mois de l'événement, **restent dues** ; plus aucune obligation après `fin_effet`.
 2. Le système liquide la situation : obligations échues impayées → **recouvrement** ; crédit > 0 → **crédit X en attente**.
 3. La famille reste consultable à jamais (historique, adhésions, versements) ; le décaissement du crédit (`rembourse_credit`) peut intervenir **à tout moment plus tard**, comme opération tracée.
 
@@ -310,7 +324,7 @@ Contrôle : 150 − 105 − 15 = 30. Variantes :
 
 ---
 
-## 6. Journal des décisions (D1–D34)
+## 6. Journal des décisions (D1–D44)
 
 Toujours exprimé à l'actuel : une décision modifiée est réécrite, une décision abrogée est retirée.
 
@@ -350,6 +364,16 @@ Toujours exprimé à l'actuel : une décision modifiée est réécrite, une déc
 | D32 | **Deux motifs de remboursement** : `rembourse_credit` et `rembourse_cotisation` **débitent le crédit** et sont **plafonnés au crédit disponible** ; les autres motifs (secours, entraide…) sont sans effet sur le crédit et **indépendants des versements** ; `crédit = Σ versements − Σ imputations − Σ remboursements` | Le motif décide de l'effet sur les comptes ; un remboursement ne peut pas rendre le crédit négatif, alors qu'un secours peut dépasser les versements |
 | D33 | **Imputation = affectation automatique** d'une partie d'un versement à une obligation, `min(reste, dû net − payé)` ; payeur et opérateur ne désignent jamais rien | Ordre déterministe, aucun montant provisoire ; l'humain encaisse, la machine lettre |
 | D34 | **Ajustement d'obligation** : réduction tracée du dû, seule exception au dû figé, montant libre à la baisse ; l'excédent payé est **libéré vers le crédit** (imputations reprises les plus récentes d'abord). Seul = régularisation ; **couplé à un décaissement `rembourse_cotisation` dans une seule transaction** = remboursement d'une cotisation | Le dû reste explicable (`montant_due` d'origine + ajustements tracés) au lieu d'être réécrit ; un seul mécanisme couvre régularisation, remboursement partiel et remboursement total |
+| D35 | *(6.5, non porté ici sur le moment)* Passer l'horloge au-delà de `date_fin` ne clôture rien : statut `active` conservé, aucun dialog spontané — la clôture est une action de l'opérateur | Cycle de vie de la session laissé à l'opérateur |
+| D36 | *(6.5, non porté ici sur le moment)* Interrupteur « Inscrire à la session active » désactivé pour une famille hors session. **Abrogé 29/12 (6.7 T13)** : plus d'interrupteur — la création crée seulement, l'adhésion devient l'étape suivante ; une famille peut tenir **plusieurs sessions** (en cours et à venir) | Une étape franche et un aperçu du moteur valent mieux qu'un interrupteur qui mente |
+| D37 | **Vocabulaire unique des statuts d'échéance** : À venir · En attente · Partiel · Soldé · **En recouvrement** · Annulée (règle 32) | Une seule légende pour tous les écrans ; la dette des familles sorties se distingue sans s'effacer |
+| D38 | Le **recouvrement compte dans le « prévu »** du total de session et s'affiche **à part dans le détail** de l'échéance ; statut conservé même si la famille sortie a **partiellement payé** | Le recouvrement est une réalité visible, pas une comptabilité parallèle (écran S28) |
+| D39 | **`Annulée` seulement par action manuelle** (correction §4.7 ou annulation explicite) ; une sortie ne produit jamais de mois annulé — le futur n'est simplement jamais créé (règle 34) | « Annulée » = décision assumée de l'opérateur ; aucune écriture silencieuse |
+| D40 | La fiche famille (onglet Mois) ne montre **que les mois à sa couverture** : aucun mois « En attente » / « À venir » hors des périodes d'adhésion (règle 35) | Une fiche ne doit jamais laisser croire à une cotisation qui ne naîtra jamais |
+| D41 | La date de sortie de session ne peut pas dépasser la **date de fin de session** (refus nommant la fin) (règle 36) | On ne quitte pas une session finie ; aucune adhésion close à une date non sensée |
+| D42 | **Règle « n'afficher que ce qui existe »** : aucun écran d'échéances (fiche famille, échéancier de session) ne montre un mois hors de la couverture d'adhésion d'une famille ; les mois après `fin_effet` d'une famille sortie n'ont **aucune facture** et n'apparaissent donc jamais (règle 37) | Le moteur ne crée jamais ces factures : les afficher ferait croire à une dette qui n'existe pas |
+| D43 | Date d'entrée à l'inscription = **max(naissance de la famille, premier jour de la session)**, sélecteur borné à la fenêtre de session, hors fenêtre refusé (règle 38) | L'opérateur saisit la réalité (la famille existe depuis sa naissance) ; le défaut actuel (1ᵉʳ du mois courant) sortait de la session et facturerait faux |
+| D44 | Retrait et transfert de membre : **date + note saisies**, date passée acceptée (plancher = entrée du membre ; transfert : famille d'accueil existant à cette date), mois d'effet suivant la date saisie (règle 39) | Un membre parti en août doit s'enregistrer en décembre avec la date d'août ; le recalcul des mois et l'écart en crédit/dette existent déjà dans le moteur |
 
 ---
 

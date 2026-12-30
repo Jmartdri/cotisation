@@ -87,7 +87,7 @@ void main() {
     final creee = await annuaire.creerFamille(
       nom: 'Rakoto',
       membres: [p],
-      dateEntree: DateTime(2026, 1, 5),
+      dateEntree: DateTime(2026, 2, 1),
     );
     familleId = creee.famille.id!;
     // Rattrapage : les 12 mois de 2026 s'ouvrent (validation hors écran).

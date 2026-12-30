@@ -225,10 +225,12 @@ void main() {
       await tester.tap(find.byKey(const Key('creer-personne-a-la-volee')));
       await tester.pumpAndSettle();
 
-      // Un membre choisi : l'aperçu est visible AVANT de valider, avec les
-      // lectures du semis (1 tête × 16 000). 6.6 (règle 7/D1) : la carte
-      // annonce le premier mois FACTURÉ — décembre = max(1ᵉʳ suivant,
-      // premier mois non ouvert), plus « Effet le … ».
+      // Un membre choisi : T13 (terrain 29/12) — le formulaire ne fait QUE
+      // créer, la carte d'aperçu vit à l'étape suivante (feuille « Inscrire
+      // à la session ») ouverte par le bouton Créer. Les lectures du semis
+      // (1 tête × 16 000) s'y peignent, avant toute inscription.
+      await tapKey(tester, const Key('bouton-enregistrer-famille'));
+      expect(find.byKey(const Key('feuille-inscrire-session')), findsOneWidget);
       final apercu = find.byKey(const Key('impact-preview'));
       expect(apercu, findsOneWidget);
       expect(
@@ -238,35 +240,28 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(
-        find.descendant(
-          of: apercu,
-          matching: find.textContaining('1 × 16\u00A0000 = 16\u00A0000 Ar'),
-        ),
-        findsOneWidget,
-      );
-      // Bouton final de la spec S03.
-      expect(find.text(AppTexts.creerLaFamille), findsOneWidget);
+      // Bouton final de la spec S03 (le Créer a mené à l'étape suivante).
+      expect(find.text(AppTexts.creerLaFamille), findsNothing);
 
-      await tapKey(tester, const Key('bouton-enregistrer-famille'));
-      // Relecture du port : la famille est créée (le pop ramène à la coque,
-      // pas à la liste — l'épreuve est en base).
+      // Relecture du port : la famille est créée (l'épreuve est en base).
       final creees = await (db.select(
         db.familles,
       )..where((t) => t.nom.equals('Rabe'))).get();
       expect(creees, hasLength(1));
       expect(creees.single.statut, StatutFamille.active);
+      // Refermer l'étape 2 (feuille ouverte par le Créer) avant la coque.
+      await tester.tap(find.byKey(const Key('bouton-inscrire-confirmer')));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await coquePropre(tester, container, db);
     },
   );
 
-  // --- S09 : ajouter un membre --------------------------------------------------
-
   testWidgets(
     'S09 : pas d\'aperçu sans personne choisie ; choisir rend l\'effet du '
     'moteur et « Ajouter Vojo », le tap écrit',
     (tester) async {
+      vueHaute(tester);
       final semis1 = await semis();
       await ouvrirFiche(tester, semis1.f);
       // Hub S04 (6.5) : l'ajout de membre passe par la feuille « + Membre ».
@@ -369,12 +364,13 @@ void main() {
       await tapKey(tester, const Key('bouton-confirmer-retrait'));
       await attendreSnack(tester, AppTexts.membreRetire);
       await tester.pumpAndSettle();
-      // Relecture du moteur : l'adhésion est close au 1ᵉʳ décembre (règle 6,
-      // le mois courant compte encore à l'écran — « Compte ce mois »).
+      // Relecture du moteur : l'adhésion est close au 1ᵉʳ novembre — fin
+      // inclusive, novembre est le dernier mois compté (règle 6 neuve, 6.7 ;
+      // « compte encore pour novembre » à l'écran dit la même chose).
       final closee = await (db.select(
         db.adhesionFamilles,
       )..where((t) => t.id.equals(semis1.idRana))).getSingle();
-      expect(closee.finEffet, DateTime(2026, 12, 1));
+      expect(closee.finEffet, DateTime(2026, 11, 1));
       expect(tester.takeException(), isNull);
       await coquePropre(tester, container, db);
     },

@@ -66,20 +66,27 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionCouranteProvider);
-    if (session == null) {
-      return const Center(child: Text(AppTexts.aucuneSession));
-    }
+    // 6.7 T5 (#1) : plus de court-circuit muet « Aucune session ». La page
+    // vit sans session : les familles hors session restent lisibles (elles ne
+    // doivent jamais disparaître, R2), une bannière explique et mène à la
+    // création. Les chiffres qui exigent une session (retard, tarif) sont
+    // absents, jamais peints à zéro.
     final familles = ref.watch(famillesSessionProvider);
     final soldes =
         ref.watch(soldesFamillesProvider).value ?? const <int, int>{};
-    final manques = <int, int>{
-      for (final r in ref.watch(retardsFamillesProvider).value ?? const [])
-        r.familleId: r.manque.value,
-    };
+    final manques = session == null
+        ? const <int, int>{}
+        : <int, int>{
+            for (final r
+                in ref.watch(retardsFamillesProvider).value ?? const [])
+              r.familleId: r.manque.value,
+          };
     final membres =
         ref.watch(membresParFamilleProvider).value ??
         const <int, List<String>>{};
-    final tarif = ref.watch(baremeCourantProvider)?.montant.value ?? 0;
+    final tarif = session == null
+        ? 0
+        : ref.watch(baremeCourantProvider)?.montant.value ?? 0;
     final brouillon = ref.watch(brouillonRecentProvider);
     final reconduites =
         ref.watch(reconduitesBrouillonIdsProvider).value ?? const <int>{};
@@ -90,7 +97,8 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
     return Scaffold(
       appBar: AppBar(
         // Compteur de POPULATION (marbre « 42 familles ») : total de la
-        // session, jamais la liste filtrée.
+        // session, jamais la liste filtrée. Sans session, la liste est vide :
+        // le compteur lit 0, jamais un nombre peint à la main.
         title: Text(
           familles.hasValue
               ? AppTexts.compteurFamilles(familles.requireValue.length)
@@ -101,6 +109,7 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
       ),
       body: Column(
         children: [
+          if (session == null) _bandeauSansSession(),
           Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.m,
@@ -137,7 +146,9 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
                 if (liste.isEmpty) {
                   return EmptyState(
                     message: AppTexts.aucuneFamilleVide,
-                    action: _boutonCree(),
+                    action: session == null
+                        ? _boutonCreerSession()
+                        : _boutonCree(),
                   );
                 }
                 final lignes = _lignes(
@@ -192,15 +203,21 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
   }
 
   /// Chips de filtre à choix unique ; la sélection est visible (ChoiceChip).
+  /// 6.7 T5 (#1) : sans session, les filtres qui exigent une session (retard,
+  /// crédit — chiffres calculés par session) sont absents, jamais présents et
+  /// vides : on ne propose pas un filtre dont rien ne peut sortir.
   Widget _chips() {
+    final session = ref.watch(sessionCouranteProvider);
     final options = <(Key, String, _Filtre)>[
       (const Key('chip-filtre-toutes'), AppTexts.filtreToutes, _Filtre.toutes),
-      (const Key('chip-filtre-retard'), AppTexts.enRetard, _Filtre.retard),
-      (
-        const Key('chip-filtre-credit'),
-        AppTexts.filtreAvecCredit,
-        _Filtre.credit,
-      ),
+      if (session != null)
+        (const Key('chip-filtre-retard'), AppTexts.enRetard, _Filtre.retard),
+      if (session != null)
+        (
+          const Key('chip-filtre-credit'),
+          AppTexts.filtreAvecCredit,
+          _Filtre.credit,
+        ),
       (
         const Key('chip-filtre-sorties'),
         AppTexts.filtreSorties,
@@ -355,6 +372,50 @@ class _FamillesPageState extends ConsumerState<FamillesPage> {
     );
     return lignes;
   }
+
+  /// 6.7 T5 (#1) : bannière « Aucune session » — la page vit sans session ;
+  /// elle explique l'état et mène à la création (plus d'écran mort).
+  Widget _bandeauSansSession() {
+    final s = AppSemantiques.de(context);
+    return Container(
+      key: const Key('bandeau-aucune-session'),
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(
+        AppSpacing.m,
+        AppSpacing.s,
+        AppSpacing.m,
+        0,
+      ),
+      padding: const EdgeInsets.all(AppSpacing.s),
+      color: s.info.withValues(alpha: 0.12),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, color: s.info),
+          const SizedBox(width: AppSpacing.s),
+          Expanded(
+            child: Text(
+              '${AppTexts.aucuneSession} — ${AppTexts.guiderPremiereSession}',
+            ),
+          ),
+          TextButton.icon(
+            key: const Key('bouton-creer-session'),
+            onPressed: () => context.push('/plus/sessions/nouvelle'),
+            icon: const Icon(Icons.add),
+            label: const Text(AppTexts.nouvelleSession),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Action de l'état vide SANS session : créer la session d'abord (la famille
+  /// a besoin d'une session pour être inscrite), plus qu'un bouton famille.
+  Widget _boutonCreerSession() => TextButton.icon(
+    key: const Key('bouton-creer-session-vide'),
+    onPressed: () => context.push('/plus/sessions/nouvelle'),
+    icon: const Icon(Icons.add),
+    label: const Text(AppTexts.nouvelleSession),
+  );
 
   Widget _boutonCree() => TextButton.icon(
     key: const Key('bouton-nouvelle-famille-vide'),

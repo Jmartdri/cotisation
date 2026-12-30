@@ -95,8 +95,9 @@ void main() {
       // Plus aucun bouton « Ouvrir le mois » : l'automate tourne tout seul.
       expect(find.text('Ouvrir le mois'), findsNothing);
 
-      // Mars ouvert et facturé → rien en attente, le mois figure dans « ouverts ».
-      expect(find.text(AppTexts.moisEnRetardAucun), findsOneWidget);
+      // Mars ouvert et facturé → rien en attente : la carte se MASQUE (30/12,
+      // plus de « tout est à jour » muet) et le mois figure dans « ouverts ».
+      expect(find.text(AppTexts.moisEnRetardTitre), findsNothing);
       // Le bloc « mois en cours » (6.1) a ajouté de la hauteur sous la
       // bannière : la liste paresseuse ne peint le titre qu'une fois visible.
       await tester.scrollUntilVisible(

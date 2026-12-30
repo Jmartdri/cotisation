@@ -1,8 +1,11 @@
+import 'dart:developer' as developer;
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../../domain/models/journal_audit.dart';
 import '../../domain/models/obligation_mensuelle.dart';
+import '../../domain/values/date_effects.dart';
 import '../../domain/values/mois_calendaire.dart';
 import '../../domain/values/montant.dart';
 import '../../domain/values/motifs.dart';
@@ -115,6 +118,32 @@ class ObligationMensuelles extends Table with _AutoInc {
   IntColumn get montantDue => integer()();
   IntColumn get montantPaye => integer().withDefault(const Constant(0))();
   TextColumn get statut => text().map(const StatutObligationConverter())();
+}
+
+/// 6.7 T1 : ligne de facture par personne (« une facture = une famille pour
+/// un mois, une ligne = une personne membre ce mois-là »). `membre_id` NULL
+/// = tête non identifiée (historique anonyme), jamais une personne réelle.
+/// Seul `statut` évolue (annulation avec la facture, réactivation d'un mois
+/// repris) ; montant et rattachements sont immuables (D28), DELETE interdit
+/// (D19). L'unicité (facture, membre) ne vaut que parmi les lignes `active`.
+@DataClassName('ObligationLigneRow')
+class ObligationLignes extends Table with _AutoInc {
+  IntColumn get obligationId => integer().references(
+    ObligationMensuelles,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  IntColumn get membreId => integer().nullable().references(
+    Personnes,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+  IntColumn get montant => integer()();
+  TextColumn get statut => text().map(const StatutLigneObligationConverter())();
+
+  /// Mois que la ligne représente (l'ouverture l'ignore, la migration
+  /// l'affecte au 1ᵉʳ du mois facturé — date de naissance de la ligne).
+  DateTimeColumn get cree => dateTime()();
 }
 
 @DataClassName('AjustementObligationRow')
@@ -239,6 +268,7 @@ class JournalAudits extends Table with _AutoInc {
     AdhesionFamilles,
     AdhesionCotisations,
     ObligationMensuelles,
+    ObligationLignes,
     AjustementsObligations,
     Utilisateurs,
     Versements,
@@ -254,7 +284,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   /// Garde D19 sur les adhésions, conditionnelle depuis la decoche S23 : une
   /// adhésion `planifiee` (choix en brouillon) est effaçable, le reste non.
@@ -268,6 +298,45 @@ class AppDatabase extends _$AppDatabase {
     BEGIN
       SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
     END
+  ''';
+
+  /// Vue détail d'obligation (README §2, D34) : dû net calculé, jamais stocké.
+  /// 6.7 : la source du dû devient Σ lignes actives (`total_lignes`).
+  /// Une facture migrée ou ouverte a toujours des lignes ; le repli sur le
+  /// dû figé ne vise que les données sans ligne (filets de test, écritures
+  /// antérieures) — jamais une facture annulée, dont la sous-requête rend 0
+  /// et non NULL (`CASE`, sinon le repli la remettrait à son dû entier).
+  /// Définition UNIQUE, partagée onCreate/onUpgrade (leçon v5).
+  static const _sqlVueObligationDetail = '''
+    CREATE VIEW obligation_detail AS
+    SELECT o.*,
+           sm.debut AS mois_debut,
+           ac.famille_id AS famille_id,
+           COALESCE(a.total, 0) AS total_ajustements,
+           COALESCE(l.total, o.montant_due) AS total_lignes,
+           COALESCE(l.total, o.montant_due) - COALESCE(a.total, 0) AS du_net
+    FROM obligation_mensuelles o
+    JOIN session_mois sm ON sm.id = o.session_mois_id
+    JOIN adhesion_cotisations ac ON ac.id = o.adhesion_cotisation_id
+    LEFT JOIN (
+      SELECT obligation_id, SUM(montant) AS total
+      FROM ajustements_obligations WHERE statut = 'valide'
+      GROUP BY obligation_id
+    ) a ON a.obligation_id = o.id
+    LEFT JOIN (
+      SELECT obligation_id,
+             SUM(CASE WHEN statut = 'active' THEN montant ELSE 0 END) AS total
+      FROM obligation_lignes
+      GROUP BY obligation_id
+    ) l ON l.obligation_id = o.id
+  ''';
+
+  /// Une seule ligne ACTIVE par (facture, personne) — les annulées restent
+  /// consultables, les anonymes (membre NULL) sont hors index (plan T1).
+  static const _sqlIndexObligationLigneActive = '''
+    CREATE UNIQUE INDEX ux_obligation_ligne_active
+    ON obligation_lignes (obligation_id, membre_id)
+    WHERE statut = 'active' AND membre_id IS NOT NULL
   ''';
 
   @override
@@ -370,8 +439,194 @@ class AppDatabase extends _$AppDatabase {
         );
         await customStatement(_sqlTriggerAdhesionPasDeDelete);
       }
+      if (from < 6) {
+        // v6 (6.7 T1) : factures par personne. Ordre imposé (plan) : créer la
+        // table et ses gardes, LIRE les têtes sous la convention ancienne,
+        // splitter, PUIS traduire les fin_effet — jamais l'inverse. Drift
+        // enrobe onUpgrade d'une transaction : tout ou rien.
+        // Existence guards : les filets partiels des tests v3/v4 (DDL écrit à
+        // la main, tables anciennes absentes) montent jusqu'ici — une étape
+        // sans sa table d'appui se saute, la production est toujours complète.
+        if (!await _tableExiste('obligation_lignes')) {
+          await m.createTable(obligationLignes);
+          await customStatement(_sqlIndexObligationLigneActive);
+          await _creerGardesLignes();
+        }
+        if (await _tableExiste('obligation_mensuelles')) {
+          await _migreeFacturesEnLignes();
+          await customStatement('DROP VIEW IF EXISTS obligation_detail');
+          await customStatement(_sqlVueObligationDetail);
+        }
+        await _traduireFinEffetInclusif();
+      }
     },
   );
+
+  /// Gardes des lignes de facture (D28/D19) — mêmes formes que le régime
+  /// général, définitions utilisées par onCreate ET la migration v6.
+  Future<void> _creerGardesLignes() async {
+    for (final column in ['montant', 'membre_id', 'obligation_id']) {
+      await customStatement('''
+        CREATE TRIGGER trg_obligation_lignes_${column}_immuable
+        BEFORE UPDATE OF $column ON obligation_lignes
+        FOR EACH ROW
+        WHEN NEW.$column IS NOT OLD.$column
+        BEGIN
+          SELECT RAISE(ABORT, 'ligne immuable (D28/D31) : obligation_lignes.$column');
+        END
+      ''');
+    }
+    await customStatement('''
+      CREATE TRIGGER trg_obligation_lignes_pas_de_delete
+      BEFORE DELETE ON obligation_lignes
+      BEGIN
+        SELECT RAISE(ABORT, 'suppression physique interdite (D19)');
+      END
+    ''');
+  }
+
+  /// Migration v6, étape 3 du plan : redécouper chaque facture en lignes.
+  /// Les têtes sont lues **avant toute translation**, sous la convention
+  /// ancienne (fin_effet exclusive) ; n têtes ⇒ n lignes égales au tarif de
+  /// la facture, la dernière absorbante ; 0 tête ⇒ une ligne anonyme
+  /// (journalisée) ; facture annulée ⇒ lignes annulées. Σ lignes = dû exact :
+  /// l'invariant centime par famille est garanti par construction.
+  Future<void> _migreeFacturesEnLignes() async {
+    final tetes = await customSelect(
+      '''SELECT famille_id, personne_id, debut_effet, fin_effet
+         FROM adhesion_familles ORDER BY id''',
+    ).get();
+    final factures = await customSelect(
+      '''SELECT o.id, ac.famille_id, sm.debut AS mois, o.montant_due, o.statut
+         FROM obligation_mensuelles o
+         JOIN session_mois sm ON sm.id = o.session_mois_id
+         JOIN adhesion_cotisations ac ON ac.id = o.adhesion_cotisation_id
+         ORDER BY o.id''',
+    ).get();
+    var anonymes = 0;
+    for (final facture in factures) {
+      final familleId = facture.read<int>('famille_id');
+      final mois = facture.read<DateTime>('mois');
+      final du = facture.read<int>('montant_due');
+      final annulee = facture.read<String>('statut') == 'annulee';
+      final statutLigne = annulee
+          ? StatutLigneObligation.annulee.name
+          : StatutLigneObligation.active.name;
+      // Convention ANCIENNE : début inclus, fin exclusive. Une période vide
+      // règle 9 (fin == début) ne couvre rien ici — aucune ligne, et
+      // l'étape de traduction la marquera « jamais compté » juste après.
+      final teteDuMois = [
+        for (final t in tetes)
+          if (t.read<int>('famille_id') == familleId &&
+              !t.read<DateTime>('debut_effet').isAfter(mois) &&
+              (t.read<DateTime?>('fin_effet') == null ||
+                  t.read<DateTime>('fin_effet').isAfter(mois)))
+            t.read<int>('personne_id'),
+      ];
+      if (teteDuMois.isEmpty) {
+        anonymes++;
+        await customStatement(
+          'INSERT INTO obligation_lignes (obligation_id, membre_id, montant, '
+          'statut, cree) VALUES (?, NULL, ?, ?, ?)',
+          [
+            facture.read<int>('id'),
+            du,
+            statutLigne,
+            // Drift stocke ses dates en secondes : une écriture brute doit
+            // suivre le même format pour être relue comme un DateTime.
+            mois.millisecondsSinceEpoch ~/ 1000,
+          ],
+        );
+        continue;
+      }
+      final part = du ~/ teteDuMois.length;
+      for (var i = 0; i < teteDuMois.length; i++) {
+        final montant = i == teteDuMois.length - 1
+            ? du - part * (teteDuMois.length - 1)
+            : part;
+        await customStatement(
+          'INSERT INTO obligation_lignes (obligation_id, membre_id, montant, '
+          'statut, cree) VALUES (?, ?, ?, ?, ?)',
+          [
+            facture.read<int>('id'),
+            teteDuMois[i],
+            montant,
+            statutLigne,
+            // Drift stocke ses dates en secondes : une écriture brute doit
+            // suivre le même format pour être relue comme un DateTime.
+            mois.millisecondsSinceEpoch ~/ 1000,
+          ],
+        );
+      }
+    }
+    if (anonymes > 0) {
+      developer.log(
+        'migration v6 : $anonymes facture(s) sans tête identifiable → '
+        'ligne anonyme',
+        name: 'cotisation.migration.v6',
+      );
+    }
+  }
+
+  /// Migration v6, étape 2 : translation des `fin_effet` vers la convention
+  /// inclusive (fin = 1ᵉʳ du mois de sortie). Adhésions famille non vides :
+  /// décalage d'un mois en arrière ; périodes vides règle 9 : marqueur
+  /// « jamais compté », dates laissées telles quelles. Cotisations : même
+  /// translation ; une cotisation vide ne doit couvrir aucun mois sous la
+  /// convention inclusive, sa fin est donc placée au mois précédent le début
+  /// (aucune marque possible faute de colonne motif). Par table : les filets
+  /// v3 des tests de migration n'ont pas les deux tables.
+  Future<void> _traduireFinEffetInclusif() async {
+    if (await _tableExiste('adhesion_familles')) {
+      await _traduireFinEffetTable('adhesion_familles', avecMarque: true);
+    }
+    if (await _tableExiste('adhesion_cotisations')) {
+      await _traduireFinEffetTable('adhesion_cotisations');
+    }
+  }
+
+  Future<bool> _tableExiste(String nom) async {
+    final rows = await customSelect(
+      "SELECT COUNT(*) AS n FROM sqlite_master "
+      "WHERE type IN ('table', 'view') AND name = ?",
+      variables: [Variable<String>(nom)],
+    ).get();
+    return rows.single.read<int>('n') > 0;
+  }
+
+  Future<void> _traduireFinEffetTable(
+    String table, {
+    bool avecMarque = false,
+  }) async {
+    final lignes = await customSelect(
+      'SELECT id, debut_effet, fin_effet FROM $table '
+      'WHERE fin_effet IS NOT NULL',
+    ).get();
+    for (final a in lignes) {
+      final debut = a.read<DateTime>('debut_effet');
+      final fin = a.read<DateTime>('fin_effet');
+      final vide = fin.isAtSameMomentAs(debut);
+      // Cotisation vide : sentinelle « ne couvre aucun mois » = fin au mois
+      // précédent le début (aucune colonne motif pour la marque).
+      final source = vide && !avecMarque
+          ? debut.subtract(const Duration(days: 1))
+          : fin;
+      if (vide && avecMarque) {
+        await customStatement('UPDATE $table SET motif_fin = ? WHERE id = ?', [
+          MotifFinAdhesion.jamaisCompte.name,
+          a.read<int>('id'),
+        ]);
+        continue;
+      }
+      await customStatement('UPDATE $table SET fin_effet = ? WHERE id = ?', [
+        premierDuMois(
+              source.subtract(const Duration(days: 1)),
+            ).millisecondsSinceEpoch ~/
+            1000,
+        a.read<int>('id'),
+      ]);
+    }
+  }
 
   /// Compte gestionnaire du service (5.2, arbitré 20/12) : sans PIN tant que
   /// l'écran S27 (6.3) ne permet pas d'en poser un ; il porte les écritures
@@ -507,6 +762,8 @@ class AppDatabase extends _$AppDatabase {
       "CREATE UNIQUE INDEX ux_adhesion_famille_en_cours "
       "ON adhesion_familles (personne_id) WHERE fin_effet IS NULL",
     );
+    // 6.7 : une seule ligne ACTIVE par (facture, personne).
+    await customStatement(_sqlIndexObligationLigneActive);
   }
 
   Future<void> _createTriggers() async {
@@ -619,23 +876,11 @@ class AppDatabase extends _$AppDatabase {
         );
       END
     ''');
-    // DÃ©tail d'obligation : dÃ» net + rattachement famille + mois, pour les
-    // streams rÃ©actifs (le dÃ» net n'est jamais stockÃ©, D34).
-    await customStatement('''
-      CREATE VIEW obligation_detail AS
-      SELECT o.*,
-             sm.debut AS mois_debut,
-             ac.famille_id AS famille_id,
-             COALESCE(a.total, 0) AS total_ajustements
-      FROM obligation_mensuelles o
-      JOIN session_mois sm ON sm.id = o.session_mois_id
-      JOIN adhesion_cotisations ac ON ac.id = o.adhesion_cotisation_id
-      LEFT JOIN (
-        SELECT obligation_id, SUM(montant) AS total
-        FROM ajustements_obligations WHERE statut = 'valide'
-        GROUP BY obligation_id
-      ) a ON a.obligation_id = o.id
-    ''');
+    // Détail d'obligation : dû net + rattachement famille + mois, pour les
+    // streams réactifs (le dû net n'est jamais stocké, D34). 6.7 : défini par
+    // constante partagée avec la migration v6.
+    await customStatement(_sqlVueObligationDetail);
+    await _creerGardesLignes();
     // Timeline des mouvements de caisse d'une famille (entrÃ©es + sorties).
     await customStatement('''
       CREATE VIEW transactions_famille AS
@@ -693,12 +938,13 @@ class AppDatabase extends _$AppDatabase {
         ],
       );
 
-  /// Effectif au 1er d'un mois (D2) : adhÃ©sions dont l'effet couvre le 1er.
+  /// Effectif au 1er d'un mois (D2) : adhésions dont l'effet couvre le 1er.
   Stream<int> watchEffectifAu(int familleId, DateTime premierDuMois) =>
       customSelect(
         'SELECT COUNT(*) AS n FROM adhesion_familles '
         'WHERE famille_id = ? AND debut_effet <= ? '
-        'AND (fin_effet IS NULL OR fin_effet > ?)',
+        'AND (fin_effet IS NULL OR fin_effet >= ?) '
+        "AND COALESCE(motif_fin, '') <> 'jamaisCompte'",
         variables: [
           Variable<int>(familleId),
           Variable<DateTime>(premierDuMois),
@@ -706,6 +952,35 @@ class AppDatabase extends _$AppDatabase {
         ],
         readsFrom: {adhesionFamilles},
       ).watchSingle().map((row) => row.read<int>('n'));
+
+  /// 6.7 T1 : Σ lignes actives d'une facture = source du dû (vue rendue par
+  /// `total_lignes`, cet helper sert aux services qui recalculent hors vue).
+  Future<int> sommeLignesActives(int obligationId) => customSelect(
+    'SELECT COALESCE(SUM(montant), 0) AS s FROM obligation_lignes '
+    "WHERE obligation_id = ? AND statut = 'active'",
+    variables: [Variable<int>(obligationId)],
+    readsFrom: {obligationLignes},
+  ).get().then((rows) => rows.single.read<int>('s'));
+
+  /// 6.7 T1 : personnes membres de la famille au 1ᵉʳ de [premier] — lecture
+  /// **inclusive** post-convention 6.7 (le mois de la sortie compte) ; les
+  /// périodes « jamais compté » ne sortent jamais. Ordre personne_id.
+  Future<List<int>> tetesDuMois(int familleId, DateTime premier) =>
+      customSelect(
+        'SELECT personne_id FROM adhesion_familles '
+        'WHERE famille_id = ? AND debut_effet <= ? '
+        'AND (fin_effet IS NULL OR fin_effet >= ?) '
+        "AND COALESCE(motif_fin, '') <> 'jamaisCompte' "
+        'ORDER BY personne_id',
+        variables: [
+          Variable<int>(familleId),
+          Variable<DateTime>(premier),
+          Variable<DateTime>(premier),
+        ],
+        readsFrom: {adhesionFamilles},
+      ).get().then(
+        (rows) => [for (final r in rows) r.read<int>('personne_id')],
+      );
 
   /// Effectif inscrit d'une session S20 : **définition du moteur** (règle 12,
   /// D2 — `OuvertureMoisService.effectifAu`) restreinte à la session : têtes
@@ -721,12 +996,13 @@ class AppDatabase extends _$AppDatabase {
     WHERE ac.session_id = ? AND ac.statut = 'active'
       AND ac.debut_effet <= (SELECT MAX(debut) FROM session_mois
                              WHERE session_id = ? AND statut = 'ouvert')
-      AND (ac.fin_effet IS NULL OR ac.fin_effet > (SELECT MAX(debut) FROM session_mois
+      AND (ac.fin_effet IS NULL OR ac.fin_effet >= (SELECT MAX(debut) FROM session_mois
                              WHERE session_id = ? AND statut = 'ouvert'))
       AND af.debut_effet <= (SELECT MAX(debut) FROM session_mois
                              WHERE session_id = ? AND statut = 'ouvert')
-      AND (af.fin_effet IS NULL OR af.fin_effet > (SELECT MAX(debut) FROM session_mois
+      AND (af.fin_effet IS NULL OR af.fin_effet >= (SELECT MAX(debut) FROM session_mois
                              WHERE session_id = ? AND statut = 'ouvert'))
+      AND COALESCE(af.motif_fin, '') <> 'jamaisCompte'
     ''',
     variables: [for (var i = 0; i < 5; i++) Variable<int>(sessionId)],
     readsFrom: {adhesionFamilles, adhesionCotisations, sessionMois},
@@ -756,12 +1032,13 @@ class AppDatabase extends _$AppDatabase {
          WHERE ac.session_id = ? AND ac.statut = 'active'
            AND ac.debut_effet <= (SELECT MAX(debut) FROM session_mois
                                   WHERE session_id = ? AND statut = 'ouvert')
-           AND (ac.fin_effet IS NULL OR ac.fin_effet > (SELECT MAX(debut) FROM session_mois
+           AND (ac.fin_effet IS NULL OR ac.fin_effet >= (SELECT MAX(debut) FROM session_mois
                                   WHERE session_id = ? AND statut = 'ouvert'))
            AND af.debut_effet <= (SELECT MAX(debut) FROM session_mois
                                   WHERE session_id = ? AND statut = 'ouvert')
-           AND (af.fin_effet IS NULL OR af.fin_effet > (SELECT MAX(debut) FROM session_mois
-                                  WHERE session_id = ? AND statut = 'ouvert')))
+           AND (af.fin_effet IS NULL OR af.fin_effet >= (SELECT MAX(debut) FROM session_mois
+                                  WHERE session_id = ? AND statut = 'ouvert'))
+           AND COALESCE(af.motif_fin, '') <> 'jamaisCompte')
       * COALESCE((SELECT montant FROM baremes
                   WHERE session_id = ?
                     AND date_debut <= (SELECT MAX(debut) FROM session_mois
@@ -836,7 +1113,10 @@ class AppDatabase extends _$AppDatabase {
       );
 
   /// S04 (6.5) — frise des mois d'UNE famille : un par mois de la session
-  /// (joint `session_mois` pour les mois sans obligation = non facturés),
+  /// couvert par une adhésion de la famille dans cette session (règle 37 —
+  /// jamais de mois hors période d'adhésion), plus **tous** les mois portant
+  /// une obligation (les dettes restent visibles après une sortie, T31) ;
+  /// joint `session_mois` pour les mois sans obligation = non facturés.
   /// dû net / payé lus de la vue `obligation_detail` (le dû net n'est jamais
   /// stocké, D34). Si un mois porte une obligation annulée ET une valide, la
   /// valide est retenue (annulées ensuite, plus ancienne id écrasée).
@@ -851,7 +1131,7 @@ class AppDatabase extends _$AppDatabase {
                sm.sequence AS sequence, sm.statut AS statut_mois,
                od.id AS obligation_id,
                od.statut AS statut_obligation,
-               COALESCE(od.montant_due - od.total_ajustements, 0) AS du_net,
+               COALESCE(od.du_net, 0) AS du_net,
                COALESCE(od.montant_paye, 0) AS paye,
                od.effectif AS effectif,
                od.montant_due AS du_origine,
@@ -866,10 +1146,18 @@ class AppDatabase extends _$AppDatabase {
            ORDER BY (o2.statut = 'annulee') ASC, o2.id DESC LIMIT 1
          )
         WHERE sm.session_id = ?
+          AND (od.id IS NOT NULL OR EXISTS (
+            SELECT 1 FROM adhesion_cotisations ac
+            WHERE ac.famille_id = ? AND ac.session_id = ?
+              AND sm.debut >= ac.debut_effet
+              AND (ac.fin_effet IS NULL OR sm.debut <= ac.fin_effet)
+          ))
         ORDER BY sm.sequence ASC
         ''',
         variables: [
           Variable<int>(familleId),
+          Variable<int>(familleId),
+          Variable<int>(sessionId),
           Variable<int>(familleId),
           Variable<int>(sessionId),
         ],
@@ -878,6 +1166,7 @@ class AppDatabase extends _$AppDatabase {
           obligationMensuelles,
           adhesionCotisations,
           ajustementsObligations,
+          obligationLignes,
           baremes,
         },
       ).watch().map(
@@ -945,10 +1234,12 @@ class AppDatabase extends _$AppDatabase {
          WHERE famille_id = ? AND fin_effet = ?) AS sorties,
       (SELECT COUNT(*) FROM adhesion_familles
          WHERE famille_id = ? AND debut_effet <= ?
-           AND (fin_effet IS NULL OR fin_effet > ?)) AS effectif_apres,
+           AND (fin_effet IS NULL OR fin_effet >= ?)
+           AND COALESCE(motif_fin, '') <> 'jamaisCompte') AS effectif_apres,
       (SELECT COUNT(*) FROM adhesion_familles
          WHERE famille_id = ? AND debut_effet <= ?
-           AND (fin_effet IS NULL OR fin_effet > ?))
+           AND (fin_effet IS NULL OR fin_effet >= ?)
+           AND COALESCE(motif_fin, '') <> 'jamaisCompte')
       * COALESCE((SELECT montant FROM baremes
                   WHERE session_id = ?
                     AND date_debut <= ?
@@ -1010,7 +1301,8 @@ class AppDatabase extends _$AppDatabase {
         '''
         SELECT o.*, sm.debut AS mois_debut, ac.famille_id AS famille_id,
                f.nom AS famille_nom,
-               COALESCE(a.total, 0) AS total_ajustements
+               COALESCE(a.total, 0) AS total_ajustements,
+               COALESCE(l.total, o.montant_due) AS total_lignes
         FROM obligation_mensuelles o
         JOIN session_mois sm ON sm.id = o.session_mois_id
         JOIN adhesion_cotisations ac ON ac.id = o.adhesion_cotisation_id
@@ -1020,11 +1312,22 @@ class AppDatabase extends _$AppDatabase {
           FROM ajustements_obligations WHERE statut = 'valide'
           GROUP BY obligation_id
         ) a ON a.obligation_id = o.id
+        LEFT JOIN (
+          SELECT obligation_id,
+                 SUM(CASE WHEN statut = 'active' THEN montant ELSE 0 END) AS total
+          FROM obligation_lignes
+          GROUP BY obligation_id
+        ) l ON l.obligation_id = o.id
         WHERE o.session_mois_id = ? AND o.statut <> 'annulee'
         ORDER BY f.nom ASC
         ''',
         variables: [Variable<int>(sessionMoisId)],
-        readsFrom: {obligationMensuelles, familles, ajustementsObligations},
+        readsFrom: {
+          obligationMensuelles,
+          familles,
+          ajustementsObligations,
+          obligationLignes,
+        },
       ).watch().map((rows) => rows.map(ObligationFamille.fromRow).toList());
 
   /// Due du mois par famille, mois récents d'abord (drill-down famille, 3.2).
@@ -1034,7 +1337,8 @@ class AppDatabase extends _$AppDatabase {
     '''
         SELECT o.*, sm.debut AS mois_debut, ac.famille_id AS famille_id,
                f.nom AS famille_nom,
-               COALESCE(a.total, 0) AS total_ajustements
+               COALESCE(a.total, 0) AS total_ajustements,
+               COALESCE(l.total, o.montant_due) AS total_lignes
         FROM obligation_mensuelles o
         JOIN session_mois sm ON sm.id = o.session_mois_id
         JOIN adhesion_cotisations ac ON ac.id = o.adhesion_cotisation_id
@@ -1044,11 +1348,22 @@ class AppDatabase extends _$AppDatabase {
           FROM ajustements_obligations WHERE statut = 'valide'
           GROUP BY obligation_id
         ) a ON a.obligation_id = o.id
+        LEFT JOIN (
+          SELECT obligation_id,
+                 SUM(CASE WHEN statut = 'active' THEN montant ELSE 0 END) AS total
+          FROM obligation_lignes
+          GROUP BY obligation_id
+        ) l ON l.obligation_id = o.id
         WHERE ac.famille_id = ? AND o.statut <> 'annulee'
         ORDER BY sm.debut DESC
         ''',
     variables: [Variable<int>(familleId)],
-    readsFrom: {obligationMensuelles, familles, ajustementsObligations},
+    readsFrom: {
+      obligationMensuelles,
+      familles,
+      ajustementsObligations,
+      obligationLignes,
+    },
   ).watch().map((rows) => rows.map(ObligationFamille.fromRow).toList());
 
   /// Ledger d'une famille (S11) :payeur joint en entrée, lien `remplace` et
@@ -1201,14 +1516,18 @@ class AppDatabase extends _$AppDatabase {
   Future<List<MoisPaye>> moisPayesPourRemboursement(int familleId) =>
       customSelect(
         '''SELECT od.id AS obligation_id, od.mois_debut AS mois,
-                  od.montant_due - od.total_ajustements AS du_net,
+                  od.du_net AS du_net,
                   od.montant_paye AS paye
          FROM obligation_detail od
          WHERE od.famille_id = ? AND od.montant_paye > 0
            AND od.statut <> 'annulee'
          ORDER BY od.mois_debut ASC''',
         variables: [Variable<int>(familleId)],
-        readsFrom: {obligationMensuelles, ajustementsObligations},
+        readsFrom: {
+          obligationMensuelles,
+          ajustementsObligations,
+          obligationLignes,
+        },
       ).get().then(
         (rows) => [
           for (final r in rows)
@@ -1246,7 +1565,7 @@ class AppDatabase extends _$AppDatabase {
   ) =>
       customSelect(
         '''SELECT od.mois_debut AS mois,
-              od.montant_due - od.total_ajustements AS du_net,
+              od.du_net AS du_net,
               od.montant_paye AS paye
        FROM obligation_detail od
        JOIN session_mois sm ON sm.id = od.session_mois_id
@@ -1254,7 +1573,12 @@ class AppDatabase extends _$AppDatabase {
          AND sm.statut = 'ouvert'
        ORDER BY od.mois_debut ASC''',
         variables: [Variable<int>(familleId)],
-        readsFrom: {obligationMensuelles, ajustementsObligations, sessionMois},
+        readsFrom: {
+          obligationMensuelles,
+          ajustementsObligations,
+          sessionMois,
+          obligationLignes,
+        },
       ).get().then(
         (rows) => [
           for (final r in rows)
@@ -1290,7 +1614,7 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<RetardFamille>> watchRetardsFamilles() => customSelect(
     '''
     SELECT od.famille_id AS famille_id,
-           SUM(od.montant_due - od.total_ajustements - od.montant_paye) AS manque,
+           SUM(od.du_net - od.montant_paye) AS manque,
            MIN(od.mois_debut) AS premier_mois
     FROM obligation_detail od
     JOIN session_mois sm ON sm.id = od.session_mois_id
@@ -1299,7 +1623,12 @@ class AppDatabase extends _$AppDatabase {
     HAVING manque > 0
     ORDER BY manque DESC
     ''',
-    readsFrom: {obligationMensuelles, sessionMois, ajustementsObligations},
+    readsFrom: {
+      obligationMensuelles,
+      sessionMois,
+      ajustementsObligations,
+      obligationLignes,
+    },
   ).watch().map((rows) => rows.map(RetardFamille.fromRow).toList());
 
   /// Carte « mois en cours » (S01.2) : totaux du mois **ouvert le plus récent**
@@ -1323,9 +1652,9 @@ class AppDatabase extends _$AppDatabase {
             return customSelect(
               '''
           SELECT sm.id AS session_mois_id, sm.debut AS debut,
-                 COALESCE(SUM(od.montant_due - od.total_ajustements), 0) AS du,
+                 COALESCE(SUM(od.du_net), 0) AS du,
                  COALESCE(SUM(od.montant_paye), 0) AS encaisse,
-                 COALESCE(SUM(od.montant_due - od.total_ajustements), 0)
+                 COALESCE(SUM(od.du_net), 0)
                    - COALESCE(SUM(od.montant_paye), 0) AS reste
           FROM session_mois sm
           LEFT JOIN obligation_detail od
@@ -1337,6 +1666,7 @@ class AppDatabase extends _$AppDatabase {
               readsFrom: {
                 obligationMensuelles,
                 ajustementsObligations,
+                obligationLignes,
                 adhesionCotisations,
                 sessionMois,
               },
@@ -1355,7 +1685,8 @@ class AppDatabase extends _$AppDatabase {
       (SELECT COUNT(*) FROM adhesion_familles WHERE debut_effet = ?) AS entrees,
       (SELECT COUNT(*) FROM adhesion_familles WHERE fin_effet = ?) AS sorties,
       (SELECT COUNT(*) FROM adhesion_familles
-         WHERE debut_effet <= ? AND (fin_effet IS NULL OR fin_effet > ?))
+         WHERE debut_effet <= ? AND (fin_effet IS NULL OR fin_effet >= ?)
+           AND COALESCE(motif_fin, '') <> 'jamaisCompte')
       * COALESCE((SELECT montant FROM baremes
                   WHERE actif = 1 AND date_debut <= ?
                   ORDER BY date_debut DESC LIMIT 1), 0) AS du_apres
@@ -1393,7 +1724,7 @@ class AppDatabase extends _$AppDatabase {
       customSelect(
         '''
         SELECT od.famille_id AS famille_id, f.nom AS nom,
-               SUM(od.montant_due - od.total_ajustements - od.montant_paye) AS manque
+               SUM(od.du_net - od.montant_paye) AS manque
         FROM obligation_detail od
         JOIN session_mois sm ON sm.id = od.session_mois_id
         JOIN familles f ON f.id = od.famille_id
@@ -1405,6 +1736,36 @@ class AppDatabase extends _$AppDatabase {
         readsFrom: {
           obligationMensuelles,
           ajustementsObligations,
+          obligationLignes,
+          adhesionCotisations,
+          sessionMois,
+          familles,
+        },
+      ).watch().map(
+        (rows) => rows.map(RetardAvecNom.fromRow).toList(growable: false),
+      );
+
+  /// Carte « En retard » restreinte à une session (retour 30/12) : mêmes
+  /// lignes que [watchRetardsAvecNom], filtrées sur les mois de cette session.
+  Stream<List<RetardAvecNom>> watchRetardsAvecNomDe(int sessionId) =>
+      customSelect(
+        '''
+        SELECT od.famille_id AS famille_id, f.nom AS nom,
+               SUM(od.du_net - od.montant_paye) AS manque
+        FROM obligation_detail od
+        JOIN session_mois sm ON sm.id = od.session_mois_id
+        JOIN familles f ON f.id = od.famille_id
+        WHERE od.statut <> 'annulee' AND sm.statut = 'ouvert'
+          AND sm.session_id = ?
+        GROUP BY od.famille_id, f.nom
+        HAVING manque > 0
+        ORDER BY manque DESC
+        ''',
+        variables: [Variable<int>(sessionId)],
+        readsFrom: {
+          obligationMensuelles,
+          ajustementsObligations,
+          obligationLignes,
           adhesionCotisations,
           sessionMois,
           familles,
@@ -1519,6 +1880,7 @@ class ObligationDetail {
       statut: const StatutObligationConverter().fromSql(
         row.read<String>('statut'),
       ),
+      totalLignes: Montant.derive(row.read<int>('total_lignes')),
     ),
   );
 }

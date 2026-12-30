@@ -14,6 +14,8 @@ import '../data/datasources/database.dart' show MoisPaye;
 import '../domain/services/financial/adjustment_service.dart';
 import '../domain/values/motifs.dart';
 import '../domain/values/montant.dart';
+import '../domain/values/statuts.dart';
+import 'active_session_provider.dart' show sessionsProvider;
 import 'familles_controllers.dart'
     show membresAvecNomProvider, soldeFamilleProvider;
 import 'ui_mapper.dart';
@@ -98,8 +100,34 @@ class _DecaissementPageState extends ConsumerState<DecaissementPage> {
   @override
   void initState() {
     super.initState();
-    _date = ref.read(horlogeProvider)();
+    // 6.7 T5 (#4) : aujourd'hui ne tombe pas toujours dans une session. Quand
+    // aucune ne couvre aujourd'hui, la feuille propose d'office la borne la
+    // plus récente encore utilisable (le dernier jour de session le plus
+    // récent) plutôt qu'une date que le moteur refusera.
+    final maintenant = ref.read(horlogeProvider)();
+    _date = _dateProposee(maintenant);
     _motif = widget.motifInitial ?? MotifDecaissement.rembourseCredit;
+  }
+
+  /// Date proposée : aujourd'hui s'il est couvert par une session, sinon le
+  /// dernier jour de la session couvrante/la plus récente qui borne l'écran.
+  /// Lecture synchrone hors build (initState), tolérante : rien de résolu →
+  /// aujourd'hui (le comportement d'avant, jamais un plantage).
+  DateTime _dateProposee(DateTime maintenant) {
+    final sessions = ref.read(sessionsProvider).value;
+    if (sessions == null || sessions.isEmpty) return maintenant;
+    bool couvre(DateTime d) => sessions.any(
+      (s) =>
+          s.statut != StatutSession.brouillon &&
+          !d.isBefore(s.dateDebut) &&
+          d.isBefore(s.dateFin.add(const Duration(days: 1))),
+    );
+    if (couvre(maintenant)) return maintenant;
+    final valide = sessions.where((s) => s.statut != StatutSession.brouillon);
+    if (valide.isEmpty) return maintenant;
+    return valide
+        .reduce((a, b) => a.dateFin.isAfter(b.dateFin) ? a : b)
+        .dateFin;
   }
 
   @override
@@ -121,11 +149,15 @@ class _DecaissementPageState extends ConsumerState<DecaissementPage> {
   );
 
   Future<void> _choisirDate() async {
+    // 6.7 T7 : `firstDate` suit la fenêtre réelle de l'écran (la date proposée,
+    // borne basse de l'audit) — 2020 inventait une plage que le moteur refuserait.
+    final maintenant = ref.read(horlogeProvider)();
+    final premier = _date.isBefore(maintenant) ? _date : maintenant;
     final choisie = await showDatePicker(
       context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020),
-      lastDate: ref.read(horlogeProvider)(),
+      initialDate: _date.isAfter(maintenant) ? maintenant : _date,
+      firstDate: premier,
+      lastDate: maintenant,
     );
     if (choisie != null) setState(() => _date = choisie);
   }

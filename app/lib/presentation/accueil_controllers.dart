@@ -33,8 +33,11 @@ final creditsSortiesTotalProvider = Provider<int>((ref) {
   return credits.fold(0, (somme, c) => somme + c.credit.value);
 });
 
-final retardsTopProvider = StreamProvider<List<RetardAvecNom>>(
-  (ref) => ref.watch(databaseProvider).watchRetardsAvecNom(),
+/// Carte « En retard » de la session sélectionnée (retour 30/12) : uniquement
+/// les obligations des mois ouverts de cette session, plus la lecture globale.
+final retardsSessionProvider = StreamProvider.family<List<RetardAvecNom>, int>(
+  (ref, sessionId) =>
+      ref.watch(databaseProvider).watchRetardsAvecNomDe(sessionId),
 );
 
 /// Garde du verdict « toutes les familles sont à jour » (suivi 6.1, 6.5) :

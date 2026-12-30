@@ -638,8 +638,8 @@ void main() {
     final f = await famille('Rakoto');
     final ac = await cotiser(f, s);
     await obliger(adhesionId: ac, moisId: mois, baremeId: bar, du: 124000);
-    // Effectif au 01/01/2027 = 8 : 6 stables + 2 entrées du jour ; la sortie
-    // du jour compte en sorties mais pas dans l'effectif.
+    // Effectif au 01/01/2027 = 9 : 6 stables + 2 entrées du jour + la sortie
+    // du jour (6.7 : le mois de sortie compte, P est encore une tête).
     for (var i = 0; i < 6; i++) {
       await adherer(await personne('S$i'), f, debutEffet: DateTime(2026, 1, 1));
     }
@@ -672,7 +672,7 @@ void main() {
         matching: find.text(
           AppTexts.projectionDu(
             AppFormats.montant(124000),
-            AppFormats.montant(128000),
+            AppFormats.montant(9 * 16000),
           ),
         ),
       ),

@@ -43,6 +43,10 @@ class StatutObligationConverter extends _EnumText<StatutObligation> {
   const StatutObligationConverter() : super(StatutObligation.values);
 }
 
+class StatutLigneObligationConverter extends _EnumText<StatutLigneObligation> {
+  const StatutLigneObligationConverter() : super(StatutLigneObligation.values);
+}
+
 class StatutEcritureConverter extends _EnumText<StatutEcriture> {
   const StatutEcritureConverter() : super(StatutEcriture.values);
 }

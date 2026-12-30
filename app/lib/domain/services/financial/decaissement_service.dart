@@ -131,10 +131,21 @@ class DecaissementService {
         )
         .toList();
     if (couvrantes.isEmpty) {
-      throw ValidationError(
-        'Aucune session ne couvre le ${_jour(date)} : le décaissement doit '
-        'être rattaché à une session (date de saisie : ${_jour(aujourdhui)}).',
-      );
+      // 6.7 T5 (#4) : le refus nomme la borne UTILISABLE, pas seulement la
+      // date fautive — le plus récent jour de session encore rattachable.
+      final bornes = (await _sessions.tout())
+          .where((s) => s.statut != StatutSession.brouillon)
+          .map((s) => s.dateFin)
+          .toList();
+      final derniere = bornes.isEmpty
+          ? null
+          : bornes.reduce((a, b) => a.isAfter(b) ? a : b);
+      final borne = derniere == null
+          ? 'Aucune session validée ne peut accueillir ce décaissement.'
+          : 'Aucune session ne couvre le ${_jour(date)} : la borne la plus '
+                'récente utilisable est le ${_jour(derniere)} (date de saisie '
+                ': ${_jour(aujourdhui)}).';
+      throw ValidationError(borne);
     }
     return couvrantes.first.id!;
   }

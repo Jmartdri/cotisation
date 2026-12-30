@@ -165,7 +165,7 @@ void main() {
     expect(find.byType(VerrouPage), findsOneWidget);
     expect(find.text(AppTexts.verrouSaisiePin), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
-    expect(find.text(AppTexts.sessionDuJour), findsNothing);
+    expect(find.byKey(const Key('carte-session-courante')), findsNothing);
     await coquePropre(tester, c, db);
   });
 
@@ -243,7 +243,12 @@ void main() {
           .evaluate()
           .isNotEmpty;
       final navigation = find.byType(NavigationBar).evaluate().isNotEmpty;
-      accueilVu = find.text(AppTexts.sessionDuJour).evaluate().isNotEmpty;
+      // 30/12 : « Session en cours » a laissé place au libellé de la session —
+      // la clé de carte est le marqueur d'accueil stable.
+      accueilVu = find
+          .byKey(const Key('carte-session-courante'))
+          .evaluate()
+          .isNotEmpty;
       if (transitoire) transitoireVu = true;
       if (!porte && !transitoire && !accueilVu && !navigation) blancVu = true;
     }
@@ -288,7 +293,7 @@ void main() {
     expect(find.text(AppTexts.verrouSaisiePin), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.text(AppTexts.accueil), findsNothing);
-    expect(find.text(AppTexts.sessionDuJour), findsNothing);
+    expect(find.byKey(const Key('carte-session-courante')), findsNothing);
   });
 
   testWidgets('restauration a froid : rien de la coque ne se peint avant '
@@ -325,7 +330,7 @@ void main() {
 
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.text(AppTexts.accueil), findsNothing);
-    expect(find.text(AppTexts.sessionDuJour), findsNothing);
+    expect(find.byKey(const Key('carte-session-courante')), findsNothing);
     expect(find.text(AppTexts.ouvertureEnCours), findsNothing);
     expect(find.byType(VerrouPage), findsOneWidget);
     await coquePropre(tester, c, db);
@@ -353,7 +358,7 @@ void main() {
     // deux frames).
     expect(find.text(AppTexts.ouvertureEnCours), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
-    expect(find.text(AppTexts.sessionDuJour), findsNothing);
+    expect(find.byKey(const Key('carte-session-courante')), findsNothing);
 
     // Puis on attends S01 FRAME PAR FRAME : le PREMIER frame où le marqueur
     // d'accueil apparaît est enregistré — l'ordre A23 se joue LÀ, pas après
@@ -366,7 +371,10 @@ void main() {
     var vusAuPremierFrame = false;
     for (var i = 0; i < 600; i++) {
       await tester.pump(const Duration(milliseconds: 50));
-      if (find.text(AppTexts.sessionDuJour).evaluate().isNotEmpty) {
+      if (find
+          .byKey(const Key('carte-session-courante'))
+          .evaluate()
+          .isNotEmpty) {
         vusAuPremierFrame = true;
         break;
       }

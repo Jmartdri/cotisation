@@ -14,8 +14,9 @@ import '../theme/app_dims.dart';
 /// distinction ne repose jamais sur la seule couleur.
 ///
 /// Deux usages, un seul widget : [MonthStrip] (contrat S20 — liste de
-/// `SessionMois`, clé `month-strip`, inchangé depuis 6.4) et [MonthStrip.etats]
-/// (S04 famille — pastilles décrites par [PuceMois], clé posée par l'appelant).
+/// `SessionMois`, clé `month-strip`) et [MonthStrip.etats] (S04 famille —
+/// pastilles décrites par [PuceMois], clé posée par l'appelant). Les deux
+/// rangées passent à la ligne (Wrap) : tous les mois visibles sans glisser.
 class MonthStrip extends StatelessWidget {
   const MonthStrip({required this.mois, super.key}) : etats = null;
 
@@ -44,25 +45,23 @@ class MonthStrip extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final m in ordonnes)
-                Padding(
-                  padding: const EdgeInsets.only(right: AppSpacing.xs),
-                  child: Tooltip(
-                    message: AppFormats.mois(m.debut),
-                    child: _Puce(
-                      etiquette: AppTexts.moisCourt[m.debut.month - 1],
-                      ouvert: m.statut == StatutSessionMois.ouvert,
-                      plein: scheme.primaryContainer,
-                      cernee: scheme.outlineVariant,
-                    ),
-                  ),
+        // Tous les mois visibles d'un coup : les pastilles passent à la
+        // ligne quand la largeur manque (plus de scroll horizontal).
+        Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xs,
+          children: [
+            for (final m in ordonnes)
+              Tooltip(
+                message: AppFormats.mois(m.debut),
+                child: _Puce(
+                  etiquette: AppTexts.moisCourt[m.debut.month - 1],
+                  ouvert: m.statut == StatutSessionMois.ouvert,
+                  plein: scheme.primaryContainer,
+                  cernee: scheme.outlineVariant,
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
         const SizedBox(height: AppSpacing.xs),
         Row(
@@ -91,20 +90,18 @@ class MonthStrip extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final p in puces)
-                Padding(
-                  padding: const EdgeInsets.only(right: AppSpacing.xs),
-                  child: Tooltip(
-                    message: p.tooltip,
-                    child: _PuceEtat(puce: p),
-                  ),
-                ),
-            ],
-          ),
+        // Tous les mois visibles d'un coup : les pastilles passent à la
+        // ligne quand la largeur manque (plus de scroll horizontal).
+        Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xs,
+          children: [
+            for (final p in puces)
+              Tooltip(
+                message: p.tooltip,
+                child: _PuceEtat(puce: p),
+              ),
+          ],
         ),
         const SizedBox(height: AppSpacing.xs),
         Wrap(
