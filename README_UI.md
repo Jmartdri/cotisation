@@ -71,7 +71,7 @@ Un statut combine **toujours** couleur, icône et mot.
 | --- | --- | --- |
 | `AmountText` | montant en chiffres tabulaires + unité | tous |
 | `StatusPill` | pastille de statut (couleur, icône, texte) | S02, S04–S06, S11, S15, S23 |
-| `MonthStrip` | frise horizontale des mois de la session | S04, S20 |
+| `MonthStrip` | frise des mois de la session (mois tous visibles, à la ligne — pas de scroll) | S04, S20 |
 | `MoneyKeypad` | pavé numérique propre, sans décimale, touche `000` | S07, S13, S18, S22 |
 | `ImpactPreview` | aperçu d'effet : date d'effet + ancien → nouveau montant | S03, S09, S10, S12, S22, S23 |
 | `AllocationPreview` | ventilation mois par mois + crédit reporté | S13, S15 |
@@ -137,7 +137,7 @@ Plus ────── S19 ── S20 Sessions ── S21 Session, S22 Tarif, S
 | `/accueil` | S01 | onglet |
 | `/familles` | S02 | onglet |
 | `/familles/nouvelle` | S03 | plein écran |
-| `/familles/:id?tab=mois\|membres\|argent` | S04, S05, S08, S11 | écran à onglets |
+| `/familles/:id?tab=mois\|membres\|argent\|audit` | S04, S05, S08, S11, S29 | écran à onglets |
 | `/familles/:id/mois/:moisId` | S06 | feuille |
 | `/familles/:id/mois/:moisId/corriger` | S07 | feuille |
 | `/familles/:id/membres/ajouter`, `.../retirer/:personneId`, `.../transferer/:personneId` | S09, S10 | feuilles |
@@ -240,7 +240,8 @@ Plus ────── S19 ── S20 Sessions ── S21 Session, S22 Tarif, S
 │ (i) Au 1er avril : +1 membre   │
 │     → 40 Ar par mois           │
 ├────────────────────────────────┤
-│  Mois      Membres      Argent │
+│  Mois   Membres   Transactions│
+│                    Audit      │
 │  ────                          │
 │  (contenu de l'onglet)         │
 ├────────────────────────────────┤
@@ -249,7 +250,7 @@ Plus ────── S19 ── S20 Sessions ── S21 Session, S22 Tarif, S
 ```
 
 - **Trois chiffres** : reste dû (ambre si > 0), crédit (bleu si > 0), cotisation mensuelle (« 3 × 10 » en sous-titre).
-- **`MonthStrip`** : une pastille par mois de la session ; tap → S06 du mois.
+- **`MonthStrip`** : une pastille par mois de la session, **toutes visibles d'un coup** (elles passent à la ligne, aucun geste à faire — retour 30/12) ; tap → S06 du mois.
 - **Bandeau de changements à venir** (masqué s'il n'y en a pas) : membres entrants ou sortants, nouveau tarif.
 - **Barre d'actions fixe** : `Versement` (principal, ouvre S13 avec la famille choisie), `+ Membre` (S09), menu `⋯`.
 - **Menu `⋯`** : Rembourser le crédit (S18, motif `rembourse_credit`) · Décaisser un secours (S18) · Modifier le nom (A5, petite feuille, tracé dans l'audit) · Résilier la famille (S12) · Historique de la famille (S25 filtré).
@@ -354,14 +355,26 @@ Si le membre est le dernier de F : bandeau « F n'aura plus de membre » avec la
 
 ---
 
-### S11 — Fiche famille, onglet Argent
+### S11 — Fiche famille, onglet Transactions
 **But** : voir les flux d'argent de la famille. Données : G4 (limité à la famille). Flux : F6, F7.
+
+*(Renommé « Argent » → « Transactions » le 30/12 à la demande du terrain ; l'ancien lien `?tab=argent` continue de fonctionner.)*
 
 - Bloc **Crédit** en tête : montant, bouton « Rembourser » (S18, motif `rembourse_credit`), masqué si crédit = 0.
 - Contrôle segmenté : **Tout · Versements · Décaissements**.
 - `LedgerRow` : date, libellé (payeur ou motif), montant signé (+ entrée, − sortie), statut.
 - Une écriture **annulée** est grisée et barrée ; une écriture ressaisie affiche « remplace le versement du 12 janv. ».
 - Tap → S15.
+
+---
+
+### S29 — Fiche famille, onglet Audit *(ajouté 30/12 à la demande du terrain)*
+**But** : lire l'histoire tracée de la famille sans quitter sa fiche. Données : G6 (journal d'audit), lecture de la famille.
+
+- Onglet **après « Transactions »** ; lecture **seule** — aucune action sur le journal (règle 31 : le journal ne se corrige pas).
+- Une ligne par événement concernant la famille, **du plus récent au plus ancien** : date, opération, champs changés (avant → après), motif, auteur — même présentation que S25.
+- Rafraîchi **tout seul** après chaque action tracée sur la famille (sortie de session, réintégration, membre, virement…).
+- État vide : « Aucun événement d'audit pour cette famille. »
 
 ---
 
@@ -527,7 +540,7 @@ Liste de lignes, avec badges :
 ### S20 — Sessions et tarif
 **But** : piloter la session. Données : G5. Flux : F8, F9.
 
-- **Carte « Session active »** : libellé, période, `MonthStrip` global (mois ouverts et à venir), familles inscrites, dû mensuel total.
+- **Carte « Session active »** : libellé, période, `MonthStrip` global (mois ouverts et à venir, tous visibles à la ligne), familles inscrites, dû mensuel total.
 - **Carte « Tarif par tête »** : « 10 Ar depuis janv. », bouton « Changer le tarif » (S22), historique dépliable (montant, période).
 - **Carte « Brouillon »** (si existant) : « Session 2027 · 38 / 42 familles reconduites », bouton « Continuer » (S23).
 - Liste des sessions clôturées, en lecture seule.
@@ -625,7 +638,7 @@ Liste de lignes, avec badges :
 
 ---
 
-### S28 — Échéancier de session : tableau de contrôle *(spécifié 30/12, à réaliser — remplace la liste « ouvert / à venir » actuelle)*
+### S28 — Échéancier de session : tableau de contrôle *(spécifié et réalisé 30/12 — remplace la liste « ouvert / à venir »)*
 **But** : surveiller la session échéance par échéance ; voir où l'argent manque et **qui appeler**, avant même de regarder les factures. Données : mois de la session, obligations par famille, effectifs figés.
 
 - Une ligne par **échéance de la session** (mois), du plus récent à l'ancien. La ligne porte : le statut (couleur seulement, cf. légende), **montant prévu · montant perçu** et le reliquat, **statistiques membres** (têtes facturées ce mois-là) et familles (total, soldées, partielles, en attente, en recouvrement).

@@ -199,6 +199,37 @@ la session » opérationnelle, crédit et reçu n° 1 conformes, caisse juste.
 
 ---
 
+## R11 — Retour terrain sur 1.6.0 (30/12) — échéances, statuts, onglets
+
+**Retour** (utilisateur, téléphone réel) : lecture des échéances et des statuts.
+Tout a été tranché le jour même : règles 32–37 et décisions D37–D42
+(README §3.8 et §6), écran S28 et onglet S29 (README_UI).
+
+1. Vocabulaire des statuts de mois d'une famille (À venir · En attente ·
+   Partiel · Soldé · En recouvrement · Annulée) → **règle 32, D37**.
+2. « En recouvrement » (dette d'une famille sortie, même partiellement payée) :
+   compte dans le prévu, distinct dans le détail → **règle 33, D38**.
+3. « Annulée » seulement par action manuelle → **règle 34, D39**.
+4. Une famille sortie voyait des mois « À venir / En attente » qu'elle ne paiera
+   jamais → **règles 35 et 37, D40 et D42** ; corrigé (fiche famille comme
+   échéancier n'affichent que ce qui existe).
+5. Date de sortie acceptée après la fin de session → **règle 36, D41** ; bloqué
+   (domaine + date proposée plafonnée).
+6. Écran Échéancier indigent (liste « ouvert / à venir ») → **écran S28**,
+   tableau de contrôle : par mois prévu · perçu · reliquat, stats familles et
+   têtes, légende de couleurs, tap → familles groupées par statut (recouvrement
+   étiqueté) — **réalisé**.
+7. Frises des mois (fiche famille et fiche session) : tous les mois visibles
+   d'un coup, à la ligne, sans glisser — **réalisé**.
+8. Onglet « Argent » → **« Transactions »** ; nouvel onglet **« Audit »** après
+   lui (S29) : histoire tracée de la famille, lecture seule — **réalisé**.
+9. Vérification de l'empilement échéancier → famille → détail du mois : chaque
+   retour dépile un cran, rien ne s'empile — **épinglé par test**.
+
+**État R11** : **traité** le jour même (lot 6.7).
+
+---
+
 ## Synthèse — décisions en attente
 
 | # | Sujet | Arbitrage | Proposition |
