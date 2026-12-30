@@ -10,6 +10,7 @@ import '../data/datasources/database.dart'
         TransactionEntry;
 import '../domain/models/adhesion_famille.dart';
 import '../domain/models/famille.dart';
+import '../domain/models/ligne_audit.dart';
 import '../domain/models/personne.dart';
 import '../domain/models/session.dart';
 import '../domain/services/famille_service.dart';
@@ -232,4 +233,14 @@ final tarifAuProvider = FutureProvider.family<int?, DateTime>((ref, date) {
 final dateSortieFamilleProvider = StreamProvider.family<DateTime?, int>(
   (ref, familleId) =>
       ref.watch(databaseProvider).watchDateSortieFamille(familleId),
+);
+
+/// Onglet Audit de la fiche : histoire de la famille (lignes `Famille` de la
+/// famille + `Personne` de ses membres, même filtre que S25), la plus récente
+/// en haut. Le flux Drift porte `readsFrom` sur `journal_audits` : une action
+/// tracée rafraîchit l'onglet tout seul.
+final auditFamilleProvider = StreamProvider.family<List<LigneAudit>, int>(
+  (ref, familleId) => ref
+      .watch(journalAuditRepositoryProvider)
+      .watch(JournalFiltre(familleId: familleId)),
 );

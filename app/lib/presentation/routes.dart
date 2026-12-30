@@ -284,6 +284,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             // session est l'étape suivante (la feuille dit elle-même quand
             // aucune session ne se propose).
             inscritMaintenant: state.uri.queryParameters['inscrire'] == '1',
+            // Onglet demandé ; `?tab=argent` reste valable (ancien libellé).
+            ongletInitial: state.uri.queryParameters['tab'],
           ),
         ),
       ),

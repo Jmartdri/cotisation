@@ -21,7 +21,7 @@ import 'coque_test_helper.dart';
 /// S04 (6.5) — Fiche famille en hub : en-tête à trois chiffres (égal aux
 /// lectures drift relues après un encaissement partiel RÉEL), frise des mois
 /// de la famille (4 états distincts + légende), bandeau de changements à
-/// venir, onglets Mois·Membres·Argent sur données réelles, barre d'actions
+/// venir, onglets Mois·Membres·Transactions·Audit sur données réelles, barre d'actions
 /// fixe et menu ⋯, état sortie conforme. Horloge figée au 20/11/2026 :
 /// décembre 2026 est le premier mois non ouvert.
 void main() {
@@ -418,7 +418,7 @@ void main() {
   // --- 4. Onglets : contenu réel du semis -------------------------------------
 
   testWidgets(
-    'onglets Mois·Membres·Argent commutent et montrent les données du semis',
+    'onglets Mois·Membres·Transactions·Audit commutent et montrent les données du semis',
     (tester) async {
       final semis1 = await semis();
       await encaisser(semis1.f, semis1.idRana, 20000);
@@ -429,7 +429,7 @@ void main() {
 
       expect(find.byKey(const Key('onglet-mois')), findsOneWidget);
       expect(find.byKey(const Key('onglet-membres')), findsOneWidget);
-      expect(find.byKey(const Key('onglet-argent')), findsOneWidget);
+      expect(find.byKey(const Key('onglet-transactions')), findsOneWidget);
 
       // Onglet par défaut (Mois) : les mois de la session, mois lus.
       expect(find.text(AppFormats.mois(DateTime(2026, 10, 1))), findsOneWidget);
@@ -441,8 +441,8 @@ void main() {
       expect(find.text('Rana'), findsOneWidget);
       expect(find.text('Bina'), findsOneWidget);
 
-      // Onglet Argent : le versement réel du semis (ledger sobre).
-      await tester.tap(find.byKey(const Key('onglet-argent')));
+      // Onglet Transactions : le versement réel du semis (ledger sobre).
+      await tester.tap(find.byKey(const Key('onglet-transactions')));
       await tester.pumpAndSettle();
       expect(find.byKey(Key('mouvement-versement-${v.id}')), findsOneWidget);
       expect(find.text('+${AppFormats.montant(v.montant)}'), findsOneWidget);

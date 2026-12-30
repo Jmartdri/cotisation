@@ -613,7 +613,13 @@ abstract final class AppTexts {
   // Onglets de la fiche famille (hub S04).
   static const String ongletMois = 'Mois';
   static const String ongletMembres = 'Membres';
-  static const String ongletArgent = 'Argent';
+  static const String ongletTransactions = 'Transactions';
+  static const String ongletAudit = 'Audit';
+
+  /// État vide de l'onglet Audit de la fiche famille (le journal ne se corrige
+  /// pas — lecture seule).
+  static const String auditAucuneLigneFamille =
+      'Aucun événement d’audit pour cette famille.';
 
   // Famille sortie (A7 : « Réactiver » n'existe pas, O3 non tranché).
   static String familleSortieLe(String date) => 'Famille sortie le $date';

@@ -24,6 +24,7 @@ import '../../domain/values/motifs.dart';
 import '../../domain/values/statuts.dart';
 import '../active_session_provider.dart'
     show sessionCouranteProvider, sessionsClasseesProvider, sessionsProvider;
+import '../audit_page.dart' show TuileAudit;
 import '../auth_controller.dart' show auteurIdCourant;
 import '../caisse_controllers.dart' show TypeEcriture;
 import '../corriger_mois_feuille.dart';
@@ -40,18 +41,32 @@ import '../versement_controllers.dart' show retardsFamillesProvider;
 
 /// S04 — Fiche famille en HUB (6.5) : en-tête à trois chiffres (lectures
 /// seules), frise des mois de la famille, bandeau de changements à venir,
-/// onglets Mois · Membres · Argent, barre d'actions fixe (Versement ·
-/// + Membre · ⋯). Famille sortie : en-tête grisé, bandeaux date et crédit
-/// en attente, « + Membre » masqué, Versement conservé (recouvrement).
+/// onglets Mois · Membres · Transactions · Audit, barre d'actions fixe
+/// (Versement · + Membre · ⋯). Famille sortie : en-tête grisé, bandeaux date,
+/// crédit en attente, « + Membre » masqué, Versement conservé (recouvrement).
 /// Consultation éternelle (D19).
 class FamilleDetailPage extends ConsumerStatefulWidget {
   const FamilleDetailPage({
     required this.familleId,
     this.inscritMaintenant = false,
+    this.ongletInitial,
     super.key,
   });
 
   final int familleId;
+
+  /// Onglet demandé par l'URL (`?tab=`) : `mois` (défaut), `membres`,
+  /// `transactions` — `argent` accepté par compatibilité (ancien libellé) —
+  /// ou `audit`. Une valeur inconnue tombe sur Mois, jamais un crash.
+  final String? ongletInitial;
+
+  /// Index de l'onglet demandé (ordre : Mois · Membres · Transactions · Audit).
+  int get indexOngletInitial => switch (ongletInitial) {
+    'membres' => 1,
+    'transactions' || 'argent' => 2,
+    'audit' => 3,
+    _ => 0,
+  };
 
   /// T13 (terrain 29/12) : la création de famille mène ici avec le drapeau
   /// posé — l'adhésion à la session est l'étape suivante (la feuille se pose
@@ -125,7 +140,8 @@ class _FamilleDetailPageState extends ConsumerState<FamilleDetailPage> {
         ),
       ),
       body: DefaultTabController(
-        length: 3,
+        length: 4,
+        initialIndex: widget.indexOngletInitial,
         child: Column(
           children: [
             Expanded(
@@ -144,7 +160,11 @@ class _FamilleDetailPageState extends ConsumerState<FamilleDetailPage> {
               tabs: const [
                 Tab(key: Key('onglet-mois'), text: AppTexts.ongletMois),
                 Tab(key: Key('onglet-membres'), text: AppTexts.ongletMembres),
-                Tab(key: Key('onglet-argent'), text: AppTexts.ongletArgent),
+                Tab(
+                  key: Key('onglet-transactions'),
+                  text: AppTexts.ongletTransactions,
+                ),
+                Tab(key: Key('onglet-audit'), text: AppTexts.ongletAudit),
               ],
             ),
             Expanded(
@@ -153,6 +173,7 @@ class _FamilleDetailPageState extends ConsumerState<FamilleDetailPage> {
                   _ongletMois(context, ref),
                   _ongletMembres(context, ref, famille),
                   _ongletArgent(context, ref),
+                  _ongletAudit(context, ref),
                 ],
               ),
             ),
@@ -727,6 +748,12 @@ class _FamilleDetailPageState extends ConsumerState<FamilleDetailPage> {
   /// la mention « remplace le versement du … ». Tap → feuille S15 (existante).
   Widget _ongletArgent(BuildContext context, WidgetRef ref) {
     return _OngletArgent(familleId: familleId);
+  }
+
+  /// Onglet Audit : histoire de la famille (lecture seule stricte — le journal
+  /// ne se corrige pas), la plus récente en haut, mêmes tuiles que S25.
+  Widget _ongletAudit(BuildContext context, WidgetRef ref) {
+    return _OngletAudit(familleId: familleId);
   }
 
   // ------------------------------------------------- barre d'actions fixe
@@ -2911,6 +2938,37 @@ class _OngletArgentState extends ConsumerState<_OngletArgent> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Onglet Audit de la fiche : les lignes du journal qui concernent la famille
+/// (les siennes + celles de ses membres — même lecture et même présentation
+/// que S25), la plus récente en haut. Lecture seule stricte : aucune action
+/// ne part d'ici, le journal ne se corrige pas.
+class _OngletAudit extends ConsumerWidget {
+  const _OngletAudit({required this.familleId});
+
+  final int familleId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lignes = ref.watch(auditFamilleProvider(familleId));
+    return lignes.when(
+      loading: () => const SizedBox.shrink(),
+      error: (e, _) => Center(child: Text(messageErreur(e))),
+      data: (liste) => liste.isEmpty
+          ? Center(
+              child: EmptyState(
+                key: const Key('etat-vide-audit'),
+                message: AppTexts.auditAucuneLigneFamille,
+              ),
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
+              itemCount: liste.length,
+              itemBuilder: (context, i) => TuileAudit(ligne: liste[i]),
+            ),
     );
   }
 }
