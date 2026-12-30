@@ -57,10 +57,13 @@ Un statut combine **toujours** couleur, icône et mot.
 | Partiel | ambre | demi-cercle | `manque 5` |
 | En attente (rien payé) | rouge doux | point plein | `à payer` |
 | À venir (mois non ouvert) | gris, contour pointillé | calendrier | `avril` |
-| Annulé (dû net à 0) | gris | trait barré | `annulé` |
+| Annulé (action manuelle seulement, D39) | gris | trait barré | `annulé` |
+| **En recouvrement (famille sortie, D37)** | rouge doux en **ruban/bordure** seulement | billet | `recouvrement` |
 | Crédit | bleu | plus | `crédit 55` |
 | Famille sortie | gris | porte | `sortie` |
 | Brouillon | hachuré | crayon | `brouillon` |
+
+**Lecture par couleur (terrain 30/12)** : dans les listes d'échéances, le statut se lit par **légende en haut d'écran + ruban ou bordure colorée de la ligne** — pas de pastille-texte répétée sur chaque ligne, pas de fond coloré (UI fine).
 
 ### 1.5 Composants partagés
 
@@ -125,6 +128,7 @@ Caisse ──── S17 ── S15 Écriture, S18 Décaissement
 Plus ────── S19 ── S20 Sessions ── S21 Session, S22 Tarif, S23 Reconduction
                  ├─ S24 Personnes
                  ├─ S25 Journal d'audit
+                 ├─ S28 Échéancier de session (tableau de contrôle)
                  └─ S26 Réglages et sauvegarde         (S27 Verrouillage : au lancement)
 ```
 
@@ -148,6 +152,7 @@ Plus ────── S19 ── S20 Sessions ── S21 Session, S22 Tarif, S
 | `/plus/sessions/:id/tarif` | S22 | feuille |
 | `/plus/sessions/:id/reconduction` | S23 | assistant |
 | `/plus/personnes`, `/plus/audit`, `/plus/reglages` | S24, S25, S26 | écrans |
+| `/plus/echeancier` | S28 | écran |
 | `/verrouillage` | S27 | plein écran |
 
 ---
@@ -617,6 +622,17 @@ Liste de lignes, avec badges :
 
 ### S27 — Verrouillage
 Écran plein au lancement et à la reprise après le délai choisi : PIN à 4–6 chiffres ou biométrie (`local_auth`). Après déverrouillage, l'application exécute le **rattrapage d'ouverture des mois** (A23) puis affiche S01.
+
+---
+
+### S28 — Échéancier de session : tableau de contrôle *(spécifié 30/12, à réaliser — remplace la liste « ouvert / à venir » actuelle)*
+**But** : surveiller la session échéance par échéance ; voir où l'argent manque et **qui appeler**, avant même de regarder les factures. Données : mois de la session, obligations par famille, effectifs figés.
+
+- Une ligne par **échéance de la session** (mois), du plus récent à l'ancien. La ligne porte : le statut (couleur seulement, cf. légende), **montant prévu · montant perçu** et le reliquat, **statistiques membres** (têtes facturées ce mois-là) et familles (total, soldées, partielles, en attente, en recouvrement).
+- Le **prévu compte tout**, y compris la dette « en recouvrement » des familles sorties (D38) ; le détail les affiche **à part**.
+- Tap sur une échéance → familles **groupées par statut** (à payer → partielles → **à recouvrer** en tête d'appel), puis tap famille → sa fiche. Un mois **à venir** n'a pas de détail : il n'existe encore rien à lister.
+- **Légende des couleurs en haut d'écran** ; la ligne porte un **ruban / bordure colorée**, jamais de pastille-texte répétée ni de fond coloré (UI fine, terrain 30/12).
+- Vocabulaire des statuts : D37 (À venir · En attente · Partiel · Soldé · En recouvrement · Annulée).
 
 ---
 

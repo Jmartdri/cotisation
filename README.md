@@ -192,6 +192,14 @@ SoldeFamille (= vue, pas une table)
     - **Obligations** : jamais modifiées en place ; le dû ne baisse que par **ajustement** tracé (règle 25), y compris pour la régularisation (règle 7).
     - **Autres objets** (adhésions, personnes, session en brouillon…) : **modification directe**, mais **chaque objet touché est tracé** dans le `JournalAudit` (qui, quoi, quand, avant/après).
 
+### 3.8 Échéances de session : statuts et « en recouvrement » (terrain 30/12)
+32. **Vocabulaire unique des échéances** (moteur, écrans, légende) : **À venir** (mois pas encore ouvert) · **En attente** (dû, non payé, dans les délais) · **Partiel** (paiement partiel) · **Soldé** (tout est payé) · **En recouvrement** · **Annulée**.
+33. **En recouvrement** = reste dû d'une famille **sortie de la session ou résiliée** : sa dette **demeure exigible même partiellement payée** (règle 28), mais elle ne cotise plus. Elle **compte dans le total « prévu »** de l'échéance et se **distingue dans le détail** (D38).
+34. **Annulée ne vient que d'une action manuelle** (§4.7 ou annulation explicite d'une facture d'une famille) : ni la sortie ni une adhésion ne produisent jamais de mois annulé. Les échéances **futures** d'une famille sortie ne sont **jamais créées** (règles 12 et 27 — règle confirmée et gardée le 30/12) : il n'y a donc rien à annuler après une sortie.
+35. La fiche d'une famille ne doit **jamais afficher** un mois qu'elle ne paiera pas : au-delà de son `fin_effet` ou hors de ses périodes d'adhésion, aucun mois ne doit paraître « En attente » ou « À venir » (D40 — correction 30/12 : une famille sortie voyait encore des « échéances futures »).
+36. La date de **« Quitter la session »** ne peut pas être postérieure à la **date de fin de session** (refus nommant la fin) : on ne quitte pas une session finie.
+
+
 ---
 
 ## 4. Comportements (workflows)
@@ -310,7 +318,7 @@ Contrôle : 150 − 105 − 15 = 30. Variantes :
 
 ---
 
-## 6. Journal des décisions (D1–D34)
+## 6. Journal des décisions (D1–D41)
 
 Toujours exprimé à l'actuel : une décision modifiée est réécrite, une décision abrogée est retirée.
 
@@ -350,6 +358,13 @@ Toujours exprimé à l'actuel : une décision modifiée est réécrite, une déc
 | D32 | **Deux motifs de remboursement** : `rembourse_credit` et `rembourse_cotisation` **débitent le crédit** et sont **plafonnés au crédit disponible** ; les autres motifs (secours, entraide…) sont sans effet sur le crédit et **indépendants des versements** ; `crédit = Σ versements − Σ imputations − Σ remboursements` | Le motif décide de l'effet sur les comptes ; un remboursement ne peut pas rendre le crédit négatif, alors qu'un secours peut dépasser les versements |
 | D33 | **Imputation = affectation automatique** d'une partie d'un versement à une obligation, `min(reste, dû net − payé)` ; payeur et opérateur ne désignent jamais rien | Ordre déterministe, aucun montant provisoire ; l'humain encaisse, la machine lettre |
 | D34 | **Ajustement d'obligation** : réduction tracée du dû, seule exception au dû figé, montant libre à la baisse ; l'excédent payé est **libéré vers le crédit** (imputations reprises les plus récentes d'abord). Seul = régularisation ; **couplé à un décaissement `rembourse_cotisation` dans une seule transaction** = remboursement d'une cotisation | Le dû reste explicable (`montant_due` d'origine + ajustements tracés) au lieu d'être réécrit ; un seul mécanisme couvre régularisation, remboursement partiel et remboursement total |
+| D35 | *(6.5, non porté ici sur le moment)* Passer l'horloge au-delà de `date_fin` ne clôture rien : statut `active` conservé, aucun dialog spontané — la clôture est une action de l'opérateur | Cycle de vie de la session laissé à l'opérateur |
+| D36 | *(6.5, non porté ici sur le moment)* Interrupteur « Inscrire à la session active » désactivé pour une famille hors session. **Abrogé 29/12 (6.7 T13)** : plus d'interrupteur — la création crée seulement, l'adhésion devient l'étape suivante ; une famille peut tenir **plusieurs sessions** (en cours et à venir) | Une étape franche et un aperçu du moteur valent mieux qu'un interrupteur qui mente |
+| D37 | **Vocabulaire unique des statuts d'échéance** : À venir · En attente · Partiel · Soldé · **En recouvrement** · Annulée (règle 32) | Une seule légende pour tous les écrans ; la dette des familles sorties se distingue sans s'effacer |
+| D38 | Le **recouvrement compte dans le « prévu »** du total de session et s'affiche **à part dans le détail** de l'échéance ; statut conservé même si la famille sortie a **partiellement payé** | Le recouvrement est une réalité visible, pas une comptabilité parallèle (écran S28) |
+| D39 | **`Annulée` seulement par action manuelle** (correction §4.7 ou annulation explicite) ; une sortie ne produit jamais de mois annulé — le futur n'est simplement jamais créé (règle 34) | « Annulée » = décision assumée de l'opérateur ; aucune écriture silencieuse |
+| D40 | La fiche famille (onglet Mois) ne montre **que les mois à sa couverture** : aucun mois « En attente » / « À venir » hors des périodes d'adhésion (règle 35) | Une fiche ne doit jamais laisser croire à une cotisation qui ne naîtra jamais |
+| D41 | La date de sortie de session ne peut pas dépasser la **date de fin de session** (refus nommant la fin) (règle 36) | On ne quitte pas une session finie ; aucune adhésion close à une date non sensée |
 
 ---
 
