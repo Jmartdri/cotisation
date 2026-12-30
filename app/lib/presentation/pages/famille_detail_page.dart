@@ -18,7 +18,8 @@ import '../../domain/models/famille.dart';
 import '../../domain/models/session.dart';
 import '../../domain/services/famille_service.dart' show FamilleDetail;
 import '../../domain/services/membership_service.dart' show MembershipService;
-import '../../domain/values/date_effects.dart' show moisSuivant, premierDuMois;
+import '../../domain/values/date_effects.dart'
+    show dateOnly, moisSuivant, premierDuMois;
 import '../../domain/values/motifs.dart';
 import '../../domain/values/statuts.dart';
 import '../active_session_provider.dart'
@@ -1959,10 +1960,19 @@ class _FeuilleQuitterSessionState
   bool _enCours = false;
   Object? _erreur;
 
+  /// Dernier jour proposable : aujourd'hui, jamais après la fin de session
+  /// (retour terrain 30/12 — la feuille proposait une date de sortie
+  /// postérieure à une session déjà finie).
+  DateTime get _dernierJour {
+    final fin = dateOnly(widget.session.dateFin);
+    final aujourdhui = dateOnly(widget.maintenant);
+    return fin.isBefore(aujourdhui) ? fin : aujourdhui;
+  }
+
   @override
   void initState() {
     super.initState();
-    _texte.text = AppFormats.date(widget.maintenant);
+    _texte.text = AppFormats.date(_dernierJour);
   }
 
   @override
@@ -1974,9 +1984,9 @@ class _FeuilleQuitterSessionState
   Future<void> _choisir() async {
     final choisie = await showDatePicker(
       context: context,
-      initialDate: _date ?? widget.maintenant,
+      initialDate: _date ?? _dernierJour,
       firstDate: DateTime(widget.maintenant.year - 5, 1, 1),
-      lastDate: widget.maintenant,
+      lastDate: _dernierJour,
       helpText: AppTexts.dateSortie,
     );
     if (choisie != null) {
@@ -1991,7 +2001,7 @@ class _FeuilleQuitterSessionState
   Future<void> _confirmer() async {
     setState(() => _enCours = true);
     try {
-      await widget.onConfirmer(_date ?? widget.maintenant);
+      await widget.onConfirmer(_date ?? _dernierJour);
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {

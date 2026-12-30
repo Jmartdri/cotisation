@@ -135,6 +135,72 @@ void main() {
   );
 
   testWidgets(
+    'session déjà finie : la feuille Quitter plafonne la date de sortie à la '
+    "fin de session (retour terrain 30/12 — elle proposait aujourd'hui)",
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      // Session close le 30/06/2026, horloge au 20/12/2026.
+      final s = await db
+          .into(db.sessions)
+          .insert(
+            SessionsCompanion.insert(
+              libelle: 'S-2026',
+              dateDebut: DateTime(2026, 1, 1),
+              dateFin: DateTime(2026, 6, 30),
+              nbMois: 6,
+              statut: StatutSession.active,
+            ),
+          );
+      final f = await db
+          .into(db.familles)
+          .insert(
+            FamillesCompanion.insert(
+              nom: 'Rabe',
+              dateCreation: DateTime(2026, 1, 1),
+              statut: StatutFamille.active,
+            ),
+          );
+      await db
+          .into(db.adhesionCotisations)
+          .insert(
+            AdhesionCotisationsCompanion.insert(
+              familleId: f,
+              sessionId: s,
+              dateDebut: DateTime(2026, 1, 1),
+              debutEffet: DateTime(2026, 1, 1),
+              statut: StatutAdhesionCotisation.active,
+            ),
+          );
+      await ouvrirFiche(tester, f);
+
+      await tester.tap(find.byKey(const Key('menu-plus-famille')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('menu-quitter-session')));
+      await tester.pumpAndSettle();
+
+      // La date affichée par défaut est la fin de session, jamais aujourd'hui.
+      final champ = tester.widget<TextFormField>(
+        find.byKey(const Key('champ-date-quitter')),
+      );
+      expect(champ.controller!.text, '30/06/2026');
+
+      await tester.tap(find.byKey(const Key('bouton-quitter-confirmer')));
+      await tester.pumpAndSettle();
+      final ligne = await db
+          .customSelect(
+            'SELECT statut, fin_effet FROM adhesion_cotisations WHERE id = 1',
+          )
+          .getSingle();
+      expect(ligne.read<String>('statut'), 'sortieFamille');
+      // Sortie au 30/06 → effet arrêté au 1ᵉʳ du mois de sortie (règle 6).
+      expect(ligne.read<DateTime>('fin_effet'), DateTime(2026, 6, 1));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'famille sortie : le menu propose « Réintégrer la famille » ; la feuille '
     'promet les mêmes personnes et une date de réintégration éditable',
     (tester) async {

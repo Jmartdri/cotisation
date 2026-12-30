@@ -570,6 +570,17 @@ class FamilleService {
     final session = await _sessions.parId(adhesion.sessionId);
     final libelle = session?.libelle ?? 'session ${adhesion.sessionId}';
     final reelle = dateOnly(dateSortie);
+    // Rempart (retour terrain 30/12) : on ne quitte pas une session après sa
+    // fin — la date saisie ne peut pas dépasser la date de fin de session.
+    if (session != null && reelle.isAfter(dateOnly(session.dateFin))) {
+      final f = dateOnly(session.dateFin);
+      final fin =
+          '${f.day.toString().padLeft(2, '0')}/'
+          '${f.month.toString().padLeft(2, '0')}/${f.year}';
+      throw ValidationError(
+        'La sortie ne peut pas être après la fin de la session ($fin).',
+      );
+    }
     await _familles.transaction(() async {
       await _familles.majAdhesionCotisation(
         adhesion.terminer(

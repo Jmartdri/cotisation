@@ -205,6 +205,38 @@ void main() {
   });
 
   test(
+    'T12 gardes — quitter à une date postérieure à la fin de la session est '
+    'refusé et nomme la fin : on ne peut pas quitter une session finie',
+    () async {
+      final s = await laSession(); // fin 31/05/2026, horloge déc. 2026.
+      final ids = await troisPersonnes();
+      final f = (await annuaire.creerFamille(
+        nom: 'Rabe',
+        membres: ids,
+        dateEntree: DateTime(2025, 9, 15),
+        sessionId: s,
+      )).famille.id!;
+
+      await expectLater(
+        annuaire.quitterSessionFamille(
+          familleId: f,
+          dateSortie: DateTime(2026, 12, 26),
+        ),
+        throwsA(
+          isA<ValidationError>().having(
+            (e) => e.message,
+            'message',
+            contains('31/05/2026'),
+          ),
+        ),
+      );
+      // Rien n'a été écrit : l'adhésion reste ouverte.
+      final ouverte = (await familles.adhesionsDeFamille(f)).single;
+      expect(ouverte.periode.finEffet, isNull);
+    },
+  );
+
+  test(
     'T11 — réintégrer une famille sortie ne change pas ses personnes : '
     'les périodes closes à la sortie sont rouvertes, la nouvelle adhésion '
     'naît au 1er du mois saisi, les mois antérieurs ne sont pas refacturés',
