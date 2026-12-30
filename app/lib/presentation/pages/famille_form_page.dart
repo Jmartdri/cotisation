@@ -1,18 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../composition/providers.dart';
 import '../../core/format/app_formats.dart';
 import '../../core/textes/app_texts.dart';
 import '../../core/theme/app_dims.dart';
 import '../../core/widgets/app_button.dart';
-import '../../core/widgets/impact_preview.dart';
 import '../../domain/models/personne.dart';
 import '../../domain/values/date_effects.dart' show premierDuMois;
-import '../../domain/values/statuts.dart';
-import '../active_session_provider.dart' show sessionCouranteProvider;
 import '../familles_controllers.dart';
-import '../sessions_controllers.dart' show baremeCourantProvider;
 import '../ui_mapper.dart';
 
 /// Création d'une famille (2.4) : nom + membres existants (recherche
@@ -31,12 +28,6 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
   final _recherche = TextEditingController();
   final _choisis = <Personne>{};
   bool _enCours = false;
-
-  /// D36 (tranchée 20/12) : « Inscrire à la session active », activé par
-  /// défaut ; décoché, la famille naît hors session (réintégration par la
-  /// reconduction). Jamais caché : désactivé avec explication quand aucune
-  /// session active n'existe.
-  bool _inscrire = true;
 
   /// 6.7 T5 (#2) : la sauvegarde sans membre ne doit plus revenir en silence.
   /// Posée par _enregistrer, rendue sous le champ membres, effacée dès qu'un
@@ -112,69 +103,6 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
     final resultats = terme.isEmpty
         ? const AsyncValue<List<Personne>>.data([])
         : ref.watch(recherchePersonnesProvider(terme));
-    // Aperçu d'effets (6.4) : tarif courant lu + premier mois facturé selon
-    // la règle 7 (6.7) — max(1ᵉʳ du mois courant, premier mois non ouvert
-    // de la session courante), la même autorité que le moteur. Formulaire
-    // incomplet — pas de membre ou pas de tarif — aucune ligne à rendre, pas
-    // de carte.
-    final tarif = ref.watch(baremeCourantProvider)?.montant.value;
-    // D36 : une session active existe-t-elle ? Sans elle l'interrupteur
-    // reste visible mais désactivé — l'explication se lit, rien ne se cache.
-    final session = ref.watch(sessionCouranteProvider);
-    final sessionActive = session?.statut == StatutSession.active;
-    // Échéancier en chargement ou tous les mois ouverts → null : la formule
-    // retombe sur le 1ᵉʳ du mois courant (jamais d'aperçu inventé).
-    final plancher = premierDuMois(ref.watch(horlogeProvider)());
-    // 6.7 T4 : l'effet suit la date saisie (règle 5 neuve) ; la règle 7
-    // glisse au premier mois non ouvert quand le mois choisi est déjà ouvert.
-    final entree = _entree ?? plancher;
-
-    // 6.7 (règle 5 neuve) : effet = 1ᵉʰ du mois SAISI ; la règle 7
-    // (glissade au premier mois non ouvert) ne vaut que pour la saisie
-    // par défaut — une date choisie est une saisie d’histoire, la
-    // facture annoncée est le 1ᵉʰ de cette date.
-    final effetMensuel = premierDuMois(entree);
-    // 6.7 T7 : une date tapée compte comme saisie — elle pose _entree comme le
-    // ferait le sélecteur ; sans frappe, le défaut reste régi par la règle 7.
-    final saisi = _entree != null;
-    final nonOuvert = session?.id == null
-        ? null
-        : ref.watch(premierMoisNonOuvertProvider(session!.id!));
-    // La carte ne se peint que sur une date exploitable : saisie valide (§1.7,
-    // la cause s'affiche sinon) et jamais future (le sélecteur ne la permet pas).
-    final entreeExploitable =
-        _erreurEntree == null && !effetMensuel.isAfter(plancher);
-    final effet = !entreeExploitable
-        ? null
-        : saisi || nonOuvert == null || !nonOuvert.isAfter(effetMensuel)
-        ? effetMensuel
-        : nonOuvert;
-    // Fenêtre du rattrapage (aperçu du moteur, E5) : du 1ᵉʰ du mois
-    // d'effet jusqu'à aujourd'hui. Par défaut, depuis le premier mois
-    // non ouvert — le moteur ne rattrape que des mois à venir de la
-    // famille ; une date saisie ouvre la fenêtre à son propre 1ᵉʰ.
-    final depuisMois = effet == null
-        ? null
-        : saisi
-        ? effetMensuel
-        : (nonOuvert ?? effet);
-    final inscrire = sessionActive && _inscrire;
-    // Rattrapage (E5) : lecture du moteur pour la date choisie. Une saisie
-    // invalide ne peint AUCUNE carte — jamais d'aperçu calculé sur une date fausse.
-    final rattrapage =
-        inscrire &&
-            depuisMois != null &&
-            session?.id != null &&
-            _choisis.isNotEmpty
-        ? ref.watch(
-            apercuRattrapageProvider((
-              sessionId: session!.id!,
-              familleId: null,
-              effet: depuisMois,
-              tetes: _choisis.length,
-            )),
-          )
-        : null;
     return Scaffold(
       appBar: AppBar(title: const Text(AppTexts.nouvelleFamille)),
       body: Form(
@@ -191,28 +119,10 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
                   : null,
             ),
             const SizedBox(height: AppSpacing.m),
-            ListTile(
-              key: const Key('interrupteur-inscrire-session'),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text(AppTexts.inscrireSessionActive),
-              subtitle: inscrire
-                  ? null
-                  : const Text(AppTexts.explicationHorsSession),
-              trailing: Switch(
-                value: inscrire,
-                onChanged: sessionActive
-                    ? (v) => setState(() => _inscrire = v)
-                    : null,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.m),
-            // 6.7 T4/T7 : la date d'entrée se saisit en dur (jj/MM/aaaa, frappe qui
-            // REMPLACE) ou au sélecteur français ; invalide ferme le bouton, cause sous le champ.
-            // T10 (terrain 29/12) : la date se saisit AUSSI hors session —
-            // la famille naît à la date choisie, pas à « aujourd'hui » imposé.
-            // 29/12 (question terrain) : le libellé dit ce qu'elle fait — une
-            // seule date pour la naissance de la famille ET son entrée session.
+            // T13 (terrain 29/12) : créer ne fait QUE créer — l'adhésion à la
+            // session est l'étape suivante (feuille « Inscrire à la session »
+            // de la fiche, ouverte tout de suite après). La date ci-dessous
+            // est la date de CRÉATION de la famille.
             TextFormField(
               key: const Key('champ-date-entree'),
               controller: _entreeTexte,
@@ -312,42 +222,8 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
-            if (_choisis.isNotEmpty &&
-                tarif != null &&
-                inscrire &&
-                effet != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.m),
-                child: ImpactPreview(
-                  // 6.6 (D1) : la carte annonce le PREMIER MOIS FACTURÉ
-                  // (règle 7), plus « effet le 1er du mois prochain » peint à
-                  // la date du jour ; le total reste têtes × tarif courant.
-                  // 6.7 T4 : la ligne rattrapage lit l'aperçu du moteur (E5),
-                  // jamais une estimation peinte par l'écran.
-                  lignes: [
-                    AppTexts.impactCreationFamille(
-                      AppTexts.premiereFactureLe(effet),
-                      _choisis.length,
-                      AppFormats.montant(tarif).replaceFirst(' Ar', ''),
-                      AppFormats.montant(_choisis.length * tarif),
-                    ),
-                    if (rattrapage != null)
-                      ...switch (rattrapage) {
-                        AsyncData(:final value)
-                            when value.nbMois > 0 && value.totalBrut > 0 =>
-                          [
-                            AppTexts.rattrapageApercu(
-                              value.nbMois,
-                              AppFormats.mois(value.premier),
-                              AppFormats.mois(value.dernier),
-                              AppFormats.montant(value.totalBrut),
-                            ),
-                          ],
-                        _ => const <String>[],
-                      },
-                  ],
-                ),
-              ),
+            // T13 : la carte « première facture + rattrapage » se peint à
+            // l'étape session, avec les mêmes lectures du moteur.
             const SizedBox(height: AppSpacing.l),
             AppButton(
               key: const Key('bouton-enregistrer-famille'),
@@ -416,9 +292,6 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final service = ref.read(familleServiceProvider);
-    final inscrire =
-        ref.read(sessionCouranteProvider)?.statut == StatutSession.active &&
-        _inscrire;
     try {
       // Membres « à la volée » : personne d'abord, puis la famille les référence.
       // T10 : la date d'inclusion saisie par personne part au moteur.
@@ -431,30 +304,21 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
         final date = _entreesMembres[p];
         if (date != null) membreEntrees[id] = date;
       }
-      if (inscrire) {
-        await service.creerFamille(
-          nom: _nom.text.trim(),
-          membres: ids,
-          // 6.7 T4 : la date SAIISIE part au moteur (défaut aujourd'hui) —
-          // l'effet et les lignes se calculent là, pas à l'écran.
-          dateEntree: _entreeCourante,
-          membreEntrees: membreEntrees,
-        );
-      } else {
-        // D36 : « ne pas inscrire » — la famille naît sans adhésion de
-        // session, ses membres rattachés quand même (règle 5 d'effet).
-        // T10 : la date SAIISIE aussi hors session (pas de « aujourd'hui » imposé).
-        await service.creerFamilleHorsSession(
-          nom: _nom.text.trim(),
-          membres: ids,
-          dateEntree: _entreeCourante,
-          membreEntrees: membreEntrees,
-        );
-      }
+      // T13 : créer ne fait que créer — l'adhésion part à l'étape suivante,
+      // la fiche ouvre directement sa feuille (uniquement s'il y a session ;
+      // la feuille dit elle-même quand aucune ne se propose).
+      final famille = await service.creerFamilleHorsSession(
+        nom: _nom.text.trim(),
+        membres: ids,
+        dateEntree: _entreeCourante,
+        membreEntrees: membreEntrees,
+      );
       messenger.showSnackBar(
         const SnackBar(content: Text(AppTexts.familleEnregistree)),
       );
-      navigator.pop(true);
+      if (navigator.canPop()) navigator.pop(true);
+      if (!mounted) return;
+      context.pushReplacement('/familles/${famille.id}?inscrire=1');
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(messageErreur(e))));
       if (mounted) setState(() => _enCours = false);

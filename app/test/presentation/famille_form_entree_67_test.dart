@@ -90,6 +90,19 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  // T13 (terrain 29/12) : le formulaire ne fait QUE créer — la carte
+  // d'aperçu vit à l'étape suivante (feuille « Inscrire à la session »).
+  // Les saisies d'entrée se font dans la feuille, pas dans le formulaire.
+  Future<void> creerPuisFeuille(WidgetTester tester) async {
+    await ouvrirFormulaire(tester);
+    await tester.ensureVisible(
+      find.byKey(const Key('bouton-enregistrer-famille')),
+    );
+    await tester.tap(find.byKey(const Key('bouton-enregistrer-famille')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('feuille-inscrire-session')), findsOneWidget);
+  }
+
   testWidgets(
     '6.7 T4 : entrée datée novembre → la carte annonce le rattrapage lu '
     '(2 mois, novembre–décembre, 10 000 Ar) sous la première facture',
@@ -99,21 +112,22 @@ void main() {
       addTearDown(tester.view.reset);
 
       await semer();
-      await ouvrirFormulaire(tester);
+      await creerPuisFeuille(tester);
 
-      // 6.7 T7 : le champ date se saisit en dur — vide, il laisse le défaut
-      // (aujourd'hui, tranché par le moteur) et le calendrier est derrière
-      // un bouton ; la carte dessous annonce l'effet (test suivant).
-      final champ = find.byKey(const Key('champ-date-entree'));
+      // 6.7 T7 (retraduit T13) : le champ date de la feuille se saisit en
+      // dur — vide, il laisse le défaut (aujourd'hui, tranché par le moteur)
+      // et le calendrier est derrière un bouton ; la carte dessous annonce
+      // l'effet (test suivant).
+      final champ = find.byKey(const Key('champ-date-inscrire'));
       expect(champ, findsOneWidget);
       expect(
-        find.byKey(const Key('bouton-selecteur-date-entree')),
+        find.byKey(const Key('bouton-selecteur-date-inscrire')),
         findsOneWidget,
       );
 
       // Saisie : novembre 2026 (calendrier ouvert sur décembre → flèche
       // gauche, jour 1, bouton d'acceptation).
-      await tester.tap(find.byKey(const Key('bouton-selecteur-date-entree')));
+      await tester.tap(find.byKey(const Key('bouton-selecteur-date-inscrire')));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.chevron_left));
       await tester.pumpAndSettle();
@@ -157,7 +171,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     await semer();
-    await ouvrirFormulaire(tester);
+    await creerPuisFeuille(tester);
 
     final apercu = find.byKey(const Key('impact-preview'));
     expect(apercu, findsOneWidget);

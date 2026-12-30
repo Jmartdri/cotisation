@@ -178,8 +178,9 @@ void main() {
       findsOneWidget,
     );
     // Carte rattrapage = somme relue par le moteur (E5) : les 4 mois
-    // ouverts de la fenêtre, 1 tête × 10 000 Ar.
-    expect(find.byKey(const Key('carte-rattrapage-inscrire')), findsOneWidget);
+    // ouverts de la fenêtre, 1 tête × 10 000 Ar. T13 : la ligne rattrapage
+    // vit dans la carte unique « impact-preview » de la feuille.
+    expect(find.byKey(const Key('impact-preview')), findsOneWidget);
     expect(
       find.textContaining(
         AppTexts.rattrapageApercu(

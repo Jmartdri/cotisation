@@ -11,20 +11,32 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.l),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.inbox_outlined, size: AppSizes.iconeL),
-            const SizedBox(height: AppSpacing.s),
-            Text(message, textAlign: TextAlign.center),
-            if (action != null) ...[
-              const SizedBox(height: AppSpacing.m),
-              action!,
-            ],
-          ],
+    // Centré quand la place suffit ; scrollable (et jamais en overflow)
+    // quand un snack ou une transition écrase la hauteur un instant.
+    return LayoutBuilder(
+      builder: (context, c) => SingleChildScrollView(
+        primary: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: c.maxHeight.isFinite ? c.maxHeight : 0,
+          ),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.l),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.inbox_outlined, size: AppSizes.iconeL),
+                  const SizedBox(height: AppSpacing.s),
+                  Text(message, textAlign: TextAlign.center),
+                  if (action != null) ...[
+                    const SizedBox(height: AppSpacing.m),
+                    action!,
+                  ],
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

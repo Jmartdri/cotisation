@@ -43,14 +43,46 @@ import '../versement_controllers.dart' show retardsFamillesProvider;
 /// + Membre · ⋯). Famille sortie : en-tête grisé, bandeaux date et crédit
 /// en attente, « + Membre » masqué, Versement conservé (recouvrement).
 /// Consultation éternelle (D19).
-class FamilleDetailPage extends ConsumerWidget {
-  const FamilleDetailPage({required this.familleId, super.key});
+class FamilleDetailPage extends ConsumerStatefulWidget {
+  const FamilleDetailPage({
+    required this.familleId,
+    this.inscritMaintenant = false,
+    super.key,
+  });
 
   final int familleId;
 
+  /// T13 (terrain 29/12) : la création de famille mène ici avec le drapeau
+  /// posé — l'adhésion à la session est l'étape suivante (la feuille se pose
+  /// UNE fois, dès la première donnée lue ; pas de session → la feuille le
+  /// dit elle-même).
+  final bool inscritMaintenant;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FamilleDetailPage> createState() => _FamilleDetailPageState();
+}
+
+class _FamilleDetailPageState extends ConsumerState<FamilleDetailPage> {
+  bool _etapePosee = false;
+
+  int get familleId => widget.familleId;
+
+  @override
+  Widget build(BuildContext context) {
     final detail = ref.watch(familleDetailProvider(familleId));
+    if (widget.inscritMaintenant && detail.hasValue && !_etapePosee) {
+      // L'étape se pose UNE fois, sur la donnée lue (jamais sur un flux vide).
+      _etapePosee = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _feuilleInscrireSession(
+            context,
+            ref,
+            familleLue: detail.value!.famille,
+          );
+        }
+      });
+    }
     return detail.when(
       // Loading → rien (contrat 6.5 : jamais de spinner sous pumpAndSettle).
       loading: () => const Scaffold(body: SizedBox.shrink()),
@@ -893,9 +925,12 @@ class FamilleDetailPage extends ConsumerWidget {
 
   Future<void> _feuilleInscrireSession(
     BuildContext context,
-    WidgetRef ref,
-    Famille famille,
-  ) async {
+    WidgetRef ref, {
+    Famille? familleLue,
+  }) async {
+    final famille =
+        familleLue ?? ref.read(familleDetailProvider(familleId)).value?.famille;
+    if (famille == null) return;
     final session = ref.read(sessionCouranteProvider);
     final cible = session != null && session.statut == StatutSession.active
         ? session
@@ -931,6 +966,18 @@ class FamilleDetailPage extends ConsumerWidget {
               cible: cible,
               explication: explication,
               maintenant: ref.read(horlogeProvider)(),
+              // T13 : la famille peut tenir plusieurs sessions — la feuille
+              // propose les tenables et retire celles déjà tenues (flux).
+              toutes: ref.read(sessionsClasseesProvider),
+              tenues:
+                  (ref
+                              .watch(familleDetailProvider(familleId))
+                              .value
+                              ?.adhesionsCotisation ??
+                          const [])
+                      .where((a) => a.periode.finEffet == null)
+                      .map((a) => a.sessionId)
+                      .toSet(),
             ),
           ),
         ),
@@ -956,7 +1003,11 @@ class FamilleDetailPage extends ConsumerWidget {
       tooltip: AppTexts.historique,
       icon: const Icon(Icons.more_vert),
       onSelected: (v) => switch (v) {
-        'inscrire' => _feuilleInscrireSession(context, ref, famille),
+        'inscrire' => _feuilleInscrireSession(
+          context,
+          ref,
+          familleLue: famille,
+        ),
         'rembourser' => context.push(
           '/decaissement/nouveau?familleId=$familleId&motif=rembourseCredit',
         ),
@@ -1583,12 +1634,20 @@ class _FeuilleInscrireSession extends ConsumerStatefulWidget {
     required this.cible,
     required this.explication,
     required this.maintenant,
+    this.toutes = const [],
+    this.tenues = const {},
   });
 
   final Famille famille;
   final Session? cible;
   final String? explication;
   final DateTime maintenant;
+
+  /// T13 (terrain 29/12) : une famille peut tenir PLUSIEURS sessions (en
+  /// cours et à venir) — la feuille liste les autres sessions tenables ;
+  /// tap = inscrire à cette session-là (le moteur décide active/planifiée).
+  final List<Session> toutes;
+  final Set<int> tenues;
 
   @override
   ConsumerState<_FeuilleInscrireSession> createState() =>
@@ -1639,6 +1698,38 @@ class _FeuilleInscrireSessionState
       helpText: AppTexts.dateEntree,
     );
     if (choisie != null) _poserEntree(choisie);
+  }
+
+  Future<void> _confirmerAutre(Session sess) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final service = ref.read(familleServiceProvider);
+    setState(() => _enCours = true);
+    try {
+      // Date du geste : aujourd'hui — le moteur pose active (session en
+      // cours) ou planifiée (session à venir), effet à son 1ᵉʳ du mois.
+      await service.inscrireFamilleDansSession(
+        familleId: widget.famille.id!,
+        sessionId: sess.id!,
+      );
+      messenger.showSnackBar(
+        const SnackBar(content: Text(AppTexts.familleInscriteSession)),
+      );
+      // La liste se retare d'elle-même : le flux famille rejoue (la session
+      // tenue quitte la liste). Pas de pop : la feuille reste tant qu'il y a
+      // une autre session à proposer.
+      ref
+        ..invalidate(famillesSessionProvider)
+        ..invalidate(famillesHorsSessionProvider)
+        ..invalidate(familleDetailProvider(widget.famille.id!));
+      if (mounted) setState(() => _enCours = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _erreur = e;
+          _enCours = false;
+        });
+      }
+    }
   }
 
   Future<void> _confirmer(int sessionId, DateTime entree) async {
@@ -1703,6 +1794,18 @@ class _FeuilleInscrireSessionState
             )),
           )
         : null;
+    // T13 : sessions tenables — active (en cours OU à venir : une session
+    // active dont le début est futur se prend en planifiée), sans adhésion
+    // ouverte de cette famille (`tenues` vient du flux famille, réactif).
+    // La cible du haut ne se répète pas dans la liste.
+    final autres = widget.toutes
+        .where(
+          (sess) =>
+              sess.statut == StatutSession.active &&
+              sess.id != widget.cible?.id &&
+              !widget.tenues.contains(sess.id),
+        )
+        .toList();
     return Column(
       key: const Key('feuille-inscrire-session'),
       mainAxisSize: MainAxisSize.min,
@@ -1752,29 +1855,27 @@ class _FeuilleInscrireSessionState
             }),
           ),
           const SizedBox(height: AppSpacing.s),
-          Text(AppTexts.premiereFactureLe(effet)),
-          if (rattrapage != null)
-            ...switch (rattrapage) {
-              AsyncData(:final value)
-                  when value.nbMois > 0 && value.totalBrut > 0 =>
-                [
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.s),
-                    child: ImpactPreview(
-                      key: const Key('carte-rattrapage-inscrire'),
-                      lignes: [
-                        AppTexts.rattrapageApercu(
-                          value.nbMois,
-                          AppFormats.mois(value.premier),
-                          AppFormats.mois(value.dernier),
-                          AppFormats.montant(value.totalBrut),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              _ => const <Widget>[],
-            },
+          // T13 : la carte d'aperçu (6.6/D1 + 6.7 T4) vit ici — première
+          // facture lue du moteur (règle 7) + ligne rattrapage relu (E5).
+          ImpactPreview(
+            lignes: [
+              AppTexts.premiereFactureLe(effet),
+              if (rattrapage != null)
+                ...switch (rattrapage) {
+                  AsyncData(:final value)
+                      when value.nbMois > 0 && value.totalBrut > 0 =>
+                    [
+                      AppTexts.rattrapageApercu(
+                        value.nbMois,
+                        AppFormats.mois(value.premier),
+                        AppFormats.mois(value.dernier),
+                        AppFormats.montant(value.totalBrut),
+                      ),
+                    ],
+                  _ => const <String>[],
+                },
+            ],
+          ),
           if (_erreur != null)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.s),
@@ -1785,6 +1886,34 @@ class _FeuilleInscrireSessionState
               ),
             ),
           const SizedBox(height: AppSpacing.s),
+          // T13 : les AUTRES sessions tenables. Le tap inscrit à cette
+          // session ; la liste se retare à la relecture du flux famille.
+          if (autres.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.m),
+            Text(
+              AppTexts.autresSessions,
+              key: const Key('autres-sessions-titre'),
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            for (final sess in autres)
+              ListTile(
+                key: Key('autre-session-${sess.id}'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.add_circle_outline),
+                title: Text(sess.libelle),
+                subtitle: Text(
+                  AppTexts.inscrireSessionDates(
+                    AppFormats.date(sess.dateDebut),
+                    AppFormats.date(sess.dateFin),
+                  ),
+                ),
+                trailing: sess.dateDebut.isAfter(widget.maintenant)
+                    ? const Text('à venir')
+                    : null,
+                onTap: _enCours ? null : () => _confirmerAutre(sess),
+              ),
+          ],
           SizedBox(
             width: double.infinity,
             child: FilledButton(

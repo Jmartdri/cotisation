@@ -278,7 +278,13 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: '/familles/:id',
         builder: (context, state) => _ecran(
           AppTexts.familles,
-          FamilleDetailPage(familleId: int.parse(state.pathParameters['id']!)),
+          FamilleDetailPage(
+            familleId: int.parse(state.pathParameters['id']!),
+            // T13 : la création mène ici avec le drapeau — l'inscription à la
+            // session est l'étape suivante (la feuille dit elle-même quand
+            // aucune session ne se propose).
+            inscritMaintenant: state.uri.queryParameters['inscrire'] == '1',
+          ),
         ),
       ),
       GoRoute(

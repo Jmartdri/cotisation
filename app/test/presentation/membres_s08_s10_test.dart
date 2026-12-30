@@ -885,31 +885,41 @@ void main() {
     },
   );
 
-  // --- 7. D36 : interrupteur S03 -------------------------------------------------------
+  // --- 7. D36 → T13 : plus d'interrupteur, l'étape décide -----------------------
 
   testWidgets(
-    'D36 : sans session active, l\'interrupteur « Inscrire à la session '
-    'active » est visible mais désactivé, avec explication lisible',
+    'T13 (remplace D36 hors session) : sans session active, le formulaire ne '
+    'propose plus rien (création seule) ; l\'étape suivante nomme la cause',
     (tester) async {
       // Aucune session en base : rien à quoi inscrire la famille.
       await boot(tester);
       container.read(navigateurProvider).pousser('/familles/nouvelle');
       await tester.pumpAndSettle();
 
-      final interrupteur = find.byKey(
-        const Key('interrupteur-inscrire-session'),
-      );
-      expect(interrupteur, findsOneWidget);
-      final switchActif = tester.widget<Switch>(
-        find.descendant(of: interrupteur, matching: find.byType(Switch)),
-      );
-      expect(switchActif.onChanged, isNull);
-      expect(switchActif.value, isFalse);
+      // T13 (terrain 29/12) : l'interrupteur a quitté le formulaire — créer
+      // ne fait QUE créer, l'adhésion est l'étape suivante.
       expect(
-        find.descendant(
-          of: interrupteur,
-          matching: find.text(AppTexts.explicationHorsSession),
-        ),
+        find.byKey(const Key('interrupteur-inscrire-session')),
+        findsNothing,
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('champ-nom-famille')),
+        'SansSession',
+      );
+      await tester.enterText(
+        find.byKey(const Key('champ-recherche-membre')),
+        'Nouv',
+      );
+      await tester.pumpAndSettle();
+      await tapKey(tester, const Key('creer-personne-a-la-volee'));
+      await tapKey(tester, const Key('bouton-enregistrer-famille'));
+      await tester.pumpAndSettle();
+
+      // L'étape se pose et NOMME la cause (jamais muette, D2).
+      expect(find.byKey(const Key('feuille-inscrire-session')), findsOneWidget);
+      expect(
+        find.byKey(const Key('message-inscrire-sans-session')),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -918,40 +928,20 @@ void main() {
   );
 
   testWidgets(
-    'D36 : avec session active l\'interrupteur est activé par défaut ; décoché, '
-    'la famille se crée sans adhésion de session (relue en base)',
+    'T13 (remplace D36 avec session) : le formulaire crée toujours hors '
+    'session ; l\'étape suivante inscrit (relue en base)',
     (tester) async {
       await socle();
       await boot(tester);
       container.read(navigateurProvider).pousser('/familles/nouvelle');
       await tester.pumpAndSettle();
 
-      final interrupteur = find.byKey(
-        const Key('interrupteur-inscrire-session'),
-      );
-      var switchActif = tester.widget<Switch>(
-        find.descendant(of: interrupteur, matching: find.byType(Switch)),
-      );
-      expect(switchActif.onChanged, isNotNull);
-      expect(switchActif.value, isTrue);
-
-      // Décoché : l'explication hors session apparaît, plus d'aperçu de
-      // cotisation (aucune adhésion ne sera créée).
-      await tester.tap(
-        find.descendant(of: interrupteur, matching: find.byType(Switch)),
-      );
-      await tester.pumpAndSettle();
-      switchActif = tester.widget<Switch>(
-        find.descendant(of: interrupteur, matching: find.byType(Switch)),
-      );
-      expect(switchActif.value, isFalse);
+      // Plus d'interrupteur, plus de carte d'aperçu dans le formulaire.
       expect(
-        find.descendant(
-          of: interrupteur,
-          matching: find.text(AppTexts.explicationHorsSession),
-        ),
-        findsOneWidget,
+        find.byKey(const Key('interrupteur-inscrire-session')),
+        findsNothing,
       );
+      expect(find.byKey(const Key('impact-preview')), findsNothing);
 
       await tester.enterText(
         find.byKey(const Key('champ-nom-famille')),
@@ -963,16 +953,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tapKey(tester, const Key('creer-personne-a-la-volee'));
-      expect(find.byKey(const Key('impact-preview')), findsNothing);
       await tapKey(tester, const Key('bouton-enregistrer-famille'));
+      await tester.pumpAndSettle();
 
-      // Relecture de la base : famille active créée, AUCUNE adhésion de
-      // session, mais ses membres sont bien rattachés.
+      // Relecture de la base à l'instant de la création : famille créée,
+      // AUCUNE adhésion encore (l'étape ne l'a pas posée), membres rattachés.
       final creee = await (db.select(
         db.familles,
       )..where((t) => t.nom.equals('HorsSession'))).getSingle();
       expect(creee.statut, StatutFamille.active);
-      final adhesions = await (db.select(
+      var adhesions = await (db.select(
         db.adhesionCotisations,
       )..where((t) => t.familleId.equals(creee.id))).get();
       expect(adhesions, isEmpty);
@@ -980,6 +970,18 @@ void main() {
         db.adhesionFamilles,
       )..where((t) => t.familleId.equals(creee.id))).get();
       expect(membres, hasLength(1));
+
+      // L'étape suivante est ouverte, la carte du moteur s'y peint ; le tap
+      // d'inscription écrit l'adhésion (T13 : créer puis inscrire).
+      expect(find.byKey(const Key('feuille-inscrire-session')), findsOneWidget);
+      expect(find.byKey(const Key('impact-preview')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('bouton-inscrire-confirmer')));
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      adhesions = await (db.select(
+        db.adhesionCotisations,
+      )..where((t) => t.familleId.equals(creee.id))).get();
+      expect(adhesions, hasLength(1));
       expect(tester.takeException(), isNull);
       await coquePropre(tester, container, db);
     },

@@ -154,14 +154,35 @@ class FamilleService {
     DateTime? dateEntree,
   }) async {
     final entree = dateEntree ?? horloge();
-    final existante = await _familles.adhesionActive(familleId);
-    if (existante != null) {
-      throw OverlapError(
-        'La famille a déjà une adhésion active (session ${existante.sessionId}).',
-      );
-    }
     final session = await _sessions.parId(sessionId);
     if (session == null) throw ValidationError('Session introuvable.');
+    // T13 (terrain 29/12, arbitrage utilisateur) : une famille tient UNE
+    // session en cours ET des sessions à venir. « À venir » se juge sur
+    // AUJOURD'HUI (le geste), jamais sur la date saisie — sinon la saisie
+    // retardataire T9 (entrée avant le début d'une session en cours)
+    // tomberait ici par erreur. La règle 3 (une seule adhésion active) tient
+    // toujours : la session à venir naît `planifiee`, son effet au 1ᵉʳ du
+    // mois de début de session — l'automate (bascule O4) l'éveille et clos
+    // l'actuelle à son heure. La même session tenue deux fois reste refusée.
+    final aujourdHui = horloge();
+    final sessionAVenir = premierDuMois(
+      session.dateDebut,
+    ).isAfter(premierDuMois(aujourdHui));
+    if (session.statut == StatutSession.active && !sessionAVenir) {
+      final tene = await _familles.adhesionActive(familleId);
+      if (tene != null && tene.sessionId == sessionId) {
+        throw OverlapError(
+          'La famille tient déjà la session ${session.libelle}.',
+        );
+      }
+      if (tene != null) {
+        throw OverlapError(
+          'La famille a déjà une adhésion active (session ${tene.sessionId}) : '
+          'la nouvelle doit commencer après le début de la session en cours.',
+        );
+      }
+    }
+    final aVenir = session.statut == StatutSession.active && sessionAVenir;
     if (session.statut == StatutSession.cloturee) {
       throw SessionTermineeError(
         'La session ${session.libelle} est clôturée — inscrivez la famille '
@@ -174,11 +195,13 @@ class FamilleService {
     // règle 5). Seule la création de famille, qui choisit elle-même la
     // session active, refuse l'entrée avant le début de session.
     return _familles.transaction(() async {
-      final adhesion = await _inscrire(
-        familleId: familleId,
-        sessionId: sessionId,
-        dateDebut: entree,
-      );
+      final adhesion = aVenir
+          ? await _inscrirePlanifiee(familleId: familleId, session: session)
+          : await _inscrire(
+              familleId: familleId,
+              sessionId: sessionId,
+              dateDebut: entree,
+            );
       // T10 (terrain 29/12, arbitrage utilisateur) : aucune retouche des
       // dates de membres ici — la date d'inclusion se SAISIT (création de
       // famille, + Membre, ou « Changer la date d'inclusion »).
@@ -432,6 +455,23 @@ class FamilleService {
       sessionId: sessionId,
       dateDebut: dateDebut,
       debutEffet: premierDuMois(dateDebut),
+    );
+    final id = await _familles.insererAdhesionCotisation(adhesion);
+    return adhesion.copyWith(id: id);
+  }
+
+  /// T13 — adhésion `planifiee` à une session à venir : effet au 1ᵉʳ du mois
+  /// de début de session (jamais avant), l'automate la bascule à son heure.
+  Future<AdhesionCotisation> _inscrirePlanifiee({
+    required int familleId,
+    required Session session,
+  }) async {
+    final adhesion = AdhesionCotisation.inscrire(
+      familleId: familleId,
+      sessionId: session.id!,
+      dateDebut: horloge(),
+      debutEffet: premierDuMois(session.dateDebut),
+      statut: StatutAdhesionCotisation.planifiee,
     );
     final id = await _familles.insererAdhesionCotisation(adhesion);
     return adhesion.copyWith(id: id);

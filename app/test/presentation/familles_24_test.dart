@@ -105,10 +105,26 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
-    // 3. Fiche : les 2 membres entrent au 1ᵉʳ mars (règle 5 neuve 6.7, saisie 15/03)
-    // — marbre S08 (6.5) : la ligne porte la chip verte « arrive le … ».
-    await tester.tap(find.text('Rakoto').first);
+    // T13 (terrain 29/12) : la création ouvre l'étape « Inscrire à la
+    // session » — le parcours l'utilise (le parcoreil crée ainsi une famille
+    // INSCRITE, comme avant : adhésion en cours au 1ᵉʳ du mois courant).
+    expect(find.byKey(const Key('feuille-inscrire-session')), findsOneWidget);
+    final boutonInscrire = find.byKey(const Key('bouton-inscrire-confirmer'));
+    await tester.ensureVisible(boutonInscrire);
     await tester.pumpAndSettle();
+    await tester.tap(boutonInscrire);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    // T13 : le snack d'inscription s'empile derrière celui de la création
+    // (file ScaffoldMessenger) et couvre la barre d'actions — on vide la
+    // file avant la suite (même nettoyage qu'à la boot du helper).
+    ScaffoldMessenger.of(
+      tester.element(find.byType(Navigator).first),
+    ).clearSnackBars();
+    await tester.pumpAndSettle();
+    // 3. Fiche : pushReplacement y tient déjà la page (pas de retour
+    // liste). Les 2 membres entrent au 1ᵉʳ mars (règle 5 neuve 6.7, saisie
+    // 15/03) — marbre S08 (6.5) : la ligne porte la chip verte « arrive le … ».
     // Hub S04 (6.5) : les membres sont dans l'onglet Membres (les onglets
     // non visibles ne sont pas construits).
     await tester.tap(find.byKey(const Key('onglet-membres')));

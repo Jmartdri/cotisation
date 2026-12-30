@@ -95,6 +95,17 @@ void main() {
       await tester.tap(find.byKey(const Key('creer-personne-a-la-volee')));
       await tester.pumpAndSettle();
 
+      // T13 (terrain 29/12) : le formulaire ne fait QUE créer — la carte
+      // d'aperçu vit à l'étape suivante, la feuille « Inscrire à la session »
+      // ouverte par le bouton Créer. On crée, la feuille s'ouvre, la carte
+      // s'y peint avec les mêmes lectures du moteur.
+      await tester.ensureVisible(
+        find.byKey(const Key('bouton-enregistrer-famille')),
+      );
+      await tester.tap(find.byKey(const Key('bouton-enregistrer-famille')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('feuille-inscrire-session')), findsOneWidget);
+
       // Tous les mois de la session sont ouverts → la règle 7 retombe sur le
       // 1ᵉʳ du mois courant (règle 4 neuve 6.7) : décembre 2026, en toutes
       // lettres à l'écran.

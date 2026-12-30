@@ -988,6 +988,13 @@ abstract final class AppTexts {
   /// SnackBar de succès après l'écriture du moteur.
   static const String familleInscriteSession = 'Famille inscrite à la session.';
 
+  // Lot 6.7 T13 — créer ne fait que créer ; l'adhésion à la session est
+  // l'étape suivante, et une famille peut tenir plusieurs sessions (en cours
+  // et à venir).
+  static const String autresSessions = 'Autres sessions';
+  static const String inscrireSansSession =
+      'Aucune session : rien à proposer. La famille reste hors session.';
+
   // Lot 6.7 T12 — quitter la session (hors session, dettes gardées).
   static const String quitterLaSession = 'Quitter la session';
   static String quitterSessionCible(String libelle) =>

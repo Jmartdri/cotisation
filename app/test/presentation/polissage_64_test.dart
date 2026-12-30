@@ -225,10 +225,12 @@ void main() {
       await tester.tap(find.byKey(const Key('creer-personne-a-la-volee')));
       await tester.pumpAndSettle();
 
-      // Un membre choisi : l'aperçu est visible AVANT de valider, avec les
-      // lectures du semis (1 tête × 16 000). 6.6 (règle 7/D1) : la carte
-      // annonce le premier mois FACTURÉ — décembre = max(1ᵉʳ suivant,
-      // premier mois non ouvert), plus « Effet le … ».
+      // Un membre choisi : T13 (terrain 29/12) — le formulaire ne fait QUE
+      // créer, la carte d'aperçu vit à l'étape suivante (feuille « Inscrire
+      // à la session ») ouverte par le bouton Créer. Les lectures du semis
+      // (1 tête × 16 000) s'y peignent, avant toute inscription.
+      await tapKey(tester, const Key('bouton-enregistrer-famille'));
+      expect(find.byKey(const Key('feuille-inscrire-session')), findsOneWidget);
       final apercu = find.byKey(const Key('impact-preview'));
       expect(apercu, findsOneWidget);
       expect(
@@ -238,30 +240,22 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(
-        find.descendant(
-          of: apercu,
-          matching: find.textContaining('1 × 16\u00A0000 = 16\u00A0000 Ar'),
-        ),
-        findsOneWidget,
-      );
-      // Bouton final de la spec S03.
-      expect(find.text(AppTexts.creerLaFamille), findsOneWidget);
+      // Bouton final de la spec S03 (le Créer a mené à l'étape suivante).
+      expect(find.text(AppTexts.creerLaFamille), findsNothing);
 
-      await tapKey(tester, const Key('bouton-enregistrer-famille'));
-      // Relecture du port : la famille est créée (le pop ramène à la coque,
-      // pas à la liste — l'épreuve est en base).
+      // Relecture du port : la famille est créée (l'épreuve est en base).
       final creees = await (db.select(
         db.familles,
       )..where((t) => t.nom.equals('Rabe'))).get();
       expect(creees, hasLength(1));
       expect(creees.single.statut, StatutFamille.active);
+      // Refermer l'étape 2 (feuille ouverte par le Créer) avant la coque.
+      await tester.tap(find.byKey(const Key('bouton-inscrire-confirmer')));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await coquePropre(tester, container, db);
     },
   );
-
-  // --- S09 : ajouter un membre --------------------------------------------------
 
   testWidgets(
     'S09 : pas d\'aperçu sans personne choisie ; choisir rend l\'effet du '

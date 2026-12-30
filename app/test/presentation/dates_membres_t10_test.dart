@@ -77,11 +77,14 @@ void main() {
       container.read(navigateurProvider).pousser('/familles/nouvelle');
       await tester.pumpAndSettle();
 
-      // Le champ date est visible MÊME quand « inscrire » est décoché.
+      // T13 (terrain 29/12) : le formulaire ne fait QUE créer — plus
+      // d'interrupteur : la date de création est toujours saisie ici,
+      // l'adhésion à la session est l'étape suivante (feuille).
       expect(find.byKey(const Key('champ-date-entree')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('interrupteur-inscrire-session')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('champ-date-entree')), findsOneWidget);
+      expect(
+        find.byKey(const Key('interrupteur-inscrire-session')),
+        findsNothing,
+      );
 
       // Le membre choisi (à la volée, comme le test T4 voisin) expose son
       // bouton de date d inclusion (défaut : le libellé).
