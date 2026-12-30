@@ -198,6 +198,7 @@ SoldeFamille (= vue, pas une table)
 34. **Annulée ne vient que d'une action manuelle** (§4.7 ou annulation explicite d'une facture d'une famille) : ni la sortie ni une adhésion ne produisent jamais de mois annulé. Les échéances **futures** d'une famille sortie ne sont **jamais créées** (règles 12 et 27 — règle confirmée et gardée le 30/12) : il n'y a donc rien à annuler après une sortie.
 35. La fiche d'une famille ne doit **jamais afficher** un mois qu'elle ne paiera pas : au-delà de son `fin_effet` ou hors de ses périodes d'adhésion, aucun mois ne doit paraître « En attente » ou « À venir » (D40 — correction 30/12 : une famille sortie voyait encore des « échéances futures »).
 36. La date de **« Quitter la session »** ne peut pas être postérieure à la **date de fin de session** (refus nommant la fin) : on ne quitte pas une session finie.
+37. **N'afficher que ce qui existe** : l'échéancier de la session comme la fiche famille ne montrent **jamais de facture d'un mois hors de la période d'adhésion** d'une famille. Pour une famille sortie de la session, aucun mois postérieur à son `fin_effet` ne doit paraître sous son nom — ni facture, ni ligne « En attente », ni ligne « À venir » — car **ces factures n'existent pas** (écho de la règle 35, étendu à tout écran d'échéances, D42).
 
 
 ---
@@ -318,7 +319,7 @@ Contrôle : 150 − 105 − 15 = 30. Variantes :
 
 ---
 
-## 6. Journal des décisions (D1–D41)
+## 6. Journal des décisions (D1–D42)
 
 Toujours exprimé à l'actuel : une décision modifiée est réécrite, une décision abrogée est retirée.
 
@@ -365,6 +366,7 @@ Toujours exprimé à l'actuel : une décision modifiée est réécrite, une déc
 | D39 | **`Annulée` seulement par action manuelle** (correction §4.7 ou annulation explicite) ; une sortie ne produit jamais de mois annulé — le futur n'est simplement jamais créé (règle 34) | « Annulée » = décision assumée de l'opérateur ; aucune écriture silencieuse |
 | D40 | La fiche famille (onglet Mois) ne montre **que les mois à sa couverture** : aucun mois « En attente » / « À venir » hors des périodes d'adhésion (règle 35) | Une fiche ne doit jamais laisser croire à une cotisation qui ne naîtra jamais |
 | D41 | La date de sortie de session ne peut pas dépasser la **date de fin de session** (refus nommant la fin) (règle 36) | On ne quitte pas une session finie ; aucune adhésion close à une date non sensée |
+| D42 | **Règle « n'afficher que ce qui existe »** : aucun écran d'échéances (fiche famille, échéancier de session) ne montre un mois hors de la couverture d'adhésion d'une famille ; les mois après `fin_effet` d'une famille sortie n'ont **aucune facture** et n'apparaissent donc jamais (règle 37) | Le moteur ne crée jamais ces factures : les afficher ferait croire à une dette qui n'existe pas |
 
 ---
 

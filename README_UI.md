@@ -261,7 +261,7 @@ Plus ────── S19 ── S20 Sessions ── S21 Session, S22 Tarif, S
 ### S05 — Fiche famille, onglet Mois
 **But** : lire l'état de chaque mois. Données : G1 (frise), G2.
 
-- Liste des mois de la session, **du plus récent au plus ancien**.
+- Liste des mois de la session, **du plus récent au plus ancien** — **restreinte aux mois à la couverture d'adhésion de la famille** (règle 37) : une famille sortie ne voit aucun mois après son `fin_effet`, une famille hors session n'en voit aucun.
 - Ligne : mois, « 30 Ar · 3 membres » en sous-titre, montant payé avec mini-barre, `StatusPill`.
 - Mois **à venir** : ligne pointillée, non cliquable, texte « ouvre le 1er avril ».
 - Mois annulé : barré, pastille « annulé ».
@@ -630,7 +630,7 @@ Liste de lignes, avec badges :
 
 - Une ligne par **échéance de la session** (mois), du plus récent à l'ancien. La ligne porte : le statut (couleur seulement, cf. légende), **montant prévu · montant perçu** et le reliquat, **statistiques membres** (têtes facturées ce mois-là) et familles (total, soldées, partielles, en attente, en recouvrement).
 - Le **prévu compte tout**, y compris la dette « en recouvrement » des familles sorties (D38) ; le détail les affiche **à part**.
-- Tap sur une échéance → familles **groupées par statut** (à payer → partielles → **à recouvrer** en tête d'appel), puis tap famille → sa fiche. Un mois **à venir** n'a pas de détail : il n'existe encore rien à lister.
+- Tap sur une échéance → familles **groupées par statut** (à payer → partielles → **à recouvrer** en tête d'appel), puis tap famille → sa fiche. Un mois **à venir** n'a pas de détail : il n'existe encore rien à lister. Une famille n'y apparaît **que pour les mois de sa couverture** : jamais de ligne pour une famille sortie après ce mois (règle 37).
 - **Légende des couleurs en haut d'écran** ; la ligne porte un **ruban / bordure colorée**, jamais de pastille-texte répétée ni de fond coloré (UI fine, terrain 30/12).
 - Vocabulaire des statuts : D37 (À venir · En attente · Partiel · Soldé · En recouvrement · Annulée).
 
