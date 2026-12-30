@@ -395,9 +395,13 @@ void main() {
         findsOneWidget,
       );
 
+      // 30/12 : le gros bouton « Continuer » de la carte est devenu une entrée
+      // du menu ⋯ — mêmes effets (sélection du brouillon puis S23).
       await tester.tap(
-        find.descendant(of: carte, matching: find.text(AppTexts.continuer)),
+        find.descendant(of: carte, matching: find.byIcon(Icons.more_vert)),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(AppTexts.continuerReconduction));
       await tester.pumpAndSettle();
       expect(find.byType(ReconductionPage), findsOneWidget);
       await coquePropre(tester, container, db);

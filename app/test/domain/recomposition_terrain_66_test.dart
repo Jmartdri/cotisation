@@ -134,21 +134,20 @@ void main() {
       final adhesion1 = await annuaire.inscrireFamilleDansSession(
         familleId: famille1.id!,
         sessionId: s1,
-        dateEntree: DateTime(2025, 6, 30),
+        dateEntree: DateTime(2025, 7, 1),
       );
       expect(adhesion1.estActive, isTrue);
       expect(
         adhesion1.periode.debutEffet,
-        DateTime(2025, 6, 1),
+        DateTime(2025, 7, 1),
         reason:
-            '6.7 : inscrite fin juin → effet juin, elle compte dès le '
-            'premier mois de la session',
+            'règle 38 : la saisie est bornée au premier jour de la session ; '
+            'la famille compte dès juillet 2025',
       );
 
       // — Étape 3 (règle 4 neuve 6.7) : famille créée « aujourd'hui »
-      // (27/12/2026) dans la session active au terme dépassé → autorisée
-      // (arbitrage 26/12), effet 01/12/2026 — postérieur aux mois de la
-      // session (juil. 2025 → juin 2026), donc rien à lui facturer ici.
+      // (27/12/2026) dans la session finie mais non clôturée → l'effet suit
+      // le 1er du mois de la date.
       final faniry = await annuaire.creerPersonne(nom: 'Faniry');
       final creee2 = await annuaire.creerFamille(
         nom: 'Rasoazara',

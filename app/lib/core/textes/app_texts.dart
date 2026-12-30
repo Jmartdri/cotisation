@@ -196,8 +196,7 @@ abstract final class AppTexts {
   static const String motifRetrait = 'Retrait';
   static const String motifAutre = 'Autre';
   static const String dateEntree = 'Date d\'entrée';
-  static const String dateEntreeFamille =
-      'Date de création (naissance + session)';
+  static const String dateEntreeFamille = 'Date de naissance de la famille';
   static const String dateInclusionMembre = 'Date d\'inclusion';
   static const String changerDateInclusion = 'Changer la date d\'inclusion';
   static const String dateInclusionModifiee = 'Date d\'inclusion modifiée.';
@@ -1067,6 +1066,42 @@ abstract final class AppTexts {
 
   /// Titre de la feuille de détail d'une échéance ouverte.
   static String detailEcheance(String mois) => 'Échéance $mois';
+
+  // --- Retour terrain 30/12 bis — accueil + sessions ----------------------------
+
+  /// Carte session : la session active dont la date_fin est passée doit être
+  /// clôturée — l'écran le dit, l'automate ne le fait pas (D35).
+  static String sessionTermeeDepuis(String date) =>
+      'Session terminée depuis le $date — à clôturer';
+
+  /// En-tête « vue d'ensemble » de la carte Mois de la session.
+  static const String vueEnsembleSession = 'Vue d\'ensemble';
+  static String totalDuEcheancier(String montant) => 'Total dû $montant';
+  static String totalPercuEcheancier(String montant) => 'Total perçu $montant';
+  static String totalRecouvrementEcheancier(String montant) =>
+      'Total en recouvrement $montant';
+
+  // --- Retour terrain R12 — fiche famille (règles 38-39, D43/D44) -----------
+
+  /// Retour explicite de la fiche vers la liste des familles.
+  static const String retourFamilles = 'Familles';
+
+  /// Feuille de retrait (règle 39) : la sortie se date et se note.
+  static const String dateRetrait = 'Date de départ du membre';
+  static const String dateTransfert = 'Date du transfert';
+  static String erreurDateAvantEntree(String borne) =>
+      'Antérieure à l\'entrée du membre ($borne).';
+  static const String erreurDateApresAujourdhui =
+      'Choisissez aujourd\'hui ou une date passée.';
+  static String erreurEntreeHorsFenetre(String debut, String fin) =>
+      'Hors de la fenêtre de la session (du $debut au $fin).';
+  static String effetRetraitJusquAu(String mois) =>
+      'Le membre compte jusqu\'à $mois, plus après.';
+
+  /// Feuille de transfert (règle 39) : destination choisie dans la feuille,
+  ///seules les familles déjà nées à la date du geste sont proposées.
+  static String famillePasEncoreNee(String date) =>
+      'N\'existe pas encore le $date.';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

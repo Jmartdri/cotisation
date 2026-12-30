@@ -217,7 +217,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  String sansUnite(String montant) => montant.replaceFirst(' Ar', '');
+  String sansUnite(String montant) => montant.replaceFirst('\u00A0Ar', '');
 
   // --- 1. S08 : en-tête effectif projeté + chips d'événement --------------------
 

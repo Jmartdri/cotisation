@@ -70,7 +70,7 @@ class _FamilleFormPageState extends ConsumerState<FamilleFormPage> {
       // saisie d'histoire) — 2020 inventait une plage morte.
       firstDate: DateTime(maintenant.year - 5, 1, 1),
       lastDate: maintenant,
-      helpText: AppTexts.dateEntree,
+      helpText: AppTexts.dateEntreeFamille,
     );
     if (choisie != null) _poserEntree(choisie);
   }

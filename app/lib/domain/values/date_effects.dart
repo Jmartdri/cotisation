@@ -48,6 +48,11 @@ const List<String> _moisFr = [
 String libelleMoisFr(DateTime date) =>
     '${_moisFr[date.month - 1]} ${date.year}';
 
+/// « 05/03/2026 » — jour court pour les messages qui nomment une date borne.
+String libelleJourFr(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')}/'
+    '${d.month.toString().padLeft(2, '0')}/${d.year}';
+
 /// Écart de mois entre deux dates, mois bornes inclus
 /// (01/01/2026 → 31/12/2026 = 12).
 int ecartMois(DateTime debut, DateTime fin) =>

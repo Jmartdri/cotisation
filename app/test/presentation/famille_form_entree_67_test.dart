@@ -93,8 +93,18 @@ void main() {
   // T13 (terrain 29/12) : le formulaire ne fait QUE créer — la carte
   // d'aperçu vit à l'étape suivante (feuille « Inscrire à la session »).
   // Les saisies d'entrée se font dans la feuille, pas dans le formulaire.
-  Future<void> creerPuisFeuille(WidgetTester tester) async {
+  Future<void> creerPuisFeuille(
+    WidgetTester tester, {
+    String? dateNaissance,
+  }) async {
     await ouvrirFormulaire(tester);
+    if (dateNaissance != null) {
+      await tester.enterText(
+        find.byKey(const Key('champ-date-entree')),
+        dateNaissance,
+      );
+      await tester.pumpAndSettle();
+    }
     await tester.ensureVisible(
       find.byKey(const Key('bouton-enregistrer-famille')),
     );
@@ -112,7 +122,9 @@ void main() {
       addTearDown(tester.view.reset);
 
       await semer();
-      await creerPuisFeuille(tester);
+      // Règle 38 : l'entrée ne précède jamais la naissance de la famille —
+      // née le 01/11/2026 pour pouvoir datée son entrée en novembre.
+      await creerPuisFeuille(tester, dateNaissance: '01/11/2026');
 
       // 6.7 T7 (retraduit T13) : le champ date de la feuille se saisit en
       // dur — vide, il laisse le défaut (aujourd'hui, tranché par le moteur)
@@ -125,11 +137,9 @@ void main() {
         findsOneWidget,
       );
 
-      // Saisie : novembre 2026 (calendrier ouvert sur décembre → flèche
-      // gauche, jour 1, bouton d'acceptation).
+      // Saisie : novembre 2026 (calendrier ouvert sur le défaut règle 38,
+      // 01/11/2026 → jour 1, bouton d'acceptation).
       await tester.tap(find.byKey(const Key('bouton-selecteur-date-inscrire')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.chevron_left));
       await tester.pumpAndSettle();
       await tester.tap(find.text('1').hitTestable().first);
       await tester.pumpAndSettle();

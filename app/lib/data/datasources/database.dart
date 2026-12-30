@@ -1745,6 +1745,35 @@ class AppDatabase extends _$AppDatabase {
         (rows) => rows.map(RetardAvecNom.fromRow).toList(growable: false),
       );
 
+  /// Carte « En retard » restreinte à une session (retour 30/12) : mêmes
+  /// lignes que [watchRetardsAvecNom], filtrées sur les mois de cette session.
+  Stream<List<RetardAvecNom>> watchRetardsAvecNomDe(int sessionId) =>
+      customSelect(
+        '''
+        SELECT od.famille_id AS famille_id, f.nom AS nom,
+               SUM(od.du_net - od.montant_paye) AS manque
+        FROM obligation_detail od
+        JOIN session_mois sm ON sm.id = od.session_mois_id
+        JOIN familles f ON f.id = od.famille_id
+        WHERE od.statut <> 'annulee' AND sm.statut = 'ouvert'
+          AND sm.session_id = ?
+        GROUP BY od.famille_id, f.nom
+        HAVING manque > 0
+        ORDER BY manque DESC
+        ''',
+        variables: [Variable<int>(sessionId)],
+        readsFrom: {
+          obligationMensuelles,
+          ajustementsObligations,
+          obligationLignes,
+          adhesionCotisations,
+          sessionMois,
+          familles,
+        },
+      ).watch().map(
+        (rows) => rows.map(RetardAvecNom.fromRow).toList(growable: false),
+      );
+
   /// Familles des derniers encaissements (raccourci « Récentes » de S13).
   Stream<List<int>> watchFamillesRecentes({int limite = 5}) => customSelect(
     '''

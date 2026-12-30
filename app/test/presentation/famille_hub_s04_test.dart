@@ -231,7 +231,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  String sansUnite(String montant) => montant.replaceFirst(' Ar', '');
+  String sansUnite(String montant) => montant.replaceFirst('\u00A0Ar', '');
 
   // --- 1. Trois chiffres = lectures drift relues (DoD 6.5, pas de peinture) --
 

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/format/app_formats.dart';
 import '../../core/textes/app_texts.dart';
 import '../../core/theme/app_dims.dart';
+import '../../core/widgets/legende_statuts.dart';
 import '../../core/widgets/status_chip.dart' show couleurStatutEcheance;
 import '../../domain/models/session_mois.dart';
 import '../active_session_provider.dart';
@@ -45,7 +46,10 @@ class EcheancierPage extends ConsumerWidget {
         final lignes = ref.watch(tableauEcheancierProvider(session.id!));
         return Column(
           children: [
-            const _Legende(),
+            const LegendeStatuts(
+              key: Key('echeancier-legende'),
+              statuts: StatutEcheanceUi.values,
+            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.only(bottom: AppSpacing.m),
@@ -145,49 +149,6 @@ class EcheancierPage extends ConsumerWidget {
             pageContext.push('/familles/$familleId');
           },
         ),
-      ),
-    );
-  }
-}
-
-/// Légende des statuts (D37) : point coloré + mot, posée une fois en haut de
-/// l'écran — les lignes de mois ne portent que leur ruban.
-class _Legende extends StatelessWidget {
-  const _Legende();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      key: const Key('echeancier-legende'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.m,
-        vertical: AppSpacing.s,
-      ),
-      child: Wrap(
-        spacing: AppSpacing.m,
-        runSpacing: AppSpacing.xs,
-        children: [
-          for (final statut in StatutEcheanceUi.values)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: AppSizes.pointLegende,
-                  height: AppSizes.pointLegende,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: couleurStatutEcheance(context, statut),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Text(
-                  libelleStatutEcheance(statut),
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
-            ),
-        ],
       ),
     );
   }

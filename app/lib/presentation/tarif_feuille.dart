@@ -189,7 +189,7 @@ class _FeuilleTarifState extends ConsumerState<_FeuilleTarif> {
   /// « 16 000 » sans le suffixe Ar (la ligne d'impact ne porte l'unité
   /// qu'une fois par montant).
   static String _sansUnite(int valeur) =>
-      AppFormats.montant(valeur).replaceFirst(' Ar', '');
+      AppFormats.montant(valeur).replaceFirst('\u00A0Ar', '');
 
   /// Montant signé pour l'aperçu : « +4 000 Ar » / « -1 500 Ar ».
   static String _signe(int valeur) => valeur > 0

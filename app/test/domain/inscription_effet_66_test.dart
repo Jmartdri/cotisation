@@ -39,52 +39,81 @@ void main() {
     );
   });
 
-  group('Effet d\'inscription au 1er du mois de la date (règle 4 neuve 6.7)', () {
-    test('création « aujourd\'hui » (26/12/2026) dans la session active 2025-'
-        '2026 → effet 01/12/2026, le mois courant compte', () async {
-      final creee = await service.creerFamille(
-        nom: 'Famille Rabe',
-        membres: const [],
-      );
-
-      expect(creee.adhesion.periode.debutEffet, DateTime(2026, 12, 1));
-      expect(
-        familles.adhesions.values.single.periode.debutEffet,
-        DateTime(2026, 12, 1),
-        reason: 'c est bien la adhesion ecrite qui porte l effet',
-      );
-    });
-
-    test('entrée datée au 1er du mois (01/11/2026) → effet 01/11/2026 '
-        '(même formule, pas de cas particulier)', () async {
-      final creee = await service.creerFamille(
-        nom: 'Famille Vojo',
-        membres: const [],
-        dateEntree: DateTime(2026, 11, 1),
-      );
-
-      expect(creee.adhesion.periode.debutEffet, DateTime(2026, 11, 1));
-    });
-
-    test(
-      'session active au terme dépassé (30/06/2026) → inscription autorisée, '
-      'effet au mois de la date (arbitrage 26/12 : active tant que non clôturée)',
-      () async {
-        final hors = await service.creerFamilleHorsSession(
-          nom: 'Famille Herinirina',
+  group(
+    'Effet d\'inscription au 1er du mois de la date (règle 4 neuve 6.7)',
+    () {
+      test('création « aujourd\'hui » (26/12/2026) dans la session active 2025-'
+          '2026 → effet 01/12/2026, le mois courant compte', () async {
+        final creee = await service.creerFamille(
+          nom: 'Famille Rabe',
           membres: const [],
         );
-        final adhesion = await service.inscrireFamilleDansSession(
-          familleId: hors.id!,
-          sessionId: 1,
-          dateEntree: DateTime(2026, 12, 26),
+
+        expect(creee.adhesion.periode.debutEffet, DateTime(2026, 12, 1));
+        expect(
+          familles.adhesions.values.single.periode.debutEffet,
+          DateTime(2026, 12, 1),
+          reason: 'c est bien la adhesion ecrite qui porte l effet',
+        );
+      });
+
+      test('entrée datée au 1er du mois (01/11/2026) → effet 01/11/2026 '
+          '(même formule, pas de cas particulier)', () async {
+        final creee = await service.creerFamille(
+          nom: 'Famille Vojo',
+          membres: const [],
+          dateEntree: DateTime(2026, 11, 1),
         );
 
-        expect(adhesion.estActive, isTrue);
-        expect(adhesion.periode.debutEffet, DateTime(2026, 12, 1));
-      },
-    );
-  });
+        expect(creee.adhesion.periode.debutEffet, DateTime(2026, 11, 1));
+      });
+
+      test(
+        'session active au terme dépassé (30/06/2026) → refus règle 38 : saisie '
+        'hors fenêtre bornée (du 01/07/2025 au 30/06/2026), rien écrit',
+        () async {
+          final hors = await service.creerFamilleHorsSession(
+            nom: 'Famille Herinirina',
+            membres: const [],
+          );
+          await expectLater(
+            service.inscrireFamilleDansSession(
+              familleId: hors.id!,
+              sessionId: 1,
+              dateEntree: DateTime(2026, 12, 26),
+            ),
+            throwsA(
+              isA<EntreeHorsFenetreError>().having(
+                (e) => e.message,
+                'message',
+                contains('du 01/07/2025 au 30/06/2026'),
+              ),
+            ),
+          );
+          expect(familles.adhesions, isEmpty, reason: 'rien écrit si refus');
+        },
+      );
+
+      test(
+        'session finie non clôturée reste inscriptible DANS sa fenêtre → effet '
+        'au 1er du mois saisi (règle 38, D43)',
+        () async {
+          final hors = await service.creerFamilleHorsSession(
+            nom: 'Famille Ravelo',
+            membres: const [],
+          );
+          final adhesion = await service.inscrireFamilleDansSession(
+            familleId: hors.id!,
+            sessionId: 1,
+            dateEntree: DateTime(2026, 6, 15),
+          );
+
+          expect(adhesion.estActive, isTrue);
+          expect(adhesion.periode.debutEffet, DateTime(2026, 6, 1));
+        },
+      );
+    },
+  );
 
   group('Refus si session clôturée (D1bis)', () {
     test('inscrireFamilleDansSession vers une session clôturée → '

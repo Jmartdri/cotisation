@@ -16,12 +16,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'coque_test_helper.dart';
 
-/// 6.7 T9 — la feuille « Inscrire à la session » laisse SAISIR la date
-/// d'adhésion (patron T7) : une famille hors session réinscrite au
-/// 01/09/2025, dans une session dont septembre–décembre 2026 sont ouverts,
-/// voit la carte rattrapage du moteur (4 mois, 40 000 Ar) et l'adhésion naît
-/// au 1ᵉʳ du mois saisi, les lignes dues recréées en base. Une date invalide
-/// ferme le bouton et nomme sa cause. Horloge figée au 20/12/2026.
+/// 6.7 T9 + règle 38 (R12) — la feuille « Inscrire à la session » laisse
+/// SAISIR la date d'adhésion (patron T7), mais BORNÉE à la fenêtre de la
+/// session : 01/09/2025 (avant le 01/01/2026) est refusée et nomme les bornes
+/// (la tolérance T9 d'avant est supersédée) ; dans la fenêtre, une réinscription
+/// au 01/09/2026, session dont septembre–décembre 2026 sont ouverts, voit la
+/// carte rattrapage du moteur (4 mois, 40 000 Ar) et l'adhésion naît au 1ᵉʳ du
+/// mois saisi, les lignes dues recréées en base. Une date invalide ferme le
+/// bouton et nomme sa cause. Horloge figée au 20/12/2026.
 void main() {
   late AppDatabase db;
   late ProviderContainer container;
@@ -137,99 +139,118 @@ void main() {
     }
   }
 
-  testWidgets('feuille Inscrire : date antérieure saisie (01/09/2025) → carte '
-      'rattrapage lue du moteur (septembre–décembre 2026, 4 mois, 40 000 Ar) '
-      'puis adhésion + lignes créées en base au 1ᵉʳ du mois saisi', (
-    tester,
-  ) async {
-    final session = await semerSession();
-    final fahra = await semerFamilleHorsSession();
-    await ouvrirFeuille(tester, fahra);
+  testWidgets(
+    'feuille Inscrire : date hors fenêtre (01/09/2025, avant le début '
+    'de session) refusée et bornée ; saisie DANS la fenêtre (01/09/2026) → '
+    'carte rattrapage lue du moteur (septembre–décembre 2026, 4 mois, '
+    '40 000 Ar) puis adhésion + lignes créées en base au 1ᵉʳ du mois saisi',
+    (tester) async {
+      final session = await semerSession();
+      final fahra = await semerFamilleHorsSession();
+      await ouvrirFeuille(tester, fahra);
 
-    expect(find.byKey(const Key('feuille-inscrire-session')), findsOneWidget);
-    // Défaut peint : 1ᵉʳ du mois courant (l'écran ne promet que ce qu'il
-    // appliquera — horloge injectée, jamais DateTime.now()).
-    final champ = find.byKey(const Key('champ-date-inscrire'));
-    expect(champ, findsOneWidget);
-    expect(
-      find.descendant(of: champ, matching: find.text('01/12/2026')),
-      findsOneWidget,
-    );
+      expect(find.byKey(const Key('feuille-inscrire-session')), findsOneWidget);
+      // Défaut peint (règle 38) : max(naissance famille, 1ᵉʳ jour de session)
+      // = 01/01/2026 — plus jamais « mois courant » hors fenêtre.
+      final champ = find.byKey(const Key('champ-date-inscrire'));
+      expect(champ, findsOneWidget);
+      expect(
+        find.descendant(of: champ, matching: find.text('01/01/2026')),
+        findsOneWidget,
+      );
 
-    // Saisie invalide : la cause se nomme, le bouton se ferme (§1.7).
-    await tester.enterText(champ, '13/13/2025');
-    await tester.pumpAndSettle();
-    expect(find.text(AppTexts.erreurDateInvalide), findsOneWidget);
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.byKey(const Key('bouton-inscrire-confirmer')),
-          )
-          .onPressed,
-      isNull,
-    );
+      // Saisie invalide : la cause se nomme, le bouton se ferme (§1.7).
+      await tester.enterText(champ, '13/13/2025');
+      await tester.pumpAndSettle();
+      expect(find.text(AppTexts.erreurDateInvalide), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const Key('bouton-inscrire-confirmer')),
+            )
+            .onPressed,
+        isNull,
+      );
 
-    // Saisie d'histoire : 01/09/2025 (la frappe REMPLACE, jamais append).
-    await tester.enterText(champ, '01/09/2025');
-    await tester.pumpAndSettle();
-    expect(find.text(AppTexts.erreurDateInvalide), findsNothing);
-    expect(
-      find.text(AppTexts.premiereFactureLe(DateTime(2025, 9, 1))),
-      findsOneWidget,
-    );
-    // Carte rattrapage = somme relue par le moteur (E5) : les 4 mois
-    // ouverts de la fenêtre, 1 tête × 10 000 Ar. T13 : la ligne rattrapage
-    // vit dans la carte unique « impact-preview » de la feuille.
-    expect(find.byKey(const Key('impact-preview')), findsOneWidget);
-    expect(
-      find.textContaining(
-        AppTexts.rattrapageApercu(
-          4,
-          'septembre 2026',
-          'décembre 2026',
-          AppFormats.montant(40000),
+      // Règle 38 (D43) : avant le début de session, c'est refusé — la faute
+      // nomme la fenêtre, le bouton reste fermé (la tolérance T9 est abrogée).
+      await tester.enterText(champ, '01/09/2025');
+      await tester.pumpAndSettle();
+      expect(
+        find.text(AppTexts.erreurEntreeHorsFenetre('01/01/2026', '31/12/2026')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const Key('bouton-inscrire-confirmer')),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      // Saisie d'histoire DANS la fenêtre : 01/09/2026 (la frappe REMPLACE).
+      await tester.enterText(champ, '01/09/2026');
+      await tester.pumpAndSettle();
+      expect(find.text(AppTexts.erreurDateInvalide), findsNothing);
+      expect(
+        find.text(AppTexts.premiereFactureLe(DateTime(2026, 9, 1))),
+        findsOneWidget,
+      );
+      // Carte rattrapage = somme relue par le moteur (E5) : les 4 mois
+      // ouverts de la fenêtre, 1 tête × 10 000 Ar. T13 : la ligne rattrapage
+      // vit dans la carte unique « impact-preview » de la feuille.
+      expect(find.byKey(const Key('impact-preview')), findsOneWidget);
+      expect(
+        find.textContaining(
+          AppTexts.rattrapageApercu(
+            4,
+            'septembre 2026',
+            'décembre 2026',
+            AppFormats.montant(40000),
+          ),
         ),
-      ),
-      findsOneWidget,
-    );
+        findsOneWidget,
+      );
 
-    await tester.tap(find.byKey(const Key('bouton-inscrire-confirmer')));
-    await attendreSnack(tester, AppTexts.familleInscriteSession);
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('bouton-inscrire-confirmer')));
+      await attendreSnack(tester, AppTexts.familleInscriteSession);
+      await tester.pumpAndSettle();
 
-    // Relecture en base : adhésion au 1ᵉʳ du mois SAISI, réconciliation
-    // du rattrapage dans la même transaction (une ligne par mois dû).
-    List<AdhesionCotisationRow> adhesions = const [];
-    var lignes = 0;
-    await tester.runAsync(() async {
-      adhesions = await (db.select(
-        db.adhesionCotisations,
-      )..where((t) => t.familleId.equals(fahra))).get();
-      lignes =
-          (await db
-                  .customSelect(
-                    '''SELECT COUNT(*) AS n FROM obligation_lignes l
+      // Relecture en base : adhésion au 1ᵉʳ du mois SAISI, réconciliation
+      // du rattrapage dans la même transaction (une ligne par mois dû).
+      List<AdhesionCotisationRow> adhesions = const [];
+      var lignes = 0;
+      await tester.runAsync(() async {
+        adhesions = await (db.select(
+          db.adhesionCotisations,
+        )..where((t) => t.familleId.equals(fahra))).get();
+        lignes =
+            (await db
+                    .customSelect(
+                      '''SELECT COUNT(*) AS n FROM obligation_lignes l
              JOIN obligation_mensuelles o ON o.id = l.obligation_id
              JOIN adhesion_cotisations ac ON ac.id = o.adhesion_cotisation_id
              WHERE ac.famille_id = ? AND l.statut = 'active' ''',
-                    variables: [DriftVariable.sqlInt(fahra)],
-                  )
-                  .get())
-              .single
-              .read<int>('n');
-    });
-    expect(adhesions, hasLength(1));
-    expect(adhesions.single.sessionId, session);
-    expect(adhesions.single.debutEffet, DateTime(2025, 9, 1));
-    expect(lignes, 4);
+                      variables: [DriftVariable.sqlInt(fahra)],
+                    )
+                    .get())
+                .single
+                .read<int>('n');
+      });
+      expect(adhesions, hasLength(1));
+      expect(adhesions.single.sessionId, session);
+      expect(adhesions.single.debutEffet, DateTime(2026, 9, 1));
+      expect(lignes, 4);
 
-    expect(tester.takeException(), isNull);
-    await coquePropre(tester, container, db);
-  });
+      expect(tester.takeException(), isNull);
+      await coquePropre(tester, container, db);
+    },
+  );
 
   testWidgets(
-    'feuille Inscrire : sans date touchée, le comportement d avant T9 est '
-    'conservé (défaut 1ᵉʳ du mois courant, adhésion au 01/12/2026)',
+    'feuille Inscrire : sans date touchée, le défaut règle 38 s\'applique '
+    '(max(naissance famille, 1ᵉʳ jour de session) = 01/01/2026)',
     (tester) async {
       await semerSession();
       final fahra = await semerFamilleHorsSession();
@@ -246,7 +267,7 @@ void main() {
         )..where((t) => t.familleId.equals(fahra))).get();
       });
       expect(adhesions, hasLength(1));
-      expect(adhesions.single.debutEffet, DateTime(2026, 12, 1));
+      expect(adhesions.single.debutEffet, DateTime(2026, 1, 1));
 
       expect(find.byType(FamilleDetailPage), findsOneWidget);
       expect(tester.takeException(), isNull);

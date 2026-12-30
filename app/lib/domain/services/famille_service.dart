@@ -146,16 +146,38 @@ class FamilleService {
   /// le message nomme la reconduction. Une session active au terme dépassé
   /// reste inscriptible (arbitrage 26/12 : « active tant que non clôturée »).
   ///
-  /// 6.7 T9 : [dateEntree] optionnelle — l'effet suit le 1ᵉʳ du mois saisi
-  /// et la réconciliation crée les lignes dues (rattrapage) ; défaut : mois courant.
+  /// Règle 38 (D43, retour R12) : [dateEntree] est bornée à la **fenêtre** de
+  /// la session (session finie non clôturée comprise) ; défaut =
+  /// max(naissance de la famille, 1ᵉʳ jour de session). L'effet suit le 1ᵉʳ du
+  /// mois retenu et la réconciliation crée les lignes dues (rattrapage).
   Future<AdhesionCotisation> inscrireFamilleDansSession({
     required int familleId,
     required int sessionId,
     DateTime? dateEntree,
   }) async {
-    final entree = dateEntree ?? horloge();
     final session = await _sessions.parId(sessionId);
     if (session == null) throw ValidationError('Session introuvable.');
+    final famille = await _familleOuErreur(familleId);
+    // D1bis prima sur D43 : une session clôturée se refuse avant même de
+    // regarder la date saisie.
+    if (session.statut == StatutSession.cloturee) {
+      throw SessionTermineeError(
+        'La session ${session.libelle} est clôturée — inscrivez la famille '
+        'lors de la reconduction.',
+      );
+    }
+    final debut = dateOnly(session.dateDebut);
+    final fin = dateOnly(session.dateFin);
+    final naissance = dateOnly(famille.dateCreation);
+    final defaut = naissance.isAfter(debut) ? naissance : debut;
+    final entree = dateEntree == null ? defaut : dateOnly(dateEntree);
+    if (entree.isBefore(debut) || entree.isAfter(fin)) {
+      throw EntreeHorsFenetreError(
+        'La date d\'entrée ${libelleJourFr(entree)} est hors de la fenêtre de la '
+        'session ${session.libelle} (du ${libelleJourFr(debut)} au ${libelleJourFr(fin)}) '
+        '— une session finie mais non clôturée reste bornée à sa fenêtre.',
+      );
+    }
     // T13 (terrain 29/12, arbitrage utilisateur) : une famille tient UNE
     // session en cours ET des sessions à venir. « À venir » se juge sur
     // AUJOURD'HUI (le geste), jamais sur la date saisie — sinon la saisie
@@ -189,11 +211,9 @@ class FamilleService {
         'lors de la reconduction.',
       );
     }
-    // 6.7 : pas de garde borne basse ici — la feuille « Inscrire à la
-    // session » est faite pour la saisie retardataire (entrée antérieure au
-    // début de session acceptée : l'effet suit le 1ᵉʳ du mois saisi,
-    // règle 5). Seule la création de famille, qui choisit elle-même la
-    // session active, refuse l'entrée avant le début de session.
+    // Règle 38 : la fenêtre [début, fin] est gardée ci-dessus — la saisie
+    // retardataire reste libre DANS la fenêtre (même sur une session finie
+    // non clôturée), jamais avant son début ni après son terme.
     return _familles.transaction(() async {
       final adhesion = aVenir
           ? await _inscrirePlanifiee(familleId: familleId, session: session)
@@ -517,17 +537,13 @@ class FamilleService {
   }
 
   /// Garde partagé E4 (6.7) : l'entrée ne peut pas précéder le début de la
-  /// session ; le message nomme la borne. La feuille « Inscrire à la session »
-  /// passe par ici comme la création de famille.
+  /// session ; le message nomme la borne. Chemin création de famille —
+  /// l'inscription en session est bornée par la fenêtre (règle 38).
   static void _validerDateEntree(Session session, DateTime entree) {
     if (dateOnly(entree).isBefore(dateOnly(session.dateDebut))) {
-      final b = session.dateDebut;
-      final borne =
-          '${b.day.toString().padLeft(2, '0')}/'
-          '${b.month.toString().padLeft(2, '0')}/${b.year}';
       throw EntreeAvantSessionError(
         'La date d\'entrée est antérieure au début de la session '
-        '(à partir du $borne).',
+        '(à partir du ${libelleJourFr(session.dateDebut)}).',
       );
     }
   }

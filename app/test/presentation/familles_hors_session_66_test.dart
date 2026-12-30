@@ -225,8 +225,10 @@ void main() {
         ),
         findsOneWidget,
       );
+      // Règle 38 : le défaut est max(naissance famille, 1ᵉʳ jour de session)
+      // = 01/01/2026, plus jamais le 1ᵉʳ du mois courant (décembre ici).
       expect(
-        find.text(AppTexts.premiereFactureLe(DateTime(2026, 12, 1))),
+        find.text(AppTexts.premiereFactureLe(DateTime(2026, 1, 1))),
         findsOneWidget,
       );
 
@@ -244,7 +246,7 @@ void main() {
       });
       expect(adhesions, hasLength(1));
       expect(adhesions.single.sessionId, semis_.session);
-      expect(adhesions.single.debutEffet, DateTime(2026, 12, 1));
+      expect(adhesions.single.debutEffet, DateTime(2026, 1, 1));
 
       // La famille est déplacée dans la liste de la session ; la puce
       // « Hors session » a disparu (plus rien n'attend).

@@ -261,6 +261,7 @@ void main() {
     'S09 : pas d\'aperçu sans personne choisie ; choisir rend l\'effet du '
     'moteur et « Ajouter Vojo », le tap écrit',
     (tester) async {
+      vueHaute(tester);
       final semis1 = await semis();
       await ouvrirFiche(tester, semis1.f);
       // Hub S04 (6.5) : l'ajout de membre passe par la feuille « + Membre ».

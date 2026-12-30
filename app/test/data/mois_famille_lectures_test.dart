@@ -307,6 +307,6 @@ void main() {
     expect(a.decaissementId, dc);
     expect(a.decaissementMontant, 8000);
     expect(a.decaissementDate, DateTime(2026, 11, 15));
-    expect(AppFormats.montant(a.montant), '8\u{A0}000 Ar');
+    expect(AppFormats.montant(a.montant), '8\u{A0}000\u{A0}Ar');
   });
 }

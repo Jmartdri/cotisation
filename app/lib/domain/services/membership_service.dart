@@ -207,15 +207,25 @@ class MembershipService {
   /// Après un transfert, si la famille quittante se vide, transfererMembre
   /// applique §4.6 lui-même — jamais en passant par cette méthode, dont la
   /// date d'effet (mois suivant) ne serait pas celle du transfert.
+  /// Règle 39 (D44) : [dateReelle] peut être passée (plancher : l'entrée du
+  /// membre) ; [note] libre enrichit la ligne d'audit (règle 31).
   Future<ResultatSortie> retirerMembre({
     required int adhesionId,
     required MotifFinAdhesion motifFin,
     DateTime? dateReelle,
+    String? note,
     required int auteur,
     required DateTime date,
   }) async {
     final reelle = dateOnly(dateReelle ?? horloge());
     final adhesion = await _adhesionOuErreur(adhesionId);
+    // Règle 39 : la sortie datée ne descend jamais sous l'entrée du membre.
+    if (reelle.isBefore(dateOnly(adhesion.debut))) {
+      throw ValidationError(
+        'La date de sortie ${libelleJourFr(reelle)} est antérieure à '
+        'l\'entrée du membre (${libelleJourFr(dateOnly(adhesion.debut))}).',
+      );
+    }
     final familleId = adhesion.familleId;
     final famille = await _familleOuErreur(familleId);
     final personne = await _personneOuErreur(adhesion.personneId);
@@ -241,7 +251,8 @@ class MembershipService {
           motif:
               '${personne.nomComplet} quitte ${famille.nom} '
               '(motif ${motifFin.name}, '
-              'effet ${libelleMoisFr(cloturee.periode.finEffet!)})',
+              'effet ${libelleMoisFr(cloturee.periode.finEffet!)})'
+              '${_suffixeNote(note)}',
         ),
       );
 
@@ -273,11 +284,15 @@ class MembershipService {
   /// le mois du transfert est payé par G, F compte jusqu'au mois précédent —
   /// ni trou ni double cotisation, aucune écriture financière (D4, D15).
   /// Le crédit de F reste chez F.
+  /// Règle 39 (D44, remplace l'arbitrage 28/12) : [dateReelle] passée
+  /// acceptée, planchers = entrée du membre chez F et existence de G ;
+  /// [note] libre enrichit la ligne d'audit (règle 31).
   Future<ResultatTransfert> transfererMembre({
     required int personneId,
     required int familleDeId,
     required int familleVersId,
     DateTime? dateReelle,
+    String? note,
     required int auteur,
     required DateTime date,
   }) async {
@@ -285,19 +300,18 @@ class MembershipService {
     if (familleDeId == familleVersId) {
       throw ValidationError('Transfert vers la même famille.');
     }
-    // 6.7 (arbitrage 28/12) : le transfert se saisit au présent ou pour
-    // l'avenir — l'histoire facturée est figée, pas de re-attribution
-    // rétroactive entre familles.
-    if (premierDuMois(reelle).isBefore(premierDuMois(dateOnly(horloge())))) {
-      throw TransfertTropAncienError(
-        'Transfert rétroactif refusé : ${libelleMoisFr(reelle)} est un mois '
-        'passé. Un transfert se saisit au présent ou pour l\'avenir.',
-      );
-    }
     final familleVers = await _familleOuErreur(familleVersId);
     _familleActive(familleVers);
     final familleDe = await _familleOuErreur(familleDeId);
     final personne = await _personneOuErreur(personneId);
+    // Règle 39 : la famille d'accueil doit exister à la date du geste.
+    if (reelle.isBefore(dateOnly(familleVers.dateCreation))) {
+      throw ValidationError(
+        'La famille ${familleVers.nom} n\'existe pas encore le '
+        '${libelleJourFr(reelle)} (née le '
+        '${libelleJourFr(dateOnly(familleVers.dateCreation))}).',
+      );
+    }
     // Lu avant la transaction : F peut se vider et clôturer son adhésion
     // plus bas ; la réconciliation de F a encore besoin de la session.
     final cotisationF = await _familles.adhesionActive(familleDeId);
@@ -315,12 +329,24 @@ class MembershipService {
           'pas de $familleDeId.',
         );
       }
+      // Règle 39 : le transfert ne descend jamais sous l'entrée du membre.
+      if (reelle.isBefore(dateOnly(courante.debut))) {
+        throw ValidationError(
+          'Le transfert du ${libelleJourFr(reelle)} est antérieur à '
+          'l\'entrée du membre (${libelleJourFr(dateOnly(courante.debut))}).',
+        );
+      }
 
-      // Règle 7 : ni F ni G ne réécrivent un mois ouvert → l'effet est le
-      // premier mois non ouvert à partir du mois du transfert. Règle 8
-      // neuve (6.7, arbitrage 28/12) : le mois du transfert se facture
-      // chez G ; F compte jusqu'au mois d'avant, sans trou ni double tête.
-      final effet = await _moisEffet(familleDeId, premierDuMois(reelle));
+      // Règle 7 : ni F ni G ne réécrivent un mois ouvert → l'effet glisse au
+      // premier mois non ouvert à partir du mois du transfert. Règle 8 neuve
+      // (6.7) : le mois du transfert se facture chez G ; F compte jusqu'au
+      // mois d'avant, sans trou ni double tête.
+      // Règle 39 (D44) : date PASSÉE ⇒ effet au mois de la date elle-même —
+      // la réconciliation de fin de geste redresse les lignes déjà émises
+      // (écart en crédit/dette, jamais d'écriture d'argent nouvelle).
+      final effet = reelle.isBefore(dateOnly(horloge()))
+          ? premierDuMois(reelle)
+          : await _moisEffet(familleDeId, premierDuMois(reelle));
       final cloturee = courante.cloturerParTransfert(
         finReelle: reelle,
         effetChezG: effet,
@@ -352,7 +378,8 @@ class MembershipService {
           valeurApres: familleVers.nom,
           motif:
               '${personne.nomComplet} transféré de ${familleDe.nom} '
-              'vers ${familleVers.nom} (effet ${libelleMoisFr(effet)})',
+              'vers ${familleVers.nom} (effet ${libelleMoisFr(effet)})'
+              '${_suffixeNote(note)}',
         ),
       );
 
@@ -397,6 +424,10 @@ class MembershipService {
       _familles.watchMembresDeFamille(familleId);
 
   // -------------------------------------------------------------------------
+
+  /// Règle 39 : la note libre du geste enrichit la ligne d'audit (règle 31).
+  static String _suffixeNote(String? note) =>
+      note == null || note.trim().isEmpty ? '' : ' — note : ${note.trim()}';
 
   /// Règle 7 : un mois ouvert n'est jamais réécrit → l'effet glisse au premier
   /// mois non ouvert de la session de la famille, si ce mois est déjà passé.

@@ -196,6 +196,8 @@ Plus ────── S19 ── S20 Sessions ── S21 Session, S22 Tarif, S
 
 **États** : sans session active → carte « Créer une session » (S21). Session en brouillon → carte « Continuer la reconduction » (S23). Tout à jour → phrase « Toutes les familles sont à jour ».
 
+**Une seule session à l'honneur** *(retour 30/12 bis)* : c'est celle du sélecteur `‹ libellé · statut ›` (pleine largeur, ellipse si trop long, texte de statut teinté — feuille de liste au tap central). La carte session porte le **libellé** de la session (plus « Session en cours »), statut en couleur et ruban/bordure : bleu active · gris clôturée · orange brouillon ; une session active dont la date de fin est passée porte l'avertissement rouge « Session terminée depuis le … — à clôturer » (accueil et S20). « Mois en attente d'ouverture » et « En retard » sont restreints à la **session sélectionnée** et **masqués quand ils n'ont rien à dire** ; « Crédits en attente », « Changements au 1er prochain » et « Rappel de sauvegarde » restent transverses. Chaque ligne « Mois de la session » porte un **ruban de statut d'échéance** (couleurs S28) et ses chiffres lus *prévu · perçu · reliquat* ; une vue d'ensemble donne les totaux dû · perçu · recouvrement. Les montants utilisent une espace insécable avant « Ar » (`1 250 Ar` ne casse jamais).
+
 **Actions** : A1 par le bouton flottant ; ouvrir une famille ; ouvrir la liste filtrée.
 
 ---
@@ -213,15 +215,16 @@ Plus ────── S19 ── S20 Sessions ── S21 Session, S22 Tarif, S
 ---
 
 ### S03 — Nouvelle famille (A4)
-**But** : créer famille + membres + inscription en un seul formulaire. Écran plein.
+**But** : créer la famille (la création ne fait que créer — l'inscription à la session se propose à l'étape suivante, S04 `?inscrire=1`). Écran plein.
 
 1. Champ **Nom de la famille**.
-2. **Membres** : champ d'ajout rapide ; chaque validation (touche Entrée) ajoute une chip. `PersonPicker` propose d'abord les personnes existantes (affiche leur famille actuelle) avant de créer.
-3. Interrupteur **« Inscrire à la session active »** (activé par défaut).
+2. **Date de naissance de la famille** (ex-« Date de création (naissance + session) » — le champ ne note que la naissance, règle 38).
+3. **Membres** : champ d'ajout rapide ; chaque validation (touche Entrée) ajoute une chip. `PersonPicker` propose d'abord les personnes existantes (affiche leur famille actuelle) avant de créer.
 4. `ImpactPreview` : « Effet le 1er avril · premier mois dû : avril · 3 × 10 = 30 Ar par mois ».
+5. **Rattrapage** : une date de naissance antérieure au début de session est bornée à la session à l'inscription (règle 38).
 
 **Validation** : au moins un membre ; une personne ne peut pas avoir deux appartenances effectives à la fois ; une seule inscription active par famille.
-**Bouton** : « Créer la famille » → S04 de la nouvelle famille.
+**Bouton** : « Créer la famille » → fiche S04 de la nouvelle famille, qui porte le bouton **« ← Familles »** dans son AppBar (`?inscrire=1` ouvre la feuille d'inscription).
 
 ---
 
@@ -262,11 +265,13 @@ Plus ────── S19 ── S20 Sessions ── S21 Session, S22 Tarif, S
 ### S05 — Fiche famille, onglet Mois
 **But** : lire l'état de chaque mois. Données : G1 (frise), G2.
 
+- Légende des statuts en tête d'onglet (points colorés + mots, même vocabulaire que S28 — `LegendeStatuts`).
 - Liste des mois de la session, **du plus récent au plus ancien** — **restreinte aux mois à la couverture d'adhésion de la famille** (règle 37) : une famille sortie ne voit aucun mois après son `fin_effet`, une famille hors session n'en voit aucun.
-- Ligne : mois, « 30 Ar · 3 membres » en sous-titre, montant payé avec mini-barre, `StatusPill`.
+- Ligne : mois, « 30 Ar · 3 membres » en sous-titre, montant payé avec mini-barre, **ruban de la couleur du statut** (pas de pastille-texte — couleur seule, infobulle avec le mot).
 - Mois **à venir** : ligne pointillée, non cliquable, texte « ouvre le 1er avril ».
-- Mois annulé : barré, pastille « annulé ».
+- Mois annulé : barré, ruban gris.
 - Tap sur une ligne → S06.
+- **Haute de fiche** : la section au-dessus des onglets (trois chiffres, frise, bandeaux) prend sa hauteur naturelle — plus de demi-écran vide quand la famille n'a ni frise ni bandeau (famille hors session).
 
 ---
 
@@ -333,10 +338,10 @@ Plus ────── S19 ── S20 Sessions ── S21 Session, S22 Tarif, S
 2. Date réelle (aujourd'hui par défaut).
 3. `ImpactPreview` : « Effet le 1er avril. Cotisation : 30 → 40 Ar. »
 
-**Retirer**
+**Retirer** (règle 39, D44)
 
-1. Membre en lecture seule, date réelle, motif (chips : Départ, Décès, Déménagement, Autre).
-2. `ImpactPreview` : « Compte encore pour mars. Effet le 1er avril : 40 → 30 Ar. »
+1. Membre en lecture seule, **date de retrait** (défaut aujourd'hui ; plancher = entrée du membre ; le passé est accepté — tout se recalcule en crédit/dette), motif (chips : Départ, Décès, Déménagement, Autre), **note libre** (rejoint la ligne d'audit).
+2. `ImpactPreview` recyclé sur la date choisie : « Compte encore pour mars. Effet le 1er avril : 40 → 30 Ar. »
 3. **Dernier membre** : carte d'alerte « C'est le dernier membre : la famille sera résiliée » ; le bouton devient « Continuer vers la résiliation » → S12 prérempli.
 
 **Événement tardif** (le mois d'effet normal est déjà ouvert) : l'aperçu annonce « Effet le 1er mai (avril est déjà ouvert) » et propose « Corriger avril » (S07) pour régulariser.
@@ -346,9 +351,9 @@ Plus ────── S19 ── S20 Sessions ── S21 Session, S22 Tarif, S
 ### S10 — Transférer un membre (feuille, A10)
 **But** : une seule opération, un seul mois d'effet, aucun mouvement d'argent.
 
-1. Famille de destination : recherche parmi les familles actives (la famille d'origine est exclue).
-2. Date réelle.
-3. **Double `ImpactPreview`** : « Famille F : 40 → 30 Ar au 1er avril » et « Famille G : 30 → 40 Ar au 1er avril ». Mention fixe : « Aucun mouvement d'argent. Le crédit reste dans chaque famille. »
+1. Famille de destination : recherche parmi les familles actives (la famille d'origine est exclue) — seules celles qui **existent à la date du transfert** (règle 39).
+2. **Date du transfert** (défaut aujourd'hui ; le passé est accepté ; plancher = entrée du membre) + **note libre** (rejoint la ligne d'audit).
+3. **Double `ImpactPreview`** : « Famille F : 40 → 30 Ar au 1er avril » et « Famille G : 30 → 40 Ar au 1er avril », recalculé sur la date choisie. Mention fixe : « Aucun mouvement d'argent. Le crédit reste dans chaque famille. »
 4. Bouton « Transférer Jean vers G ».
 
 Si le membre est le dernier de F : bandeau « F n'aura plus de membre » avec la case **« Résilier F »** cochée par défaut (→ S12).
@@ -540,9 +545,9 @@ Liste de lignes, avec badges :
 ### S20 — Sessions et tarif
 **But** : piloter la session. Données : G5. Flux : F8, F9.
 
-- **Carte « Session active »** : libellé, période, `MonthStrip` global (mois ouverts et à venir, tous visibles à la ligne), familles inscrites, dû mensuel total.
+- **Carte « Session active »** : libellé, période, `MonthStrip` global (mois ouverts et à venir, tous visibles à la ligne), familles inscrites, dû mensuel total ; cartes (active, brouillon, clôturées) en **ruban/bordure de la couleur du statut** (cf. S01) et alerte « Session terminée depuis le … — à clôturer » sur l'active expirée.
 - **Carte « Tarif par tête »** : « 10 Ar depuis janv. », bouton « Changer le tarif » (S22), historique dépliable (montant, période).
-- **Carte « Brouillon »** (si existant) : « Session 2027 · 38 / 42 familles reconduites », bouton « Continuer » (S23).
+- **Carte « Brouillon »** (si existant) : « Session 2027 · 38 / 42 familles reconduites » ; **« Continuer la reconduction » est rangée dans le menu ⋯** de la carte (avec Modifier · Valider · Supprimer) — plus de bouton pleine largeur.
 - Liste des sessions clôturées, en lecture seule.
 - Bouton **« Nouvelle session »** (S21). La clôture est un **acte manuel** (A22, décision 19/12/2026) : l'écran offre le bouton « Clôturer » sur la session active, et le statut « clôturée » n'apparaît que après ce geste ; dépasser la date de fin ne clôture rien.
 

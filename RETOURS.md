@@ -230,6 +230,51 @@ Tout a été tranché le jour même : règles 32–37 et décisions D37–D42
 
 ---
 
+## R12 — Retour terrain sur 1.6.0 (30/12 bis) — saisies datées et cartes pilotes
+
+**Retour** (utilisateur, téléphone réel, scenarios créés : famille A 01/07/25
+2 membres, famille B 01/10/25 1 membre, session « 2025-2026 » 01/07/25→30/06/26).
+Fond validé : factures et échéances justes des deux côtés.
+
+**Saisies qui manquent de date ou de sens**
+1. Libellé création « Date de création (naissance + session) » : reliquat
+   périmé, le champ ne note que la naissance de la famille → renommé
+   « Date de naissance de la famille » (+ unifier le helpText du picker).
+2. Après création : pas de retour explicite vers la liste → bouton
+   « ← Familles » dans l'AppBar de la fiche.
+3. Inscription : date d'entrée proposée 01/12/2026 sur une session finie en
+   juin → **règle 38 (D43)** : défaut = max(naissance famille, début
+   session), sélecteur borné à la fenêtre de session, hors fenêtre refusé.
+4. Retrait d'un membre : pas de date saisie (« aujourd'hui » en dur) et pas
+   de note ; idem transfert → **règle 39 (D44)** : date + note, date passée
+   acceptée, planchers = entrée du membre et famille d'accueil existante ;
+   garde « pas de transfert antérieur » remplacée.
+
+**Affichage à gouverner**
+5. Fiche famille : grand vide au-dessus des onglets pour une famille hors
+   session (moitié d'écran réservée par un Expanded) → section haute à
+   hauteur naturelle ; hiérarchie de textes à ranger.
+6. Onglet Mois : les pastilles-texte de statut polluent l'UI → couleur
+   seule (ruban + légende, même vocabulaire que S28).
+7. Accueil : deux vérités coexistent (flèches = sélection ; certaines cartes
+   lisent la session active toute seule ou toutes sessions). Gouvernance :
+   une seule session à l'honneur, celle des flèches ; carte titre = libellé
+   de la session ; statut en couleur (bleu actif, gris clôturé, orange
+   brouillon, avertissement « session terminée depuis le … — à clôturer »
+   quand active expirée — c'est le cas de la 2025-2026, dont l'automate a
+   ouvert « Juin 2026 » aujourd'hui, comportement conforme) ;
+   « Mois en attente d'ouverture » et « En retard » restreintes à la session
+   sélectionnée et masquées quand vides ; ligne de mois avec ruban de
+   statut + prévu · perçu · reliquat ; « Ar » passe en espace insécable.
+8. Navigation de session : pleine largeur, « ‹ libellé · statut (ellipse) › ».
+9. S20 : « Continuer » la reconduction rangé dans le menu ⋯ de la carte
+   brouillon ; cartes en ruban de couleur.
+
+**État R12** : **traité** le jour même (lot 6.7) — règles 38-39 + correctifs
+fiche famille et accueil/sessions, 729 tests verts.
+
+---
+
 ## Synthèse — décisions en attente
 
 | # | Sujet | Arbitrage | Proposition |

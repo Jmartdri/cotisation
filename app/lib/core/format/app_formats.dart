@@ -4,7 +4,8 @@ abstract final class AppFormats {
   /// Séparateur de milliers : espace insecable fine (1 250 Ar).
   static const String _millier = '\u00A0';
 
-  /// `40 → « 40 Ar »`, `1250 → « 1 250 Ar »` (DoD 5.3).
+  /// `40 → « 40 Ar »`, `1250 → « 1 250 Ar »` (DoD 5.3) — l'espace avant
+  /// « Ar » est aussi insécable : le montant et son unité ne cassent jamais.
   static String montant(int valeur) {
     final negatif = valeur < 0;
     final chiffres = valeur.abs().toString();
@@ -15,7 +16,7 @@ abstract final class AppFormats {
       }
       buffer.write(chiffres[i]);
     }
-    return '${negatif ? '-' : ''}$buffer Ar';
+    return '${negatif ? '-' : ''}$buffer${_millier}Ar';
   }
 
   /// `dd/MM/yyyy`.

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:cotisation/composition/providers.dart';
-import 'package:cotisation/core/textes/app_texts.dart';
 import 'package:cotisation/data/datasources/database.dart';
 import 'package:cotisation/domain/verrou/verrouillage.dart';
 import 'package:cotisation/presentation/preferences_store.dart';
@@ -99,7 +98,7 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
     expect(find.byType(VerrouPage), findsOneWidget);
-    expect(find.text(AppTexts.sessionDuJour), findsNothing);
+    expect(find.byKey(const Key('carte-session-courante')), findsNothing);
     await coquePropre(tester, c, db);
   });
 
@@ -117,7 +116,7 @@ void main() {
 
     expect(find.byType(VerrouPage), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
-    expect(find.text(AppTexts.sessionDuJour), findsNothing);
+    expect(find.byKey(const Key('carte-session-courante')), findsNothing);
     await coquePropre(tester, c, db);
   });
 

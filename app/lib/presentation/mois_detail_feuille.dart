@@ -284,4 +284,4 @@ StatutObligationUi _statutUi(MoisFamille l) {
 }
 
 /// « 40 000 » sans le suffixe Ar (le calcul ne porte l'unité qu'une fois).
-String _sansUnite(String montant) => montant.replaceFirst(' Ar', '');
+String _sansUnite(String montant) => montant.replaceFirst('\u00A0Ar', '');

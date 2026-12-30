@@ -65,6 +65,9 @@ void main() {
   testWidgets('parcours familles : creation, effet au 1er, retrait, transfert', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(1200, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await creerSession();
     await boot(tester);
 

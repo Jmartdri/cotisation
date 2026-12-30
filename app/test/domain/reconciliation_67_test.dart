@@ -491,9 +491,9 @@ void main() {
       expect(await motifsReconciliation(), isEmpty);
     });
 
-    test('67 — EntreeAvantSessionError : entrée avant le début de session '
-        'refusée à la création, saisie retardataire libre à l\'inscription, '
-        'borne nommée', () async {
+    test('Règle 38 (R12) : entrée avant le début de session refusée à la '
+        'création ET à l\'inscription (fenêtre nommée) — la tolérance 6.7 T9 '
+        'est supersédée', () async {
       final s = (await sessions.creerSession(
         libelle: 'Session 2026-2027',
         dateDebut: DateTime(2026, 9, 1),
@@ -524,22 +524,36 @@ void main() {
           ),
         ),
       );
-      // Saisie retardataire (feuille « Inscrire à la session », terrain
-      // 6.6) : entrée avant le début de session ACCEPTÉE ici — l'effet
-      // suit le 1ᵉʳ du mois saisi, la borne basse ne mord que sur la
-      // création de famille.
+      // Règle 38 : la feuille « Inscrire à la session » est bornée à la
+      // fenêtre elle aussi — la saisie retardataire reste libre ENTRE les
+      // deux dates de la session, jamais avant la première.
       final horsSession = await annuaire.creerFamilleHorsSession(
         nom: 'Bina',
         membres: [],
       );
+      await expectLater(
+        annuaire.inscrireFamilleDansSession(
+          familleId: horsSession.id!,
+          sessionId: s,
+          dateEntree: DateTime(2026, 8, 15),
+        ),
+        throwsA(
+          isA<EntreeHorsFenetreError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('01/09/2026'), contains('31/08/2027')),
+          ),
+        ),
+      );
+
+      // Date dans la fenêtre : acceptée (le garde ne mord pas ailleurs).
       final retardee = await annuaire.inscrireFamilleDansSession(
         familleId: horsSession.id!,
         sessionId: s,
-        dateEntree: DateTime(2026, 8, 15),
+        dateEntree: DateTime(2026, 9, 15),
       );
       expect(retardee.estActive, isTrue);
 
-      // Date dans la fenêtre : acceptée (le garde ne mord pas ailleurs).
       final ok = await annuaire.creerFamille(
         nom: 'Faniry',
         membres: [],

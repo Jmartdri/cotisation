@@ -83,17 +83,17 @@ class SessionTermineeError extends DomainError {
 }
 
 /// Entrée refusée (6.7, E4) : la date saisie est antérieure au **début de la
-/// session**. Le message nomme la borne utilisable ; la garde est partagée
-/// par les deux chemins (création de famille, inscription en session).
+/// session** (chemin création de famille). Le message nomme la borne ;
+/// l'inscription en session est gardée plus strictement (règle 38 : fenêtre).
 class EntreeAvantSessionError extends ValidationError {
   const EntreeAvantSessionError(super.message);
 }
 
-/// Transfert refusée car daté d'un **mois passé** (6.7, règle 8 neuve) : le
-/// transfert se saisit au présent ou pour l'avenir — jamais re-attribué après
-/// coup (« on interdit d'aller au mois passé »).
-class TransfertTropAncienError extends DomainError {
-  const TransfertTropAncienError(super.message);
+/// Inscription refusée (règle 38, D43) : la date saisie est **hors de la
+/// fenêtre** [début, fin] de la session — y compris pour une session finie
+/// non clôturée, qui reste bornée par ses deux dates. Le message les nomme.
+class EntreeHorsFenetreError extends ValidationError {
+  const EntreeHorsFenetreError(super.message);
 }
 
 /// Réentrée refusée (6.7) : le mois demandé est **déjà porté** par une autre

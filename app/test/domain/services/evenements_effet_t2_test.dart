@@ -13,8 +13,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'famille_service_fakes.dart';
 
 /// Contrat 6.7 T2 — dates d'effet explicites : l'effet est le mois de la date
-/// saisie, inclusif dans les deux sens ; le transfert se saisit au présent ou
-/// pour l'avenir ; la réentrée ne peut pas chevaucher une période déjà portée.
+/// saisie, inclusif dans les deux sens ; la réentrée ne peut pas chevaucher
+/// une période déjà portée. Transfert : règle 39 (R12) — datable dans le
+/// passé, planchers = entrée du membre et existence de la famille d'accueil.
 void main() {
   late FakeFamilleRepository familles;
   late FakeSessionRepository sessions;
@@ -193,26 +194,47 @@ void main() {
     );
   });
 
-  group('Transfert au présent ou pour l\'avenir (règle 8 neuve)', () {
-    test(
-      'transfert daté du mois passé ⇒ TransfertTropAncienError, rien écrit',
-      () async {
-        setUpFamille();
-        await expectLater(
-          service.transfererMembre(
-            personneId: 20,
-            familleDeId: 10,
-            familleVersId: 11,
-            dateReelle: DateTime(2026, 5, 20),
-            auteur: 1,
-            date: maintenant,
+  group('Transfert daté — règle 39 (remplace l\'arbitrage 28/12)', () {
+    test('transfert daté du mois passé ⇒ ACCEPTÉ, effet au mois de la date, '
+        'F close au mois précédent (ni trou ni double tête)', () async {
+      setUpFamille();
+      final r = await service.transfererMembre(
+        personneId: 20,
+        familleDeId: 10,
+        familleVersId: 11,
+        dateReelle: DateTime(2026, 5, 20),
+        auteur: 1,
+        date: maintenant,
+      );
+      expect(r.debutChezG.periode.debutEffet, DateTime(2026, 5, 1));
+      expect(r.finChezF.periode.finEffet, DateTime(2026, 4, 1));
+      expect(await service.effectifAu(10, DateTime(2026, 5, 1)), 1);
+      expect(await service.effectifAu(11, DateTime(2026, 5, 1)), 1);
+      expect(await service.effectifAu(10, DateTime(2026, 4, 1)), 2);
+    });
+
+    test('transfert antérieur à l\'entrée du membre ⇒ refus nommé (plancher '
+        'règle 39), rien écrit', () async {
+      setUpFamille();
+      await expectLater(
+        service.transfererMembre(
+          personneId: 20,
+          familleDeId: 10,
+          familleVersId: 11,
+          dateReelle: DateTime(2025, 12, 20),
+          auteur: 1,
+          date: maintenant,
+        ),
+        throwsA(
+          isA<ValidationError>().having(
+            (e) => e.message,
+            'message',
+            contains('01/01/2026'),
           ),
-          throwsA(isA<TransfertTropAncienError>()),
-        );
-        expect(familles.membres, hasLength(2));
-        expect(familles.membres[20]!.estEnCours, isTrue);
-      },
-    );
+        ),
+      );
+      expect(familles.membres[20]!.estEnCours, isTrue);
+    });
 
     test(
       'horloge en mars : transfert 10/03 ⇒ une tête en mars seulement chez G',

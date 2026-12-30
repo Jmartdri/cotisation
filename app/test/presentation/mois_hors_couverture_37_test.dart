@@ -139,11 +139,17 @@ void main() {
 
       // Dette préservée : la facture de novembre reste affichée.
       expect(find.byKey(Key('ligne-mois-${ids[11]}')), findsOneWidget);
-      // Mois ouvert couvert (octobre, sans facture) : « En attente » (sous-titre + pastille).
+      // Mois ouvert couvert (octobre, sans facture) : ligne + ruban « En attente »
+      // (la légende partagée porte le mot, la pastille-texte n'existe plus).
+      expect(find.byKey(Key('ligne-mois-${ids[10]}')), findsOneWidget);
+      expect(find.byKey(Key('ruban-mois-${ids[10]}')), findsOneWidget);
+      // Exactement deux lignes de mois (octobre couvert + novembre facturé),
+      // aucun mois futur hors couverture.
       expect(
-        find.descendant(
-          of: find.byKey(Key('ligne-mois-${ids[10]}')),
-          matching: find.text(AppTexts.obligationEnAttente),
+        find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key as ValueKey<String>).value.startsWith('ligne-mois-'),
         ),
         findsNWidgets(2),
       );
