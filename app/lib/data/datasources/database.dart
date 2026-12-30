@@ -1113,7 +1113,10 @@ class AppDatabase extends _$AppDatabase {
       );
 
   /// S04 (6.5) — frise des mois d'UNE famille : un par mois de la session
-  /// (joint `session_mois` pour les mois sans obligation = non facturés),
+  /// couvert par une adhésion de la famille dans cette session (règle 37 —
+  /// jamais de mois hors période d'adhésion), plus **tous** les mois portant
+  /// une obligation (les dettes restent visibles après une sortie, T31) ;
+  /// joint `session_mois` pour les mois sans obligation = non facturés.
   /// dû net / payé lus de la vue `obligation_detail` (le dû net n'est jamais
   /// stocké, D34). Si un mois porte une obligation annulée ET une valide, la
   /// valide est retenue (annulées ensuite, plus ancienne id écrasée).
@@ -1143,10 +1146,18 @@ class AppDatabase extends _$AppDatabase {
            ORDER BY (o2.statut = 'annulee') ASC, o2.id DESC LIMIT 1
          )
         WHERE sm.session_id = ?
+          AND (od.id IS NOT NULL OR EXISTS (
+            SELECT 1 FROM adhesion_cotisations ac
+            WHERE ac.famille_id = ? AND ac.session_id = ?
+              AND sm.debut >= ac.debut_effet
+              AND (ac.fin_effet IS NULL OR sm.debut <= ac.fin_effet)
+          ))
         ORDER BY sm.sequence ASC
         ''',
         variables: [
           Variable<int>(familleId),
+          Variable<int>(familleId),
+          Variable<int>(sessionId),
           Variable<int>(familleId),
           Variable<int>(sessionId),
         ],
