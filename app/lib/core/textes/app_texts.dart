@@ -992,6 +992,10 @@ abstract final class AppTexts {
   // l'étape suivante, et une famille peut tenir plusieurs sessions (en cours
   // et à venir).
   static const String autresSessions = 'Autres sessions';
+
+  /// T13 — chip de la ligne « Autres sessions » pour une session qui n'a pas
+  /// encore commencé (le geste du jour y naît planifié).
+  static const String sessionAVenir = 'à venir';
   static const String inscrireSansSession =
       'Aucune session : rien à proposer. La famille reste hors session.';
 

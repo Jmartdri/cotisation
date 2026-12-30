@@ -969,15 +969,6 @@ class _FamilleDetailPageState extends ConsumerState<FamilleDetailPage> {
               // T13 : la famille peut tenir plusieurs sessions — la feuille
               // propose les tenables et retire celles déjà tenues (flux).
               toutes: ref.read(sessionsClasseesProvider),
-              tenues:
-                  (ref
-                              .watch(familleDetailProvider(familleId))
-                              .value
-                              ?.adhesionsCotisation ??
-                          const [])
-                      .where((a) => a.periode.finEffet == null)
-                      .map((a) => a.sessionId)
-                      .toSet(),
             ),
           ),
         ),
@@ -1635,7 +1626,6 @@ class _FeuilleInscrireSession extends ConsumerStatefulWidget {
     required this.explication,
     required this.maintenant,
     this.toutes = const [],
-    this.tenues = const {},
   });
 
   final Famille famille;
@@ -1647,7 +1637,6 @@ class _FeuilleInscrireSession extends ConsumerStatefulWidget {
   /// cours et à venir) — la feuille liste les autres sessions tenables ;
   /// tap = inscrire à cette session-là (le moteur décide active/planifiée).
   final List<Session> toutes;
-  final Set<int> tenues;
 
   @override
   ConsumerState<_FeuilleInscrireSession> createState() =>
@@ -1796,14 +1785,24 @@ class _FeuilleInscrireSessionState
         : null;
     // T13 : sessions tenables — active (en cours OU à venir : une session
     // active dont le début est futur se prend en planifiée), sans adhésion
-    // ouverte de cette famille (`tenues` vient du flux famille, réactif).
+    // ouverte de cette famille (`tenues` relu du flux famille À CHAQUE build
+    // de la feuille : une inscription confirmée la retire sitôt).
     // La cible du haut ne se répète pas dans la liste.
+    final tenues =
+        (ref
+                    .watch(familleDetailProvider(widget.famille.id!))
+                    .value
+                    ?.adhesionsCotisation ??
+                const [])
+            .where((a) => a.periode.finEffet == null)
+            .map((a) => a.sessionId)
+            .toSet();
     final autres = widget.toutes
         .where(
           (sess) =>
               sess.statut == StatutSession.active &&
               sess.id != widget.cible?.id &&
-              !widget.tenues.contains(sess.id),
+              !tenues.contains(sess.id),
         )
         .toList();
     return Column(
@@ -1909,7 +1908,7 @@ class _FeuilleInscrireSessionState
                   ),
                 ),
                 trailing: sess.dateDebut.isAfter(widget.maintenant)
-                    ? const Text('à venir')
+                    ? const Text(AppTexts.sessionAVenir)
                     : null,
                 onTap: _enCours ? null : () => _confirmerAutre(sess),
               ),
