@@ -1031,6 +1031,36 @@ abstract final class AppTexts {
 
   /// Jamais de liste vide muette : le mois entièrement encaissé se dit.
   static String toutEstEncaisse(String mois) => 'Tout est encaissé pour $mois';
+
+  // --- S28 (D37/D38) : tableau de contrôle de l'échéancier de session ----------
+
+  /// Vocabulaire unique des statuts d'échéance (règle 32) : légende, rubans et
+  /// groupes de la feuille, un seul jeu pour tous les écrans.
+  static const String statutEcheanceAVenir = 'À venir';
+  static const String statutEcheanceEnAttente = 'En attente';
+  static const String statutEcheancePartiel = 'Partiel';
+  static const String statutEcheanceSolde = 'Soldé';
+  static const String statutEcheanceRecouvrement = 'En recouvrement';
+  static const String statutEcheanceAnnulee = 'Annulée';
+
+  // Ligne de mois : les trois montants lus puis les stats familles/têtes.
+  static String prevuEcheance(String montant) => 'Prévu $montant';
+  static String percuEcheance(String montant) => 'Perçu $montant';
+  static String reliquatEcheance(String montant) => 'Reliquat $montant';
+  static String tetesFactureesEcheance(int n) =>
+      '$n tête${n > 1 ? 's' : ''} facturée${n > 1 ? 's' : ''}';
+  static String famillesEcheance(
+    int facturees,
+    int soldees,
+    int partielles,
+    int attente,
+    int recouvrement,
+  ) =>
+      '$facturees facturées · $soldees soldées · $partielles partielles · '
+      '$attente en attente · $recouvrement en recouvrement';
+
+  /// Titre de la feuille de détail d'une échéance ouverte.
+  static String detailEcheance(String mois) => 'Échéance $mois';
 }
 
 /// Miroir UI des statuts de famille (même logique que StatutSessionUi).

@@ -19,6 +19,10 @@ abstract final class AppSizes {
   static const double iconeL = 32;
   static const double toucheMin = 48;
 
+  /// S28 — ruban de statut (fin liseré de la ligne de mois) et point de légende.
+  static const double ruban = 4;
+  static const double pointLegende = 10;
+
   /// Seuil mobile ↔ desktop (shell 1.3 : NavigationBar vs NavigationRail).
   static const double breakpointRail = 600;
 

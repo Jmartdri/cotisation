@@ -40,6 +40,26 @@ String libelleMois(SessionMois mois, int total) {
   return '$nom ${mois.debut.year} · ${mois.sequence}/$total';
 }
 
+/// D37 (règle 32) — vocabulaire UI unique des échéances de session : légende,
+/// rubans S28 et groupes de la feuille parlent tous ces six mots.
+enum StatutEcheanceUi {
+  aVenir,
+  enAttente,
+  partiel,
+  solde,
+  enRecouvrement,
+  annulee,
+}
+
+String libelleStatutEcheance(StatutEcheanceUi statut) => switch (statut) {
+  StatutEcheanceUi.aVenir => AppTexts.statutEcheanceAVenir,
+  StatutEcheanceUi.enAttente => AppTexts.statutEcheanceEnAttente,
+  StatutEcheanceUi.partiel => AppTexts.statutEcheancePartiel,
+  StatutEcheanceUi.solde => AppTexts.statutEcheanceSolde,
+  StatutEcheanceUi.enRecouvrement => AppTexts.statutEcheanceRecouvrement,
+  StatutEcheanceUi.annulee => AppTexts.statutEcheanceAnnulee,
+};
+
 /// Statut affiché d'un mois (6.6 T6, D1ter) : **état dérivé seulement** —
 /// `StatutSessionMois` reste `{ aVenir, ouvert }`, « venu à terme » est le
 /// libellé d'un `aVenir` dont le 1ᵉʳ est strictement passé. Jamais persisté.
