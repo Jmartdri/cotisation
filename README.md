@@ -200,6 +200,11 @@ SoldeFamille (= vue, pas une table)
 36. La date de **« Quitter la session »** ne peut pas être postérieure à la **date de fin de session** (refus nommant la fin) : on ne quitte pas une session finie.
 37. **N'afficher que ce qui existe** : l'échéancier de la session comme la fiche famille ne montrent **jamais de facture d'un mois hors de la période d'adhésion** d'une famille. Pour une famille sortie de la session, aucun mois postérieur à son `fin_effet` ne doit paraître sous son nom — ni facture, ni ligne « En attente », ni ligne « À venir » — car **ces factures n'existent pas** (écho de la règle 35, étendu à tout écran d'échéances, D42).
 
+### 3.9 Dates saisies des gestes famille et membres (terrain 30/12 bis)
+
+38. **Date d'entrée à l'inscription** (D43) : proposée par défaut = **le plus tardif de la date de naissance de la famille et du premier jour de la session** (une famille née avant la session rattrape les mois passés ; née en cours de route, elle commence à sa naissance). Le sélecteur est **borné à la fenêtre de la session** et toute date hors fenêtre est refusée — y compris sur une session finie mais non clôturée.
+39. **Retrait et transfert d'un membre demandent une date et une note** (D44) : la date peut être **antérieure à aujourd'hui** — les mois déjà facturés se recalculent des deux côtés et l'écart part en dette ou en crédit. Garde-fous : jamais antérieure à **l'entrée du membre** dans la famille ; pour le transfert, la **famille d'accueil doit exister à cette date**. Le mois d'effet suit la date saisie (règles 7 et 8 inchangées : le mois du départ compte ; le mois du transfert est payé par la famille d'accueil). La note libre rejoint la ligne d'audit du geste.
+
 
 ---
 
@@ -319,7 +324,7 @@ Contrôle : 150 − 105 − 15 = 30. Variantes :
 
 ---
 
-## 6. Journal des décisions (D1–D42)
+## 6. Journal des décisions (D1–D44)
 
 Toujours exprimé à l'actuel : une décision modifiée est réécrite, une décision abrogée est retirée.
 
@@ -367,6 +372,8 @@ Toujours exprimé à l'actuel : une décision modifiée est réécrite, une déc
 | D40 | La fiche famille (onglet Mois) ne montre **que les mois à sa couverture** : aucun mois « En attente » / « À venir » hors des périodes d'adhésion (règle 35) | Une fiche ne doit jamais laisser croire à une cotisation qui ne naîtra jamais |
 | D41 | La date de sortie de session ne peut pas dépasser la **date de fin de session** (refus nommant la fin) (règle 36) | On ne quitte pas une session finie ; aucune adhésion close à une date non sensée |
 | D42 | **Règle « n'afficher que ce qui existe »** : aucun écran d'échéances (fiche famille, échéancier de session) ne montre un mois hors de la couverture d'adhésion d'une famille ; les mois après `fin_effet` d'une famille sortie n'ont **aucune facture** et n'apparaissent donc jamais (règle 37) | Le moteur ne crée jamais ces factures : les afficher ferait croire à une dette qui n'existe pas |
+| D43 | Date d'entrée à l'inscription = **max(naissance de la famille, premier jour de la session)**, sélecteur borné à la fenêtre de session, hors fenêtre refusé (règle 38) | L'opérateur saisit la réalité (la famille existe depuis sa naissance) ; le défaut actuel (1ᵉʳ du mois courant) sortait de la session et facturerait faux |
+| D44 | Retrait et transfert de membre : **date + note saisies**, date passée acceptée (plancher = entrée du membre ; transfert : famille d'accueil existant à cette date), mois d'effet suivant la date saisie (règle 39) | Un membre parti en août doit s'enregistrer en décembre avec la date d'août ; le recalcul des mois et l'écart en crédit/dette existent déjà dans le moteur |
 
 ---
 
