@@ -6,28 +6,26 @@ import '../format/app_formats.dart';
 import '../textes/app_texts.dart';
 import '../theme/app_colors.dart';
 
-/// Ligne de ledger partagée (S17 caisse / S11 onglet Argent de la fiche) :
-/// date et libellé portés par l'appelant, montant **signé** (entrée « + »,
-/// sortie « − », couleurs sémantiques — jamais la couleur seule), statut.
-/// Écriture annulée : grisée et barrée ; écriture ressaisie : mention
-/// « remplace le versement du {date de l'originale} » (lien C1 lu).
+/// Ligne de ledger partagée (S17 caisse / S11 onglet Argent) :
+/// - `leading` : flèche entrée (↑) / sortie (↓) colorée
+/// - `title` : libellé identifiant l'écriture (famille en Caisse, payeur/motif en S11)
+/// - `subtitle` : date (+ motif en Caisse, + mention « remplace le… » en S11)
+/// - `trailing` : **montant signé à droite** (chiffres tabulaires, couleur entrée/sortie)
+///   ; annulée = montant barré + 'Annulée' dessous
 class LedgerRow extends StatelessWidget {
   const LedgerRow({
     required this.entree,
     required this.cle,
-    this.ligneSecondaire,
+    required this.titre,
+    required this.sousTitre,
     this.onTap,
     super.key,
   });
 
   final TransactionEntry entree;
   final Key cle;
-
-  /// Seconde ligne du marbre (date · libellé, famille en S17) — c'est
-  /// l'appelant qui la compose : la caisse cite la famille, l'onglet Argent
-  /// le payeur ou le motif.
-  final String? ligneSecondaire;
-
+  final String titre;
+  final String sousTitre;
   final VoidCallback? onTap;
 
   @override
@@ -35,8 +33,6 @@ class LedgerRow extends StatelessWidget {
     final s = AppSemantiques.de(context);
     final entreeCase = entree.type == 'versement';
     final annulee = entree.statut == StatutEcriture.annule;
-    // Annulée : plus de couleur sémantique, gris + barre partout (lisibilité
-    // sans couleur — contraste avec la ligne valide).
     final styleAnnule = annulee
         ? const TextStyle(
             color: Colors.grey,
@@ -54,6 +50,9 @@ class LedgerRow extends StatelessWidget {
         : AppTexts.remplaceDecaissementDu(
             AppFormats.date(entree.remplaceDate!),
           );
+    final montantTexte =
+        '${entreeCase ? '+' : '−'}${AppFormats.montant(entree.montant.value)}';
+
     return ListTile(
       key: cle,
       dense: true,
@@ -62,15 +61,11 @@ class LedgerRow extends StatelessWidget {
         entreeCase ? Icons.call_received : Icons.call_made,
         color: couleurSignature,
       ),
-      title: Text(
-        '${entreeCase ? '+' : '−'}${AppFormats.montant(entree.montant.value)}',
-        style: styleAnnule ?? TextStyle(color: couleurSignature),
-      ),
+      title: Text(titre, style: styleAnnule),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (ligneSecondaire != null)
-            Text(ligneSecondaire!, style: styleAnnule),
+          Text(sousTitre, style: styleAnnule),
           if (mention != null)
             Text(
               mention,
@@ -81,12 +76,26 @@ class LedgerRow extends StatelessWidget {
             ),
         ],
       ),
-      trailing: annulee
-          ? Text(
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            montantTexte,
+            style:
+                styleAnnule ??
+                TextStyle(
+                  color: couleurSignature,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+          ),
+          if (annulee)
+            Text(
               AppTexts.ecritureAnnulee,
               style: const TextStyle(color: Colors.grey, fontSize: 12),
-            )
-          : null,
+            ),
+        ],
+      ),
       onTap: onTap,
     );
   }

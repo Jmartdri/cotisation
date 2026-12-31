@@ -623,34 +623,39 @@ class _FamilleDetailPageState extends ConsumerState<FamilleDetailPage> {
   /// 1ᵉʳ {mois} », **non cliquable** — il n'existe encore rien à détailler.
   Widget _ligneAVenir(BuildContext context, MoisFamille l) {
     return Padding(
-      key: Key('ligne-mois-${l.sessionMoisId}'),
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  AppFormats.mois(l.debut),
-                  style: const TextStyle(color: Colors.grey),
-                ),
-              ),
-              const Text('┄', style: TextStyle(color: Colors.grey)),
-            ],
-          ),
-          Text(AppTexts.moisOuvreLe(AppFormats.mois(l.debut))),
-          const SizedBox(height: AppSpacing.xs),
-          SizedBox(
-            height: 3,
-            child: CustomPaint(
-              key: Key('pointille-mois-${l.sessionMoisId}'),
-              painter: _TraceurPointilles(
-                AppSemantiques.de(context).info.withValues(alpha: 0.7),
+      child: ListTile(
+        key: Key('ligne-mois-${l.sessionMoisId}'),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        enabled: false,
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                AppFormats.mois(l.debut),
+                style: const TextStyle(color: Colors.grey),
               ),
             ),
-          ),
-        ],
+            const Text('┄', style: TextStyle(color: Colors.grey)),
+          ],
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(AppTexts.moisOuvreLe(AppFormats.mois(l.debut))),
+            const SizedBox(height: AppSpacing.xs),
+            SizedBox(
+              height: 3,
+              child: CustomPaint(
+                key: Key('pointille-mois-${l.sessionMoisId}'),
+                painter: _TraceurPointilles(
+                  AppSemantiques.de(context).info.withValues(alpha: 0.7),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -736,26 +741,33 @@ class _FamilleDetailPageState extends ConsumerState<FamilleDetailPage> {
         child: Text(l.nom.isEmpty ? '?' : l.nom.characters.first.toUpperCase()),
       ),
       title: Text(l.nom),
-      subtitle: Text(AppTexts.depuisLe(AppFormats.mois(a.periode.debutEffet))),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text(AppTexts.depuisLe(AppFormats.mois(a.periode.debutEffet))),
           if (arrive)
-            _chipEvenement(
-              adhesionId: a.id!,
-              effet: a.periode.debutEffet,
-              arrivee: true,
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: _chipEvenement(
+                adhesionId: a.id!,
+                effet: a.periode.debutEffet,
+                arrivee: true,
+              ),
             ),
           if (quitte)
-            _chipEvenement(
-              adhesionId: a.id!,
-              effet: a.periode.finEffet!,
-              arrivee: false,
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: _chipEvenement(
+                adhesionId: a.id!,
+                effet: a.periode.finEffet!,
+                arrivee: false,
+              ),
             ),
-          if (a.estEnCours && famille.estActive)
-            _actionsMembre(context, ref, famille, l),
         ],
       ),
+      trailing: a.estEnCours && famille.estActive
+          ? _actionsMembre(context, ref, famille, l)
+          : null,
     );
   }
 
@@ -2843,15 +2855,24 @@ class _OngletArgentState extends ConsumerState<_OngletArgent> {
     TypeEcriture.decaissements => t.type == 'decaissement',
   };
 
-  /// Libellé S11 : date · (payeur en entrée, motif en sortie).
-  String _libelle(TransactionEntry t) {
-    final partes = <String>[
-      AppFormats.date(t.date),
-      if (t.type == 'decaissement' && t.motif != null)
-        libelleMotifDecaissement(t.motif!),
-      if (t.type == 'versement') t.payeurNom ?? AppTexts.payeur,
-    ];
-    return partes.join(' · ');
+  /// Titre S11 : payeur en entrée, motif en sortie.
+  String _titre(TransactionEntry t) {
+    if (t.type == 'versement') {
+      return t.payeurNom ?? AppTexts.payeur;
+    }
+    return libelleMotifDecaissement(t.motif!);
+  }
+
+  /// Sous-titre S11 : date (+ mention « remplace le… » si lien C1).
+  String _sousTitre(TransactionEntry t) {
+    final date = AppFormats.date(t.date);
+    final mention = t.remplaceDate == null
+        ? null
+        : t.type == 'versement'
+        ? AppTexts.remplaceVersementDu(AppFormats.date(t.remplaceDate!))
+        : AppTexts.remplaceDecaissementDu(AppFormats.date(t.remplaceDate!));
+    final parts = [date, mention].where((e) => e != null);
+    return parts.join(' · ');
   }
 
   @override
@@ -2903,7 +2924,8 @@ class _OngletArgentState extends ConsumerState<_OngletArgent> {
                 LedgerRow(
                   entree: t,
                   cle: Key('mouvement-${t.type}-${t.id}'),
-                  ligneSecondaire: _libelle(t),
+                  titre: _titre(t),
+                  sousTitre: _sousTitre(t),
                   onTap: () => showEcritureDetailSheet(context, ref, t),
                 ),
             ];

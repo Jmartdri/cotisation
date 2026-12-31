@@ -307,8 +307,22 @@ String libelleObjetAudit(ObjetAudit o) => switch (o) {
   ObjetAudit.autre => AppTexts.auditObjetAutre,
 };
 
+/// Icône pour chaque objet tracé.
+IconData iconObjetAudit(ObjetAudit o) => switch (o) {
+  ObjetAudit.famille => Icons.home,
+  ObjetAudit.personne => Icons.person,
+  ObjetAudit.session => Icons.event_note,
+  ObjetAudit.bareme => Icons.monetization_on,
+  ObjetAudit.mois => Icons.calendar_today,
+  ObjetAudit.versement => Icons.arrow_downward,
+  ObjetAudit.decaissement => Icons.arrow_upward,
+  ObjetAudit.adhesion => Icons.people,
+  ObjetAudit.autre => Icons.info_outline,
+};
+
 /// Tuile d'une ligne d'audit (S25 et onglet Audit de la fiche famille) :
-/// résumé en titre, objet · date · heure · auteur en sous-titre.
+/// icône de l'objet, résumé en titre, objet · date · heure · auteur en
+/// sous-titre, chevron en trailing (tap → feuille détail).
 class TuileAudit extends StatelessWidget {
   const TuileAudit({required this.ligne, super.key});
 
@@ -318,12 +332,14 @@ class TuileAudit extends StatelessWidget {
   Widget build(BuildContext context) => ListTile(
     key: Key('ligne-audit-${ligne.id}'),
     contentPadding: EdgeInsets.zero,
+    leading: Icon(iconObjetAudit(objetAuditDepuis(ligne.objet))),
     title: Text(ligne.resume()),
     subtitle: Text(
       '${libelleObjetAudit(objetAuditDepuis(ligne.objet))} · '
       '${AppFormats.date(ligne.date)} '
       '${heureDeAudit(ligne.date)} · ${ligne.auteurNom}',
     ),
+    trailing: const Icon(Icons.chevron_right),
     onTap: () => ouvrirFeuilleAuditDetail(context, ligne),
   );
 }

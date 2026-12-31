@@ -108,19 +108,59 @@ void main() {
         findsNothing,
         reason: 'le 10/02 ne fait pas partie de ce mois',
       );
-      // Le nom de la famille figure sur chaque ligne (LedgerRow S17).
+      // Le nom de la famille figure sur le titre de chaque ligne (LedgerRow S17).
+      final ligneRakoto = find.byKey(Key('ecriture-versement-${v1.id}'));
       expect(
-        find.text('Rakoto · 19/12/2026'),
+        find.descendant(of: ligneRakoto, matching: find.text('Rakoto')),
         findsOneWidget,
-        reason: 'ligne du versement, sans motif',
       );
-      expect(find.textContaining('Secours'), findsWidgets);
+      expect(
+        find.descendant(of: ligneRakoto, matching: find.text('19/12/2026')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: ligneRakoto,
+          matching: find.text('+${AppFormats.montant(30000)}'),
+        ),
+        findsOneWidget,
+      );
+      // Ligne décaissement : motif Secours dans le sous-titre, montant à droite.
+      final ligneSecours = find.byKey(Key('ecriture-decaissement-$d1'));
+      expect(
+        find.descendant(
+          of: ligneSecours,
+          matching: find.text('19/12/2026 · Secours'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: ligneSecours,
+          matching: find.text('−${AppFormats.montant(5000)}'),
+        ),
+        findsOneWidget,
+      );
 
       // Période « Session » : toute l'année, février revient.
       await _segment(tester, const Key('segment-periode'), 'Session');
-      expect(find.byKey(Key('ecriture-versement-${v2.id}')), findsOneWidget);
-      expect(find.textContaining('Rana · 10/02/2026'), findsOneWidget);
-      expect(find.text(AppFormats.montant(50000)), findsOneWidget);
+      final ligneRana = find.byKey(Key('ecriture-versement-${v2.id}'));
+      expect(ligneRana, findsOneWidget);
+      expect(
+        find.descendant(of: ligneRana, matching: find.text('Rana')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: ligneRana, matching: find.text('10/02/2026')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: ligneRana,
+          matching: find.text('+${AppFormats.montant(20000)}'),
+        ),
+        findsOneWidget,
+      );
       await tester.pump();
     },
   );
@@ -153,10 +193,10 @@ void main() {
 
       await tester.tap(find.byKey(const Key('motif-filtre-secours')));
       await tester.pumpAndSettle();
-      expect(
-        find.textContaining('Rakoto · 19/12/2026 · Secours'),
-        findsOneWidget,
-      );
+      // Nouveau placement : titre = famille, sous-titre = date · motif, trailing = montant
+      expect(find.text('Rakoto'), findsOneWidget);
+      expect(find.text('19/12/2026 · Secours'), findsOneWidget);
+      expect(find.text('−${AppFormats.montant(5000)}'), findsOneWidget);
       await tester.pump();
     },
   );

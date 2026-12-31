@@ -7,6 +7,7 @@ import '../../core/textes/app_texts.dart';
 import '../../core/theme/app_dims.dart';
 import '../../core/widgets/legende_statuts.dart';
 import '../../core/widgets/status_chip.dart' show couleurStatutEcheance;
+import '../../core/theme/app_colors.dart';
 import '../../domain/models/session_mois.dart';
 import '../active_session_provider.dart';
 import '../sessions_controllers.dart';
@@ -214,8 +215,23 @@ class _FeuilleFamillesMois extends ConsumerWidget {
                     key: Key('feuille-famille-${f.familleId}'),
                     dense: true,
                     contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      radius: 14,
+                      child: Text(
+                        f.nom.characters.first.toUpperCase(),
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ),
                     title: Text(f.nom),
                     subtitle: Text(_chiffresFamille(f)),
+                    trailing: f.manque > 0
+                        ? Text(
+                            AppTexts.moisManque(AppFormats.montant(f.manque)),
+                            style: TextStyle(
+                              color: AppSemantiques.de(context).attention,
+                            ),
+                          )
+                        : null,
                     onTap: () => onFamille(f.familleId),
                   ),
               ],
@@ -227,12 +243,9 @@ class _FeuilleFamillesMois extends ConsumerWidget {
 
   String _chiffresFamille(FamilleEcheance f) {
     if (f.annulee) return AppTexts.obligationAnnulee;
-    final duEtPaye = AppTexts.moisDuEtPaye(
+    return AppTexts.moisDuEtPaye(
       AppFormats.montant(f.duNet),
       AppFormats.montant(f.paye),
     );
-    return f.manque > 0
-        ? '$duEtPaye · ${AppTexts.moisManque(AppFormats.montant(f.manque))}'
-        : duEtPaye;
   }
 }

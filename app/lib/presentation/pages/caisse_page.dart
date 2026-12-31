@@ -189,15 +189,15 @@ class CaissePage extends ConsumerWidget {
   }
 
   Widget _ligne(BuildContext context, WidgetRef ref, TransactionEntry t) {
-    final subtitle = [
-      t.familleNom ?? '',
+    final sousTitre = [
       AppFormats.date(t.date),
       if (t.motif != null) libelleMotifDecaissement(t.motif!),
-    ].where((p) => p.isNotEmpty).join(' · ');
+    ].join(' · ');
     return LedgerRow(
       entree: t,
       cle: Key('ecriture-${t.type}-${t.id}'),
-      ligneSecondaire: subtitle,
+      titre: t.familleNom ?? '',
+      sousTitre: sousTitre,
       onTap: () => showEcritureDetailSheet(context, ref, t),
     );
   }
